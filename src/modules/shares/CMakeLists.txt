@@ -1,6 +1,10 @@
 qt_add_library(plasmaqol_shares STATIC
+    ErrorDecoder.h
+    ErrorDecoder.cpp
     FstabParser.h
     FstabParser.cpp
+    JournalReader.h
+    JournalReader.cpp
     MountInfoReader.h
     MountInfoReader.cpp
     MountMonitor.h
@@ -32,6 +36,9 @@ set_source_files_properties(qml/OptionHelpRow.qml
 set_source_files_properties(qml/ShareCard.qml
     PROPERTIES QT_RESOURCE_ALIAS ShareCard.qml
 )
+set_source_files_properties(qml/ShareDetailsPage.qml
+    PROPERTIES QT_RESOURCE_ALIAS ShareDetailsPage.qml
+)
 set_source_files_properties(qml/SharesOverviewPage.qml
     PROPERTIES QT_RESOURCE_ALIAS SharesOverviewPage.qml
 )
@@ -45,6 +52,7 @@ qt_add_qml_module(plasmaqol_shares
         qml/AddShareWizard.qml
         qml/OptionHelpRow.qml
         qml/ShareCard.qml
+        qml/ShareDetailsPage.qml
         qml/SharesOverviewPage.qml
 )
 

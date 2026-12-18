@@ -20,6 +20,8 @@
 #include <KIO/OpenUrlJob>
 #include <KLocalizedString>
 
+#include "ErrorDecoder.h"
+#include "JournalReader.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
 #include "UnitGenerator.h"
@@ -42,8 +44,9 @@ QString sanitizeFolderLeaf(const QString& rawName) {
 SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, MountMonitorConfig monitorConfig,
                            QObject* parent)
     : QObject(parent), m_registry(registry), m_settings(settings), m_monitor(std::move(monitorConfig), this),
-      m_discovery(this), m_probe(this), m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this),
-      m_places(this), m_managedModel(true, this), m_externalModel(false, this) {
+      m_discovery(this), m_probe(this), m_notifier(this),
+      m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this), m_places(this),
+      m_managedModel(true, this), m_externalModel(false, this) {
     connect(&m_monitor, &MountMonitor::entriesUpdated, this, &SharesModule::onEntriesUpdated);
     connect(&m_monitor, &MountMonitor::passwordlessRuleChanged, this, [this](bool present) {
         if (m_passwordlessEnabled != present) {
@@ -52,6 +55,15 @@ SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, Mo
         }
     });
     connect(&m_broker, &PrivilegedBroker::transactionFinished, this, &SharesModule::onBrokerFinished);
+    connect(&m_notifier, &Notifier::fixActionTriggered, this, [this](const QString& shareId) {
+        setActiveDetailsShareId(shareId);
+        Q_EMIT openShareDetailsRequested(shareId);
+    });
+    connect(&m_notifier, &Notifier::openShareTriggered, this, [this](const QString& shareId) {
+        if (const ShareEntry* entry = findEntryById(shareId)) {
+            openInDolphin(entry->share.mountPoint);
+        }
+    });
     connect(&m_probe, &SmbClientProbe::busyChanged, this, &SharesModule::probeBusyChanged);
     connect(&m_probe, &SmbClientProbe::probeFinished, this, [this](const SmbProbeResult& res) {
         QVariantList shareList;
@@ -134,6 +146,14 @@ void SharesModule::setSelectedShareId(const QString& shareId) {
     }
     m_selectedShareId = shareId;
     Q_EMIT selectedShareIdChanged();
+}
+
+void SharesModule::setActiveDetailsShareId(const QString& shareId) {
+    if (m_activeDetailsShareId == shareId) {
+        return;
+    }
+    m_activeDetailsShareId = shareId;
+    Q_EMIT activeDetailsShareIdChanged();
 }
 
 void SharesModule::setBusy(bool busy) {
@@ -496,6 +516,179 @@ void SharesModule::toggleMount(const QString& shareId, bool currentlyMounted) {
     });
 }
 
+void SharesModule::mountAll() {
+    for (const ShareEntry& entry : m_allEntries) {
+        if (entry.managed && entry.status != ShareStatus::Mounted && entry.status != ShareStatus::Connecting) {
+            toggleMount(entry.share.id, false);
+        }
+    }
+}
+
+QVariantList SharesModule::managedSummaryList() const {
+    QVariantList out;
+    for (const ShareEntry& entry : m_allEntries) {
+        if (!entry.managed) {
+            continue;
+        }
+        out.append(QVariantMap{
+            {QStringLiteral("shareId"), entry.share.id},
+            {QStringLiteral("displayName"), entry.share.displayName},
+            {QStringLiteral("mountPoint"), entry.share.mountPoint},
+            {QStringLiteral("status"), Share::statusToString(entry.status)},
+            {QStringLiteral("statusLabel"), Share::statusDisplayLabel(entry.status)},
+            {QStringLiteral("isMounted"), entry.status == ShareStatus::Mounted},
+            {QStringLiteral("isProblem"),
+             entry.status == ShareStatus::Failed || entry.status == ShareStatus::Unreachable},
+        });
+    }
+    return out;
+}
+
+QVariantMap SharesModule::shareDetails(const QString& shareId) const {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr) {
+        return {};
+    }
+    const Share& s = entry->share;
+
+    QString reachableLabel = i18n("Not tested");
+    if (entry->status == ShareStatus::Mounted) {
+        reachableLabel = i18n("Yes · mounted");
+    } else if (entry->reachable.has_value()) {
+        reachableLabel = *entry->reachable ? i18n("Yes · port 445 open") : i18n("No · port 445 unreachable");
+    }
+
+    QString usageText;
+    if (entry->hasUsage) {
+        usageText = i18n("%1 of %2 used", MountMonitor::formatByteSize(entry->bytesUsed),
+                         MountMonitor::formatByteSize(entry->bytesTotal));
+    }
+
+    return {
+        {QStringLiteral("id"), s.id},
+        {QStringLiteral("displayName"), s.displayName},
+        {QStringLiteral("server"), s.server},
+        {QStringLiteral("resolvedAddress"), entry->resolvedAddress},
+        {QStringLiteral("shareName"), s.shareName},
+        {QStringLiteral("uncPath"), s.uncPath()},
+        {QStringLiteral("mountPoint"), s.mountPoint},
+        {QStringLiteral("status"), Share::statusToString(entry->status)},
+        {QStringLiteral("statusLabel"), Share::statusDisplayLabel(entry->status)},
+        {QStringLiteral("isMounted"), entry->status == ShareStatus::Mounted},
+        {QStringLiteral("isProblem"),
+         entry->status == ShareStatus::Failed || entry->status == ShareStatus::Unreachable},
+        {QStringLiteral("reachable"), entry->reachable.has_value() ? QVariant(*entry->reachable) : QVariant()},
+        {QStringLiteral("reachableLabel"), reachableLabel},
+        {QStringLiteral("modeLabel"), Share::modeDisplayLabel(s.mode)},
+        {QStringLiteral("authKind"),
+         s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
+        {QStringLiteral("username"), s.auth.username},
+        {QStringLiteral("domain"), s.auth.domain},
+        {QStringLiteral("vers"), s.options.vers == QLatin1StringView("auto") ? i18n("Auto") : s.options.vers},
+        {QStringLiteral("negotiatedDialect"), entry->negotiatedDialect},
+        {QStringLiteral("mountUnitName"), s.mountUnitName()},
+        {QStringLiteral("automountUnitName"), s.automountUnitName()},
+        {QStringLiteral("mountOptions"), s.toMountOptionsString(true)},
+        {QStringLiteral("fstabLine"), s.toFstabLine()},
+        {QStringLiteral("usageText"), usageText},
+        {QStringLiteral("lastSuccessLabel"),
+         entry->lastSuccess.isValid() ? entry->lastSuccess.toString(QStringLiteral("yyyy-MM-dd HH:mm")) : i18n("—")},
+        {QStringLiteral("lastAttemptLabel"),
+         entry->lastAttempt.isValid() ? entry->lastAttempt.toString(QStringLiteral("yyyy-MM-dd HH:mm")) : i18n("—")},
+    };
+}
+
+QString SharesModule::loadShareLogs(const QString& shareId) const {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr) {
+        return {};
+    }
+    const QString autoUnit = (entry->share.mode == MountMode::Automount) ? entry->share.automountUnitName() : QString();
+    return JournalReader::readShareLogs(entry->share.mountUnitName(), autoUnit, entry->share.server);
+}
+
+QVariantMap SharesModule::diagnoseShare(const QString& shareId, const QString& logs) const {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr) {
+        return {};
+    }
+    const QString combined = logs.isEmpty() ? entry->rawError : logs;
+    return ErrorDecoder::decode(combined, entry->share, entry->reachable).toVariantMap();
+}
+
+void SharesModule::updateSharePassword(const QString& shareId, const QString& newPassword) {
+    if (m_busy || newPassword.isEmpty()) {
+        return;
+    }
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+    const Share& s = entry->share;
+    Transaction tx(i18n("Update password for %1", s.displayName));
+    tx.addWriteCredentials(s.id, s.auth.username, newPassword, s.auth.domain);
+    tx.addStartUnit(s.mountUnitName());
+
+    m_pendingKind = PendingActionKind::AddOrEdit;
+    m_pendingShares = {s};
+    m_pendingRemovedShares.clear();
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+void SharesModule::applyQuickFix(const QString& shareId, const QString& actionId) {
+    if (m_busy) {
+        return;
+    }
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+
+    Share updated = entry->share;
+    bool updateCreds = false;
+    QString desc;
+
+    if (actionId == QLatin1StringView("try_guest")) {
+        updated.auth.kind = ShareAuth::Kind::Guest;
+        updated.auth.username.clear();
+        updated.auth.domain.clear();
+        updated.auth.credentialFile.clear();
+        updateCreds = true;
+        desc = i18n("Switch %1 to guest sign-in", updated.displayName);
+    } else if (actionId == QLatin1StringView("try_smb30")) {
+        updated.options.vers = QStringLiteral("3.0");
+        desc = i18n("Set %1 to SMB 3.0", updated.displayName);
+    } else if (actionId == QLatin1StringView("try_smb21")) {
+        updated.options.vers = QStringLiteral("2.1");
+        desc = i18n("Set %1 to SMB 2.1", updated.displayName);
+    } else if (actionId == QLatin1StringView("disable_seal")) {
+        updated.options.seal = false;
+        desc = i18n("Disable SMB encryption on %1", updated.displayName);
+    } else if (actionId == QLatin1StringView("reset_advanced")) {
+        updated.options.vers = QStringLiteral("auto");
+        updated.options.seal = false;
+        updated.options.cache = QStringLiteral("strict");
+        updated.options.nobrl = false;
+        updated.options.noserverino = false;
+        updated.options.mfsymlinks = false;
+        updated.options.fileMode.clear();
+        updated.options.dirMode.clear();
+        updated.options.extra.clear();
+        desc = i18n("Reset advanced mount options for %1", updated.displayName);
+    } else {
+        return;
+    }
+
+    Transaction tx =
+        UnitGenerator::buildCreateOrUpdateTransaction({updated}, QString(), updateCreds, {entry->share}, desc);
+    m_pendingKind = PendingActionKind::AddOrEdit;
+    m_pendingShares = {updated};
+    m_pendingRemovedShares = {entry->share};
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
 QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
     const ShareEntry* entry = findEntryById(shareId);
     if (entry == nullptr) {
@@ -628,6 +821,20 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
     for (const ShareEntry& entry : m_allEntries) {
         if (entry.managed) {
             ++managed;
+            if (m_initialStatusRecorded && m_lastKnownStatus.contains(entry.share.id)) {
+                const ShareStatus prev = m_lastKnownStatus.value(entry.share.id);
+                const bool wasProblem = (prev == ShareStatus::Failed || prev == ShareStatus::Unreachable);
+                const bool nowProblem =
+                    (entry.status == ShareStatus::Failed || entry.status == ShareStatus::Unreachable);
+                if (prev == ShareStatus::Mounted && nowProblem) {
+                    m_notifier.notifyShareDropped(entry.share.id, entry.share.displayName, entry.errorSummary);
+                } else if (!wasProblem && nowProblem) {
+                    m_notifier.notifyMountFailed(entry.share.id, entry.share.displayName, entry.errorSummary);
+                } else if (wasProblem && entry.status == ShareStatus::Mounted) {
+                    m_notifier.notifyShareRecovered(entry.share.id, entry.share.displayName);
+                }
+            }
+            m_lastKnownStatus.insert(entry.share.id, entry.status);
         } else {
             ++external;
         }
@@ -637,6 +844,7 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
             ++problems;
         }
     }
+    m_initialStatusRecorded = true;
 
     m_managedCount = managed;
     m_externalCount = external;

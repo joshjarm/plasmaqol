@@ -53,6 +53,7 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
+        visible: !root.controller || root.controller.activeDetailsShareId.length === 0
         spacing: 0
 
         // Page header (matches Mockup 1)
@@ -235,12 +236,10 @@ Item {
                             root.controller.toggleMount(id, mounted)
                         }
                         onFixRequested: function(id) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Share diagnostics & one-click fixes arrive in Milestone M4.")
+                            root.controller.activeDetailsShareId = id
                         }
                         onDetailsRequested: function(id) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Share details & logs arrive in Milestone M4.")
+                            root.controller.activeDetailsShareId = id
                         }
                         onEditRequested: function(id) {
                             wizard.openForEdit(root.controller.shareForEdit(id))
@@ -409,6 +408,25 @@ Item {
         }
     }
 
+    Loader {
+        anchors.fill: parent
+        active: root.controller && root.controller.activeDetailsShareId.length > 0
+        visible: active
+        sourceComponent: ShareDetailsPage {
+            controller: root.controller
+            shareId: root.controller.activeDetailsShareId
+            onBackRequested: root.controller.activeDetailsShareId = ""
+            onEditRequested: function(id) {
+                wizard.openForEdit(root.controller.shareForEdit(id))
+            }
+            onRemoveRequested: function(id, name) {
+                removeDialog.targetShareId = id
+                removeDialog.targetShareName = name
+                removeDialog.open()
+            }
+        }
+    }
+
     AddShareWizard {
         id: wizard
         controller: root.controller
@@ -433,6 +451,9 @@ Item {
         }
 
         onAccepted: {
+            if (root.controller.activeDetailsShareId === targetShareId) {
+                root.controller.activeDetailsShareId = ""
+            }
             root.controller.removeShare(targetShareId, true)
         }
     }

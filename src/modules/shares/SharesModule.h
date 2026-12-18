@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QVariantList>
@@ -10,6 +11,7 @@
 
 #include "MountMonitor.h"
 #include "NetworkDiscovery.h"
+#include "Notifier.h"
 #include "PlacesManager.h"
 #include "PrivilegedBroker.h"
 #include "SharesListModel.h"
@@ -37,6 +39,8 @@ class SharesModule : public QObject {
     Q_PROPERTY(bool helperInstalled READ helperInstalled CONSTANT)
     Q_PROPERTY(QString lastCheckedLabel READ lastCheckedLabel NOTIFY lastCheckedChanged)
     Q_PROPERTY(QString selectedShareId READ selectedShareId WRITE setSelectedShareId NOTIFY selectedShareIdChanged)
+    Q_PROPERTY(QString activeDetailsShareId READ activeDetailsShareId WRITE setActiveDetailsShareId NOTIFY
+                   activeDetailsShareIdChanged)
     Q_PROPERTY(int currentUid READ currentUid CONSTANT)
     Q_PROPERTY(int currentGid READ currentGid CONSTANT)
 
@@ -65,6 +69,11 @@ class SharesModule : public QObject {
     QString selectedShareId() const { return m_selectedShareId; }
     void setSelectedShareId(const QString& shareId);
 
+    QString activeDetailsShareId() const { return m_activeDetailsShareId; }
+    void setActiveDetailsShareId(const QString& shareId);
+
+    Notifier* notifier() { return &m_notifier; }
+
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void openInDolphin(const QString& mountPoint);
     Q_INVOKABLE void openSelectedShare();
@@ -90,6 +99,13 @@ class SharesModule : public QObject {
                                       const QString& editingShareId = QString());
     Q_INVOKABLE void removeShare(const QString& shareId, bool removeEmptyDir = true);
     Q_INVOKABLE void toggleMount(const QString& shareId, bool currentlyMounted);
+    Q_INVOKABLE void mountAll();
+    Q_INVOKABLE QVariantList managedSummaryList() const;
+    Q_INVOKABLE QVariantMap shareDetails(const QString& shareId) const;
+    Q_INVOKABLE QString loadShareLogs(const QString& shareId) const;
+    Q_INVOKABLE QVariantMap diagnoseShare(const QString& shareId, const QString& logs) const;
+    Q_INVOKABLE void updateSharePassword(const QString& shareId, const QString& newPassword);
+    Q_INVOKABLE void applyQuickFix(const QString& shareId, const QString& actionId);
     Q_INVOKABLE QVariantMap shareForEdit(const QString& shareId) const;
     Q_INVOKABLE bool isShareAlreadyAdded(const QString& server, const QString& shareName) const;
     Q_INVOKABLE QString existingShareLabel(const QString& server, const QString& shareName) const;
@@ -101,6 +117,8 @@ class SharesModule : public QObject {
     void probeBusyChanged();
     void lastCheckedChanged();
     void selectedShareIdChanged();
+    void activeDetailsShareIdChanged();
+    void openShareDetailsRequested(const QString& shareId);
     void statusBannerRequested(const QString& message, bool isError);
     void applyFinished(bool ok, const QString& errorMessage);
     void connectionTestFinished(const QVariantMap& result);
@@ -131,6 +149,7 @@ class SharesModule : public QObject {
     MountMonitor m_monitor;
     NetworkDiscovery m_discovery;
     SmbClientProbe m_probe;
+    Notifier m_notifier;
     PrivilegedBroker m_broker;
     PlacesManager m_places;
     SharesListModel m_managedModel;
@@ -145,6 +164,9 @@ class SharesModule : public QObject {
     bool m_busy = false;
     QDateTime m_lastChecked;
     QString m_selectedShareId;
+    QString m_activeDetailsShareId;
+    bool m_initialStatusRecorded = false;
+    QHash<QString, ShareStatus> m_lastKnownStatus;
 
     PendingActionKind m_pendingKind = PendingActionKind::None;
     QVector<Share> m_pendingShares;
