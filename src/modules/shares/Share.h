@@ -48,6 +48,7 @@ enum class MountMode {
 enum class ShareStatus {
     Mounted,
     Ready,
+    Paused,
     Unmounted,
     Connecting,
     Unreachable,
@@ -66,6 +67,11 @@ struct Share {
     ShareOptions options;
     bool addToPlaces = true;
 
+    // v1.1: Wake-on-LAN & Network-aware mounting
+    QString wolMac;
+    int wolWaitSec = 30;
+    QStringList allowedNetworks;
+
     QString uncPath() const;
     QString mountUnitName() const;
     QString automountUnitName() const;
@@ -74,6 +80,7 @@ struct Share {
 
     QJsonObject toJson() const;
     static std::optional<Share> fromJson(const QJsonObject& obj);
+    static QString normalizeMacAddress(const QString& raw);
 
     static QString modeToString(MountMode mode);
     static MountMode modeFromString(const QString& value);
@@ -99,6 +106,10 @@ struct ShareEntry {
     std::optional<bool> reachable;
     QString resolvedAddress;
     QString negotiatedDialect;
+
+    // v1.1: Network-aware gating state
+    bool networkAllowed = true;
+    QString networkStatusNote;
 
     // External (/etc/fstab or live mountinfo) metadata
     int fstabLineNumber = 0;

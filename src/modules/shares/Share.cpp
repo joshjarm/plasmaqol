@@ -2,7 +2,10 @@
 
 #include "Share.h"
 
+#include <algorithm>
+
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QUuid>
 
 #include <KLocalizedString>
@@ -167,6 +170,22 @@ QJsonObject Share::toJson() const {
         {QStringLiteral("options"), optsObj},
         {QStringLiteral("addToPlaces"), addToPlaces},
     };
+    if (!wolMac.trimmed().isEmpty()) {
+        obj.insert(QStringLiteral("wolMac"), normalizeMacAddress(wolMac));
+        obj.insert(QStringLiteral("wolWaitSec"), wolWaitSec);
+    }
+    if (!allowedNetworks.isEmpty()) {
+        QJsonArray netArr;
+        for (const QString& net : allowedNetworks) {
+            const QString trimmed = net.trimmed();
+            if (!trimmed.isEmpty()) {
+                netArr.append(trimmed);
+            }
+        }
+        if (!netArr.isEmpty()) {
+            obj.insert(QStringLiteral("allowedNetworks"), netArr);
+        }
+    }
     return obj;
 }
 
@@ -226,7 +245,33 @@ std::optional<Share> Share::fromJson(const QJsonObject& obj) {
     }
 
     share.addToPlaces = obj.value(QStringLiteral("addToPlaces")).toBool(true);
+    share.wolMac = normalizeMacAddress(obj.value(QStringLiteral("wolMac")).toString());
+    share.wolWaitSec = std::clamp(obj.value(QStringLiteral("wolWaitSec")).toInt(30), 5, 120);
+    const QJsonArray netArr = obj.value(QStringLiteral("allowedNetworks")).toArray();
+    for (const auto& item : netArr) {
+        if (item.isString()) {
+            const QString trimmed = item.toString().trimmed();
+            if (!trimmed.isEmpty()) {
+                share.allowedNetworks.append(trimmed);
+            }
+        }
+    }
+    share.allowedNetworks.removeDuplicates();
     return share;
+}
+
+QString Share::normalizeMacAddress(const QString& raw) {
+    const QString cleaned = raw.trimmed().toUpper();
+    if (cleaned.isEmpty()) {
+        return {};
+    }
+    static const QRegularExpression kMacRe(QStringLiteral("^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$"));
+    if (!kMacRe.match(cleaned).hasMatch()) {
+        return {};
+    }
+    QString normalized = cleaned;
+    normalized.replace(QLatin1Char('-'), QLatin1Char(':'));
+    return normalized;
 }
 
 QString Share::modeToString(MountMode mode) {
@@ -269,6 +314,8 @@ QString Share::statusToString(ShareStatus status) {
         return QStringLiteral("mounted");
     case ShareStatus::Ready:
         return QStringLiteral("ready");
+    case ShareStatus::Paused:
+        return QStringLiteral("paused");
     case ShareStatus::Unmounted:
         return QStringLiteral("unmounted");
     case ShareStatus::Connecting:
@@ -287,6 +334,8 @@ QString Share::statusDisplayLabel(ShareStatus status) {
         return i18n("Mounted");
     case ShareStatus::Ready:
         return i18n("Ready");
+    case ShareStatus::Paused:
+        return i18n("Paused");
     case ShareStatus::Unmounted:
         return i18n("Unmounted");
     case ShareStatus::Connecting:

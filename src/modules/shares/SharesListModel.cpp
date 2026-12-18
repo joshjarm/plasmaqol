@@ -98,6 +98,16 @@ QVariant SharesListModel::data(const QModelIndex& index, int role) const {
         return entry.negotiatedDialect;
     case ExternalInlineCredsRole:
         return entry.externalInlineCreds;
+    case WolMacRole:
+        return entry.share.wolMac;
+    case HasWolRole:
+        return !entry.share.wolMac.isEmpty();
+    case AllowedNetworksRole:
+        return entry.share.allowedNetworks;
+    case NetworkAllowedRole:
+        return entry.networkAllowed;
+    case NetworkStatusNoteRole:
+        return entry.networkStatusNote;
     default:
         return {};
     }
@@ -130,6 +140,11 @@ QHash<int, QByteArray> SharesListModel::roleNames() const {
         {AutomountUnitNameRole, QByteArrayLiteral("automountUnitName")},
         {NegotiatedDialectRole, QByteArrayLiteral("negotiatedDialect")},
         {ExternalInlineCredsRole, QByteArrayLiteral("externalInlineCreds")},
+        {WolMacRole, QByteArrayLiteral("wolMac")},
+        {HasWolRole, QByteArrayLiteral("hasWol")},
+        {AllowedNetworksRole, QByteArrayLiteral("allowedNetworks")},
+        {NetworkAllowedRole, QByteArrayLiteral("networkAllowed")},
+        {NetworkStatusNoteRole, QByteArrayLiteral("networkStatusNote")},
     };
 }
 

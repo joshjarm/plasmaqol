@@ -42,6 +42,11 @@ class SharesListModel : public QAbstractListModel {
         AutomountUnitNameRole,
         NegotiatedDialectRole,
         ExternalInlineCredsRole,
+        WolMacRole,
+        HasWolRole,
+        AllowedNetworksRole,
+        NetworkAllowedRole,
+        NetworkStatusNoteRole,
     };
 
     explicit SharesListModel(bool managedOnly, QObject* parent = nullptr);

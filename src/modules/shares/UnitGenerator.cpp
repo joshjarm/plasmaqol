@@ -129,6 +129,19 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
         }
     }
 
+    if (!share.wolMac.trimmed().isEmpty() && Share::normalizeMacAddress(share.wolMac).isEmpty()) {
+        res.errors.append(i18n("Wake-on-LAN MAC address must look like AA:BB:CC:DD:EE:FF."));
+    }
+    if (share.wolWaitSec < 5 || share.wolWaitSec > 120) {
+        res.errors.append(i18n("Wake-on-LAN wait timeout must be between 5 and 120 seconds."));
+    }
+    for (const QString& net : share.allowedNetworks) {
+        if (containsControlChars(net)) {
+            res.errors.append(i18n("Trusted network name contains invalid characters."));
+            break;
+        }
+    }
+
     res.valid = res.errors.isEmpty();
     return res;
 }
