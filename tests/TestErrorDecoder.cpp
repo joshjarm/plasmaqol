@@ -90,6 +90,22 @@ class TestErrorDecoder : public QObject {
             PlasmaQoL::JournalReader::mergeUnitAndKernelLogs(unitLog, kernelLog, QStringLiteral("GAMING-PC"));
         QVERIFY(merged.contains(QStringLiteral("STATUS_LOGON_FAILURE")));
         QVERIFY(!merged.contains(QStringLiteral("unrelated old message")));
+
+        // Verify reversed short-iso-precise kernel output sorts ascending and ignores older mounts on the same host.
+        const QString preciseUnit = QStringLiteral(
+            "2026-12-18T16:19:10.400000-05:00 bazzite systemd[1]: Mounting var-mnt-pqolprivate.mount...\n"
+            "2026-12-18T16:19:10.420000-05:00 bazzite mount[516]: mount error(13): Permission denied\n");
+        const QString reversedKernel = QStringLiteral(
+            "2026-12-18T16:19:10.411657-05:00 bazzite kernel: CIFS: VFS: cifs_mount failed w/return code = -13\n"
+            "2026-12-18T16:19:10.411572-05:00 bazzite kernel: CIFS: Status code returned 0xc000006d "
+            "STATUS_LOGON_FAILURE\n"
+            "2026-12-18T16:15:13.100000-05:00 bazzite kernel: CIFS: Attempting to mount //127.0.0.1/public\n");
+        const QString preciseMerged =
+            PlasmaQoL::JournalReader::mergeUnitAndKernelLogs(preciseUnit, reversedKernel, QStringLiteral("127.0.0.1"));
+        QVERIFY(!preciseMerged.contains(QStringLiteral("//127.0.0.1/public")));
+        const qsizetype statusPos = preciseMerged.indexOf(QStringLiteral("STATUS_LOGON_FAILURE"));
+        const qsizetype failedPos = preciseMerged.indexOf(QStringLiteral("cifs_mount failed"));
+        QVERIFY(statusPos >= 0 && failedPos > statusPos);
     }
 };
 

@@ -65,7 +65,7 @@ void TrayManager::rebuildMenu() {
     m_sni->setToolTipTitle(i18n("PlasmaQoL — Network Shares"));
     m_sni->setToolTipSubTitle(
         problemCount > 0
-            ? i18np("%1 mounted · 1 problem", "%1 mounted · %2 problems", m_shares->mountedCount(), problemCount)
+            ? i18np("%2 mounted · 1 problem", "%2 mounted · %1 problems", problemCount, m_shares->mountedCount())
             : i18n("%1 mounted · %2 managed", m_shares->mountedCount(), m_shares->managedCount()));
 
     auto* headerAction =

@@ -48,6 +48,27 @@ class TestDiscoveryAndProbe : public QObject {
         QVERIFY(!refused.ok);
         QCOMPARE(refused.ntStatusCode, QStringLiteral("NT_STATUS_CONNECTION_REFUSED"));
         QVERIFY(refused.errorMessage.contains(QStringLiteral("445")));
+
+        // Samba 4.25 emits a non-fatal Kerberos NT_STATUS_INVALID_PARAMETER before session setup fails.
+        const QString samba425Err = QStringLiteral(
+            "gensec_gse_client_start: Not using kerberos to cifs/127.0.0.1: NT_STATUS_INVALID_PARAMETER\n"
+            "Failed to start GENSEC client mech gse_krb5: NT_STATUS_INVALID_PARAMETER\n"
+            "session setup failed: NT_STATUS_LOGON_FAILURE\n");
+        const auto samba425Fail = PlasmaQoL::SmbClientProbe::parseSmbClientOutput(QString(), samba425Err, 1);
+        QVERIFY(!samba425Fail.ok);
+        QCOMPARE(samba425Fail.ntStatusCode, QStringLiteral("NT_STATUS_LOGON_FAILURE"));
+        QVERIFY(samba425Fail.errorMessage.contains(QStringLiteral("password"), Qt::CaseInsensitive));
+
+        // On exit 0, earlier non-fatal Kerberos NT_STATUS lines must not populate ntStatusCode.
+        const auto samba425Ok = PlasmaQoL::SmbClientProbe::parseSmbClientOutput(
+            QStringLiteral("Disk|public|Guest share\n"),
+            QStringLiteral(" negotiated dialect[SMB3_11] against server[127.0.0.1]\n"
+                           "gensec_gse_client_start: Not using kerberos: NT_STATUS_INVALID_PARAMETER\n"
+                           " session setup ok\n"),
+            0);
+        QVERIFY(samba425Ok.ok);
+        QCOMPARE(samba425Ok.dialect, QStringLiteral("SMB 3.1.1"));
+        QVERIFY(samba425Ok.ntStatusCode.isEmpty());
     }
 
     void deduplicatesMdnsAndWsdServersCleanly() {

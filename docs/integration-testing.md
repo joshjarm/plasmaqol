@@ -8,15 +8,18 @@ mkdir -p /tmp/pqol-smb/{public,private}
 echo "hello from guest share" > /tmp/pqol-smb/public/readme.txt
 echo "hello from private share" > /tmp/pqol-smb/private/secret.txt
 
-# 2. Launch a disposable Samba server (rootless podman on localhost:4450 or sudo on :445)
-sudo podman run --rm --name pqol-test-smb \
-  -p 445:445 \
+# 2. Launch a disposable Samba server bound strictly to localhost:445
+sudo podman run -d --rm --name pqol-test-smb \
+  --hostname pqol-test-nas \
+  -p 127.0.0.1:445:445 \
   -v /tmp/pqol-smb/public:/shares/public:Z \
   -v /tmp/pqol-smb/private:/shares/private:Z \
-  ghcr.io/servercontainers/samba \
-  -s "public;/shares/public;yes;no;yes;all" \
-  -s "private;/shares/private;yes;no;no;testuser" \
-  -u "testuser;testpass"
+  -e ACCOUNT_testuser=testpass \
+  -e UID_testuser=1000 \
+  -e SAMBA_GLOBAL_CONFIG_map_SPACE_to_SPACE_guest="Bad User" \
+  -e SAMBA_VOLUME_CONFIG_public="[public]; path=/shares/public; guest ok = yes; read only = no; browseable = yes; comment = Guest test share" \
+  -e SAMBA_VOLUME_CONFIG_private="[private]; path=/shares/private; guest ok = no; read only = no; browseable = yes; valid users = testuser; comment = Authenticated test share" \
+  ghcr.io/servercontainers/samba:smbd-only-latest
 ```
 
 ## Scenarios to verify end-to-end

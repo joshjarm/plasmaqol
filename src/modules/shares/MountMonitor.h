@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QDBusObjectPath>
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -56,7 +57,7 @@ class MountMonitor : public QObject {
 
   private Q_SLOTS:
     void scheduleRefresh();
-    void onSystemdJobRemoved(quint32 id, const QString& job, const QString& unit, const QString& result);
+    void onSystemdJobRemoved(quint32 id, const QDBusObjectPath& job, const QString& unit, const QString& result);
 
   private:
     void setupMountInfoWatcher();

@@ -99,7 +99,7 @@ void MountMonitor::setupSystemdDbusWatcher() {
 
     bus.connect(QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
                 QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("JobRemoved"), this,
-                SLOT(onSystemdJobRemoved(quint32, QString, QString, QString)));
+                SLOT(onSystemdJobRemoved(quint32, QDBusObjectPath, QString, QString)));
 }
 
 void MountMonitor::scheduleRefresh() {
@@ -108,7 +108,7 @@ void MountMonitor::scheduleRefresh() {
     }
 }
 
-void MountMonitor::onSystemdJobRemoved(quint32 /*id*/, const QString& /*job*/, const QString& unit,
+void MountMonitor::onSystemdJobRemoved(quint32 /*id*/, const QDBusObjectPath& /*job*/, const QString& unit,
                                        const QString& /*result*/) {
     if (unit.endsWith(QLatin1StringView(".mount")) || unit.endsWith(QLatin1StringView(".automount"))) {
         scheduleRefresh();

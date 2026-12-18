@@ -131,10 +131,13 @@ SmbProbeResult SmbClientProbe::parseSmbClientOutput(const QString& stdOut, const
         res.signingOn = false;
     }
 
-    // 4. Extract NT_STATUS error if present
-    static const QRegularExpression kNtStatusRe(QStringLiteral("(NT_STATUS_[A-Z0-9_]+)"));
-    if (const auto m = kNtStatusRe.match(combined); m.hasMatch()) {
-        res.ntStatusCode = m.captured(1);
+    // 4. Extract the final NT_STATUS error on failure (ignore earlier non-fatal Kerberos skips)
+    if (exitCode != 0) {
+        static const QRegularExpression kNtStatusRe(QStringLiteral("(NT_STATUS_[A-Z0-9_]+)"));
+        auto it = kNtStatusRe.globalMatch(combined);
+        while (it.hasNext()) {
+            res.ntStatusCode = it.next().captured(1);
+        }
     }
 
     if (exitCode == 0) {
@@ -185,7 +188,7 @@ void SmbClientProbe::probeAsync(const QString& server, bool guest, const QString
         QStringLiteral("//%1").arg(cleanServer),
         QStringLiteral("-g"),
         QStringLiteral("-d"),
-        QStringLiteral("3"),
+        QStringLiteral("4"),
         QStringLiteral("-t"),
         QString::number(kSmbTimeoutSec),
     };

@@ -818,9 +818,14 @@ QVariantList SharesModule::listBackups() const {
         }
         const QJsonObject obj = doc.object();
         const QJsonArray files = obj.value(QStringLiteral("files")).toArray();
+        const QString tsUtc = obj.value(QStringLiteral("timestampUtc")).toString();
+        const QDateTime parsedTs = QDateTime::fromString(tsUtc, Qt::ISODate);
+        const QString displayTime =
+            parsedTs.isValid() ? parsedTs.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")) : dirName;
         out.append(QVariantMap{
             {QStringLiteral("id"), obj.value(QStringLiteral("id")).toString(dirName)},
-            {QStringLiteral("timestampUtc"), obj.value(QStringLiteral("timestampUtc")).toString()},
+            {QStringLiteral("timestampUtc"), tsUtc},
+            {QStringLiteral("displayTime"), displayTime},
             {QStringLiteral("description"),
              obj.value(QStringLiteral("description")).toString(i18n("System configuration change"))},
             {QStringLiteral("fileCount"), static_cast<int>(files.size())},
@@ -1016,9 +1021,19 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
     int mounted = 0;
     int problems = 0;
 
-    for (const ShareEntry& entry : m_allEntries) {
+    for (ShareEntry& entry : m_allEntries) {
         if (entry.managed) {
             ++managed;
+            if (entry.status == ShareStatus::Failed && m_monitor.config().useSystemdDbus) {
+                const QString logs = JournalReader::readShareLogs(
+                    entry.share.mountUnitName(),
+                    entry.share.mode == MountMode::Automount ? entry.share.automountUnitName() : QString(),
+                    entry.share.server, 40);
+                const DecodedError decoded = ErrorDecoder::decode(logs, entry.share, entry.reachable);
+                if (decoded.recognized && !decoded.title.isEmpty()) {
+                    entry.errorSummary = decoded.title;
+                }
+            }
             if (m_initialStatusRecorded && m_lastKnownStatus.contains(entry.share.id)) {
                 const ShareStatus prev = m_lastKnownStatus.value(entry.share.id);
                 const bool wasProblem = (prev == ShareStatus::Failed || prev == ShareStatus::Unreachable);

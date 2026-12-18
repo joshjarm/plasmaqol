@@ -16,13 +16,21 @@ namespace {
 
 struct TimestampedLine {
     QDateTime ts;
+    QString rawTimestamp;
     QString text;
     int order = 0;
 };
 
-QDateTime parseShortIsoTimestamp(const QString& line) {
+QDateTime parseShortIsoTimestamp(const QString& line, QString* rawTokenOut = nullptr) {
     const QString firstToken = line.section(QLatin1Char(' '), 0, 0);
-    return QDateTime::fromString(firstToken, Qt::ISODate);
+    if (rawTokenOut != nullptr) {
+        *rawTokenOut = firstToken;
+    }
+    QDateTime dt = QDateTime::fromString(firstToken, Qt::ISODateWithMs);
+    if (!dt.isValid()) {
+        dt = QDateTime::fromString(firstToken, Qt::ISODate);
+    }
+    return dt;
 }
 
 QString runJournalctl(const QStringList& args) {
@@ -45,7 +53,7 @@ QString runJournalctl(const QStringList& args) {
 } // namespace
 
 QString JournalReader::mergeUnitAndKernelLogs(const QString& unitLog, const QString& kernelCifsLog,
-                                              const QString& serverHost) {
+                                              const QString& /*serverHost*/) {
     QVector<TimestampedLine> merged;
     QVector<QDateTime> unitTimestamps;
     int seq = 0;
@@ -54,11 +62,12 @@ QString JournalReader::mergeUnitAndKernelLogs(const QString& unitLog, const QStr
         if (raw.startsWith(QLatin1StringView("-- "))) {
             continue;
         }
-        const QDateTime ts = parseShortIsoTimestamp(raw);
+        QString rawTs;
+        const QDateTime ts = parseShortIsoTimestamp(raw, &rawTs);
         if (ts.isValid()) {
             unitTimestamps.push_back(ts);
         }
-        merged.push_back({.ts = ts, .text = raw, .order = seq++});
+        merged.push_back({.ts = ts, .rawTimestamp = rawTs, .text = raw, .order = seq++});
     }
 
     if (!kernelCifsLog.isEmpty() && !unitTimestamps.isEmpty()) {
@@ -67,22 +76,28 @@ QString JournalReader::mergeUnitAndKernelLogs(const QString& unitLog, const QStr
                 !raw.contains(QLatin1StringView("CIFS"), Qt::CaseInsensitive)) {
                 continue;
             }
-            const QDateTime kts = parseShortIsoTimestamp(raw);
+            QString rawTs;
+            const QDateTime kts = parseShortIsoTimestamp(raw, &rawTs);
             if (!kts.isValid()) {
                 continue;
             }
             const bool nearMount = std::ranges::any_of(
                 unitTimestamps, [&](const QDateTime& uts) { return std::abs(uts.secsTo(kts)) <= 3; });
-            const bool mentionsServer = !serverHost.isEmpty() && raw.contains(serverHost, Qt::CaseInsensitive);
-            if (nearMount || mentionsServer) {
-                merged.push_back({.ts = kts, .text = raw, .order = seq++});
+            if (nearMount) {
+                merged.push_back({.ts = kts, .rawTimestamp = rawTs, .text = raw, .order = seq++});
             }
         }
     }
 
     std::ranges::stable_sort(merged, [](const TimestampedLine& a, const TimestampedLine& b) {
-        if (a.ts.isValid() && b.ts.isValid() && a.ts != b.ts) {
-            return a.ts < b.ts;
+        if (a.ts.isValid() && b.ts.isValid()) {
+            if (a.ts != b.ts) {
+                return a.ts < b.ts;
+            }
+            // Preserve microsecond precision from short-iso-precise when within the same millisecond.
+            if (a.rawTimestamp != b.rawTimestamp) {
+                return a.rawTimestamp < b.rawTimestamp;
+            }
         }
         return a.order < b.order;
     });
@@ -102,7 +117,7 @@ QString JournalReader::readShareLogs(const QString& mountUnitName, const QString
         mountUnitName,
         QStringLiteral("-n"),
         QString::number(maxLines),
-        QStringLiteral("--output=short-iso"),
+        QStringLiteral("--output=short-iso-precise"),
         QStringLiteral("--no-pager"),
     };
     if (!automountUnitName.isEmpty()) {
@@ -117,7 +132,7 @@ QString JournalReader::readShareLogs(const QString& mountUnitName, const QString
         QStringLiteral("CIFS"),
         QStringLiteral("-n"),
         QStringLiteral("40"),
-        QStringLiteral("--output=short-iso"),
+        QStringLiteral("--output=short-iso-precise"),
         QStringLiteral("--no-pager"),
     });
 

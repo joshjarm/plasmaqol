@@ -315,14 +315,18 @@ Controls.ScrollView {
                             Layout.fillWidth: true
                             spacing: 2
                             Controls.Label {
+                                Layout.fillWidth: true
                                 text: modelData.description
                                 font.weight: Font.Medium
+                                elide: Text.ElideRight
                             }
                             Controls.Label {
+                                Layout.fillWidth: true
                                 font.pixelSize: 12
                                 color: Kirigami.Theme.disabledTextColor
-                                text: i18np("%1 · 1 file recorded", "%1 · %2 files recorded",
-                                            modelData.id, modelData.fileCount)
+                                text: i18np("%2 · 1 file recorded", "%2 · %1 files recorded",
+                                            modelData.fileCount, modelData.displayTime || modelData.id)
+                                elide: Text.ElideRight
                             }
                         }
 
