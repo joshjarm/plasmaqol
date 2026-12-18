@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlasmaQoL — Network Shares mockups</title>
+<style>
+:root{
+  --win:#202326; --side:#1a1d20; --card:#292c30; --card2:#2f3338; --view:#16181b;
+  --border:#3b4045; --border2:#4d5359; --hover:#31363b;
+  --text:#fcfcfc; --text2:#a1a9b1; --text3:#7f8890;
+  --accent:#3daee9; --accentbg:rgba(61,174,233,.16); --accentdk:#0d2533;
+  --pos:#27ae60; --posbg:rgba(39,174,96,.16);
+  --warn:#f67400; --warnbg:rgba(246,116,0,.16);
+  --neg:#da4453; --negbg:rgba(218,68,83,.15);
+  --mono:"JetBrains Mono","Hack","DejaVu Sans Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:#0c0e10;color:var(--text);font-family:"Noto Sans",Inter,"Segoe UI",system-ui,sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+svg.i.s{width:15px;height:15px}
+svg.i.l{width:24px;height:24px}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--text2)} .faint{color:var(--text3)}
+
+/* gallery */
+.gallery{max-width:1280px;margin:0 auto;padding:40px 32px 80px}
+.gallery h1{font-size:28px;font-weight:650;margin:0 0 6px;letter-spacing:-.01em}
+.gallery .lead{color:var(--text2);max-width:780px;margin:0 0 18px;font-size:15px}
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 40px}
+.toc a{color:var(--text);text-decoration:none;background:#1c1f22;border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:13px}
+.toc a:hover{border-color:var(--accent)}
+.toc a b{color:var(--accent);font-weight:600;margin-right:6px}
+.shot{margin:0 0 64px}
+.shot h2{font-size:18px;font-weight:600;margin:0 0 4px}
+.shot h2 span{color:var(--accent);margin-right:8px}
+.shot p.cap{color:var(--text2);margin:0 0 16px;max-width:900px}
+.stage{display:flex;justify-content:center;padding:28px;background:radial-gradient(ellipse at top,#1b2a36 0%,#111417 60%);border-radius:14px;border:1px solid #1f2428}
+
+/* window chrome */
+.window{background:var(--win);border:1px solid #111;border-radius:8px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.04)}
+.titlebar{height:34px;background:#2a2e32;display:flex;align-items:center;justify-content:center;position:relative;border-bottom:1px solid #15171a;font-size:13px;color:#dfe3e6}
+.titlebar .appicon{position:absolute;left:10px;top:8px;width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#3daee9,#8e44ad)}
+.titlebar .ctl{position:absolute;right:8px;top:7px;display:flex;gap:8px}
+.titlebar .ctl i{width:18px;height:18px;border-radius:50%;background:#3a3f44;display:block}
+.titlebar .ctl i:last-child{background:#d44c5a}
+
+/* app shell */
+.app{display:grid;grid-template-columns:236px 1fr;height:calc(100% - 34px)}
+.side{background:var(--side);border-right:1px solid #14161a;display:flex;flex-direction:column;padding:14px 10px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand .logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#3daee9,#8e44ad);display:grid;place-items:center;font-weight:700;font-size:13px}
+.brand b{font-size:15px;font-weight:650;display:block;line-height:1.1}
+.brand small{color:var(--text3);font-size:11.5px}
+.navh{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--text3);padding:8px 10px 6px}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:6px;color:#d7dce0;position:relative}
+.nav .badge{margin-left:auto;font-size:11px;background:var(--card2);color:var(--text2);border-radius:999px;padding:1px 7px}
+.nav.on{background:var(--accentbg);color:#fff}
+.nav.on::before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:3px;background:var(--accent)}
+.nav.on .badge{background:var(--accent);color:var(--accentdk);font-weight:600}
+.nav.soon{color:var(--text3)}
+.nav .soonb{margin-left:auto;font-size:10.5px;border:1px solid var(--border);color:var(--text3);border-radius:4px;padding:0 5px}
+.side .spacer{flex:1}
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.head{display:flex;align-items:flex-start;gap:12px;padding:20px 26px 14px}
+.head h1{font-size:21px;font-weight:620;margin:0;letter-spacing:-.01em}
+.head .sub{color:var(--text2);margin-top:2px}
+.head .acts{margin-left:auto;display:flex;gap:8px;align-items:center}
+.crumb{color:var(--text2);font-size:12.5px;margin-bottom:4px;display:flex;align-items:center;gap:4px}
+.crumb a{color:var(--accent)}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:7px;background:#31363b;border:1px solid var(--border2);color:var(--text);border-radius:5px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#06202e;font-weight:600}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--text2)}
+.btn.danger{color:#ff8a96;border-color:#5b3036;background:#2c2023}
+.btn.sm{padding:4px 9px;font-size:12.5px}
+.btn.icon{padding:6px 7px}
+.btn[disabled]{opacity:.4}
+.chips{display:flex;gap:6px;padding:0 26px 14px}
+.chip{border:1px solid var(--border);border-radius:999px;padding:3px 11px;font-size:12.5px;color:var(--text2)}
+.chip.on{background:var(--accentbg);border-color:rgba(61,174,233,.6);color:#fff}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px 2px 8px;white-space:nowrap}
+.status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.status.pos{color:#5fd08f;background:var(--posbg)}
+.status.ready{color:#7cc8f0;background:var(--accentbg)}
+.status.neg{color:#ff7d8a;background:var(--negbg)}
+.status.warn{color:#ffa55a;background:var(--warnbg)}
+.status.off{color:var(--text2);background:rgba(255,255,255,.06)}
+.tag{font-size:11px;color:var(--text2);border:1px solid var(--border);border-radius:4px;padding:0 6px;white-space:nowrap}
+.tag.acc{color:var(--accent);border-color:rgba(61,174,233,.45)}
+
+/* share cards */
+.list{padding:0 26px 20px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px}
+.share{display:grid;grid-template-columns:46px 1.5fr 1.15fr 170px auto;align-items:center;gap:16px;padding:14px 16px}
+.share.sel{border-color:rgba(61,174,233,.7);box-shadow:0 0 0 1px rgba(61,174,233,.35) inset}
+.tile{width:46px;height:46px;border-radius:10px;display:grid;place-items:center;background:#1f3546;color:#7cc8f0}
+.tile.neg{background:#3a2226;color:#ff7d8a}
+.tile.off{background:#2b2f34;color:var(--text2)}
+.sname{font-weight:620;font-size:14.5px;display:flex;align-items:center;gap:8px}
+.spath{color:var(--text2);font-size:12.5px;margin-top:2px;display:flex;align-items:center;gap:6px}
+.spath .arrow{color:var(--text3)}
+.meta{display:flex;flex-direction:column;gap:5px;align-items:flex-start}
+.usage{width:100%}
+.bar{height:6px;border-radius:3px;background:#1a1c1f;overflow:hidden;border:1px solid #33383d}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#3daee9,#5cc3f2)}
+.usage small{display:block;color:var(--text2);font-size:11.5px;margin-top:4px}
+.err{color:#ff9aa4;font-size:12px}
+.sacts{display:flex;gap:6px;justify-content:flex-end}
+.sect{display:flex;align-items:center;gap:10px;margin:8px 2px 0;color:var(--text2);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
+.sect::after{content:"";flex:1;height:1px;background:var(--border)}
+.share.ext{background:transparent;border-style:dashed}
+.statusbar{margin-top:auto;border-top:1px solid #15171a;background:#1c1f22;padding:7px 26px;display:flex;gap:18px;color:var(--text3);font-size:12px}
+.statusbar b{color:var(--text2);font-weight:500}
+
+/* wizard */
+.wiz{display:flex;flex-direction:column;height:calc(100% - 34px)}
+.steps{display:flex;align-items:center;gap:0;padding:18px 28px;border-bottom:1px solid var(--border);background:#1d2023}
+.step{display:flex;align-items:center;gap:8px;color:var(--text3);font-size:12.5px;white-space:nowrap}
+.step .n{width:24px;height:24px;border-radius:50%;border:1.5px solid var(--border2);display:grid;place-items:center;font-size:12px;font-weight:600}
+.step.done{color:var(--text2)} .step.done .n{background:var(--accentbg);border-color:var(--accent);color:var(--accent)}
+.step.cur{color:#fff;font-weight:600} .step.cur .n{background:var(--accent);border-color:var(--accent);color:var(--accentdk)}
+.steps .line{flex:1;height:1.5px;background:var(--border);margin:0 12px;min-width:20px}
+.steps .line.done{background:var(--accent)}
+.wbody{padding:22px 28px;flex:1;overflow:hidden}
+.wbody h2{font-size:19px;font-weight:620;margin:0 0 3px}
+.wbody .sub{color:var(--text2);margin:0 0 18px}
+.wfoot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--border);background:#1d2023}
+.wfoot .grow{flex:1}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.field label{font-size:12.5px;color:#dfe3e6;font-weight:550}
+.input{display:flex;align-items:center;gap:8px;background:var(--view);border:1px solid var(--border2);border-radius:5px;padding:7px 10px;color:var(--text);min-height:34px}
+.input.focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(61,174,233,.25)}
+.input .ph{color:var(--text3)}
+.input .end{margin-left:auto;color:var(--text2);display:flex}
+.help{color:var(--text2);font-size:12.2px;line-height:1.45}
+.help b{color:#dfe3e6;font-weight:550}
+.row{display:flex;gap:10px;align-items:center}
+.rows{border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.srv{display:flex;align-items:center;gap:14px;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--card)}
+.srv:last-child{border-bottom:0}
+.srv.sel{background:#22394a;box-shadow:inset 3px 0 0 var(--accent)}
+.srv .tile{width:38px;height:38px;border-radius:9px}
+.srv .nm{font-weight:600}
+.srv .ad{color:var(--text2);font-size:12.3px}
+.srv .tags{margin-left:auto;display:flex;gap:6px}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid #3a4046;border-top-color:var(--accent);display:inline-block}
+.note{display:flex;gap:10px;align-items:flex-start;background:#1f2b33;border:1px solid #2b4659;border-radius:7px;padding:10px 12px;color:#cfe3ef;font-size:12.6px}
+.note svg{color:var(--accent);margin-top:1px}
+.note.ok{background:#1b2c22;border-color:#2b5a3b;color:#cdebd8} .note.ok svg{color:#5fd08f}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--card)}
+.radio .dot{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border2);flex:none;margin-top:2px;display:grid;place-items:center}
+.radio.on{border-color:rgba(61,174,233,.7);background:#21303b}
+.radio.on .dot{border-color:var(--accent)} .radio.on .dot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.radio .t{font-weight:600}
+.cb{width:17px;height:17px;border-radius:4px;border:1.5px solid var(--border2);display:grid;place-items:center;flex:none;background:var(--view)}
+.cb.on{background:var(--accent);border-color:var(--accent);color:var(--accentdk)}
+.cb.dis{opacity:.35}
+.toggle{width:34px;height:19px;border-radius:999px;background:#3a3f45;position:relative;flex:none}
+.toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#cfd4d8}
+.toggle.on{background:var(--accent)} .toggle.on::after{left:17px;background:#fff}
+.select{display:inline-flex;align-items:center;gap:8px;background:#31363b;border:1px solid var(--border2);border-radius:5px;padding:5px 10px;font-size:13px;min-width:150px;justify-content:space-between}
+.opt{display:grid;grid-template-columns:1fr auto;gap:4px 20px;padding:12px 0;border-bottom:1px solid #30353a}
+.opt:last-child{border-bottom:0}
+.opt .ol{font-weight:550;display:flex;align-items:center;gap:7px}
+.opt .ctrl{grid-row:span 2;align-self:center;display:flex;align-items:center;gap:8px}
+.q{width:16px;height:16px;border-radius:50%;border:1px solid var(--border2);color:var(--text2);font-size:10.5px;display:inline-grid;place-items:center;font-weight:600}
+.tech{font-family:var(--mono);font-size:11.3px;color:var(--text3)}
+.group{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:4px 16px;margin-bottom:14px}
+.group h3{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--text2);margin:10px 0 2px;font-weight:600;display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;border:1px solid var(--border2);border-radius:6px;overflow:hidden}
+.seg span{padding:5px 12px;font-size:12.5px;color:var(--text2);border-right:1px solid var(--border2)}
+.seg span:last-child{border-right:0}
+.seg span.on{background:var(--accentbg);color:#fff}
+.code{background:#121416;border:1px solid var(--border);border-radius:7px;padding:12px 14px;font-family:var(--mono);font-size:12px;line-height:1.6;color:#d6dbdf;white-space:pre;overflow:hidden}
+.code .c{color:#7f8b95} .code .k{color:#7cc8f0} .code .s{color:#e0b46c}
+.files{display:flex;flex-direction:column;gap:2px}
+.file{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:5px;font-family:var(--mono);font-size:12px}
+.file.sel{background:var(--accentbg)}
+.file .plus{color:#5fd08f;font-weight:700;width:10px}
+.file .lock{margin-left:auto;color:var(--text3);font-family:inherit}
+.sum{display:flex;flex-direction:column;gap:8px}
+.sumrow{display:flex;gap:10px;align-items:flex-start}
+.sumrow svg{color:var(--accent);margin-top:1px}
+
+/* details */
+.tabs{display:flex;gap:4px;padding:0 26px;border-bottom:1px solid var(--border)}
+.tabs span{padding:9px 14px;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:#fff;border-bottom-color:var(--accent)}
+.dgrid{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;padding:18px 26px;overflow:hidden}
+.problem{border-left:3px solid var(--neg);padding:16px 18px}
+.problem h3{margin:0 0 6px;font-size:16px;display:flex;align-items:center;gap:9px;color:#ffb1b9}
+.problem p{margin:0 0 10px;color:#d9dde1}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:9px 16px;padding:16px 18px;font-size:12.8px}
+.kv dt{color:var(--text2)} .kv dd{margin:0;display:flex;align-items:center;gap:6px}
+.log{font-family:var(--mono);font-size:11.4px;line-height:1.7;padding:12px 14px;color:#c7cdd2;white-space:pre;overflow:hidden;background:#121416;border-radius:0 0 8px 8px}
+.log .e{color:#ff8c98} .log .d{color:#6d7780}
+.cardh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px}
+.cardh .r{margin-left:auto;display:flex;gap:6px}
+
+/* desktop / tray */
+.desk{width:1180px;height:700px;border-radius:10px;overflow:hidden;position:relative;background:
+  radial-gradient(ellipse at 20% 10%,#2b4a7a 0%,transparent 55%),
+  radial-gradient(ellipse at 85% 30%,#5b2f6e 0%,transparent 50%),
+  radial-gradient(ellipse at 50% 100%,#13324a 0%,transparent 60%),#0f1622;box-shadow:0 18px 50px rgba(0,0,0,.55)}
+.panel{position:absolute;left:0;right:0;bottom:0;height:46px;background:rgba(24,27,30,.92);border-top:1px solid #2c3136;display:flex;align-items:center;padding:0 10px;gap:8px}
+.panel .lnch{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#3daee9,#1d6fa5);display:grid;place-items:center}
+.panel .task{width:34px;height:34px;border-radius:7px;display:grid;place-items:center;color:#cfd6dc}
+.panel .task.act{background:rgba(255,255,255,.08)}
+.panel .tray{margin-left:auto;display:flex;align-items:center;gap:12px;color:#cfd6dc;padding-right:6px}
+.panel .tray .me{background:var(--accentbg);border-radius:6px;padding:5px;color:var(--accent);box-shadow:0 0 0 1px rgba(61,174,233,.5)}
+.panel .clock{font-size:12.5px;text-align:right;line-height:1.2;color:#e6eaee}
+.pop{position:absolute;right:70px;bottom:56px;width:392px;background:rgba(32,35,38,.98);border:1px solid #3a3f44;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.6)}
+.pop .ph{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.pop .ph b{font-size:14px}
+.prow{display:flex;align-items:center;gap:12px;padding:10px 14px}
+.prow + .prow{border-top:1px solid #2c3035}
+.prow .d{width:9px;height:9px;border-radius:50%;flex:none}
+.prow .nm{font-weight:600;font-size:13.3px}
+.prow .st{color:var(--text2);font-size:12px}
+.prow .r{margin-left:auto}
+.pop .pf{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--border);background:rgba(0,0,0,.12);border-radius:0 0 10px 10px}
+.toast{position:absolute;right:16px;top:16px;width:370px;background:rgba(32,35,38,.98);border:1px solid #3a3f44;border-radius:10px;box-shadow:0 14px 40px rgba(0,0,0,.6);padding:12px 14px}
+.toast .th{display:flex;align-items:center;gap:8px;color:var(--text2);font-size:12px;margin-bottom:8px}
+.toast .th .app-icon{width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#3daee9,#8e44ad)}
+.toast .th .x{margin-left:auto}
+.toast .tb{display:flex;gap:12px}
+.toast .tb .tile{width:40px;height:40px}
+.toast h4{margin:0 0 2px;font-size:14px}
+.toast p{margin:0 0 10px;color:#d3d8dc;font-size:12.8px}
+.annot{position:absolute;font-size:12px;color:#e8f3fb;background:rgba(61,174,233,.18);border:1px dashed rgba(61,174,233,.7);border-radius:6px;padding:6px 9px;max-width:230px}
+</style>
+</head>
+<body>
+
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="share" viewBox="0 0 24 24"><path d="M3 7.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h9a1.5 1.5 0 0 1 1.5 1.5v6A1.5 1.5 0 0 1 19.5 17h-15A1.5 1.5 0 0 1 3 15.5z"/><path d="M12 17v3M7 20h10"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="7" rx="1.5"/><rect x="4" y="13.5" width="16" height="7" rx="1.5"/><path d="M8 7h.01M8 17h.01M12 7h5M12 17h5"/></symbol>
+  <symbol id="nas" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 7h6M9 10.5h6M9 14h6"/><circle cx="12" cy="18" r=".6"/></symbol>
+  <symbol id="win" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="pi" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/><path d="M8 6V4M12 6V4M16 6V4M8 20v-2M12 20v-2M16 20v-2"/><rect x="9" y="9.5" width="6" height="5" rx="1"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.2"/><rect x="13" y="4" width="7" height="7" rx="1.2"/><rect x="4" y="13" width="7" height="7" rx="1.2"/><rect x="13" y="13" width="7" height="7" rx="1.2"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 12.5h8M8 16h5"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M8 14h8"/></symbol>
+  <symbol id="title" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9h17M15 6.8h.01M17.5 6.8h.01"/></symbol>
+  <symbol id="term" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 10l3 2.5-3 2.5M12.5 15.5h4"/></symbol>
+  <symbol id="widget" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="7.5" r="3.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="open" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h8A1.5 1.5 0 0 1 20 9.5V11"/><path d="M3 7.5v10A1.5 1.5 0 0 0 4.5 19h13l3.5-7H7.5L4.6 18.5"/></symbol>
+  <symbol id="dots" viewBox="0 0 24 24"><path d="M12 6h.01M12 12h.01M12 18h.01" stroke-width="2.6"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+  <symbol id="chevd" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="chevr" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+  <symbol id="eject" viewBox="0 0 24 24"><path d="M12 5l7 8H5z"/><path d="M5 18h14"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 19h14"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 0 5 5l-8.5 8.5a2 2 0 0 1-3-3l8.5-8.5a4 4 0 0 1-2-2z"/></symbol>
+  <symbol id="plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></symbol>
+  <symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="wifi" viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4 4 0 0 1 6 0M12 20h.01"/></symbol>
+  <symbol id="vol" viewBox="0 0 24 24"><path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9a4.5 4.5 0 0 1 0 6"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/></symbol>
+  <symbol id="steam" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="15" cy="10" r="2.5"/><path d="M4 14l5 2"/><circle cx="10" cy="16" r="1.6"/></symbol>
+ </defs>
+</svg>
+
+<div class="gallery">
+  <h1>PlasmaQoL · Network Shares — mockups</h1>
+  <p class="lead">Visual design for module #1 of the Plasma QoL suite: a GUI that adds, mounts, monitors and fixes SMB shares on Bazzite / KDE Plasma 6. Breeze Dark styling; real build should follow the user's system colour scheme via Kirigami. These are static sketches — layout and content, not final pixels.</p>
+  <div class="toc">
+    <a href="#s1"><b>1</b>Overview</a><a href="#s2"><b>2</b>Wizard · Server</a><a href="#s3"><b>3</b>Wizard · Sign in</a><a href="#s4"><b>4</b>Wizard · Shares</a><a href="#s5"><b>5</b>Wizard · Options</a><a href="#s6"><b>6</b>Wizard · Review &amp; Apply</a><a href="#s7"><b>7</b>Share details · Fix</a><a href="#s8"><b>8</b>Tray &amp; notification</a>
+  </div>
+
+<!-- ============ 1 OVERVIEW ============ -->
+<section class="shot" id="s1">
+  <h2><span>1</span>Overview — suite shell + Network Shares</h2>
+  <p class="cap">The sidebar is the suite: Network Shares is live, the other modules are visible as "Soon" so the app reads as one product from day one. Each share is a card with live status, usage (only read while mounted), and one-click actions. Mounts found in /etc/fstab are listed separately with a "Take over…" path.</p>
+  <div class="stage">
+  <div class="window screen" style="width:1200px;height:760px">
+    <div class="titlebar"><span class="appicon"></span>Network Shares — PlasmaQoL<span class="ctl"><i></i><i></i><i></i></span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="brand"><div class="logo">Q</div><div><b>PlasmaQoL</b><small>Plasma quality-of-life</small></div></div>
+        <div class="navh">Modules</div>
+        <div class="nav on"><svg class="i"><use href="#share"/></svg>Network Shares<span class="badge">4</span></div>
+        <div class="nav soon"><svg class="i"><use href="#grid"/></svg>Desktop Grid<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#menu"/></svg>Start Menu<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#key"/></svg>Shortcuts<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#title"/></svg>Title Bars<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#term"/></svg>Terminal &amp; Keys<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#widget"/></svg>Widgets<span class="soonb">Soon</span></div>
+        <div class="spacer"></div>
+        <div class="nav"><svg class="i"><use href="#gear"/></svg>Settings</div>
+        <div class="nav"><svg class="i"><use href="#info"/></svg>About</div>
+      </aside>
+      <main class="main">
+        <div class="head">
+          <div><h1>Network Shares</h1><div class="sub">SMB / Windows / NAS folders mounted on this PC</div></div>
+          <div class="acts"><button class="btn icon" title="Refresh"><svg class="i s"><use href="#refresh"/></svg></button><button class="btn primary"><svg class="i s"><use href="#plus"/></svg>Add Share</button></div>
+        </div>
+        <div class="chips"><span class="chip on">All 4</span><span class="chip">Mounted 2</span><span class="chip">Problems 1</span></div>
+        <div class="list">
+          <div class="card share sel">
+            <div class="tile"><svg class="i l"><use href="#nas"/></svg></div>
+            <div><div class="sname">Media</div><div class="spath">//truenas.local/media <span class="arrow">→</span> /var/mnt/media</div></div>
+            <div class="meta"><span class="status pos">Mounted</span><span class="tag">When first opened</span></div>
+            <div class="usage"><div class="bar"><i style="width:29%"></i></div><small>2.1 TB of 7.2 TB used</small></div>
+            <div class="sacts"><button class="btn sm"><svg class="i s"><use href="#open"/></svg>Open</button><button class="btn sm"><svg class="i s"><use href="#eject"/></svg>Unmount</button><button class="btn sm icon ghost"><svg class="i s"><use href="#dots"/></svg></button></div>
+          </div>
+          <div class="card share">
+            <div class="tile"><svg class="i l"><use href="#nas"/></svg></div>
+            <div><div class="sname">Backups</div><div class="spath">//truenas.local/backups <span class="arrow">→</span> /var/mnt/backups</div></div>
+            <div class="meta"><span class="status ready">Ready</span><span class="tag">When first opened</span></div>
+            <div class="usage"><small class="faint">Mounts when you open it — NAS can sleep</small></div>
+            <div class="sacts"><button class="btn sm"><svg class="i s"><use href="#open"/></svg>Open</button><button class="btn sm"><svg class="i s"><use href="#play"/></svg>Mount</button><button class="btn sm icon ghost"><svg class="i s"><use href="#dots"/></svg></button></div>
+          </div>
+          <div class="card share">
+            <div class="tile neg"><svg class="i l"><use href="#win"/></svg></div>
+            <div><div class="sname">Game Clips</div><div class="spath">//GAMING-PC/Clips <span class="arrow">→</span> /var/mnt/clips</div></div>
+            <div class="meta"><span class="status neg">Couldn't mount</span><span class="tag">At startup</span></div>
+            <div class="usage err">Wrong password or no access<br><span class="faint">mount error 13 · 09:12 today</span></div>
+            <div class="sacts"><button class="btn sm primary"><svg class="i s"><use href="#wrench"/></svg>Fix…</button><button class="btn sm icon ghost"><svg class="i s"><use href="#dots"/></svg></button></div>
+          </div>
+          <div class="sect">Found on this PC · not managed by PlasmaQoL</div>
+          <div class="card share ext">
+            <div class="tile off"><svg class="i l"><use href="#file"/></svg></div>
+            <div><div class="sname">nas <span class="tag">/etc/fstab line 14</span></div><div class="spath">//192.168.1.50/share <span class="arrow">→</span> /var/mnt/nas</div></div>
+            <div class="meta"><span class="status pos">Mounted</span><span class="tag">fstab · x-systemd.automount</span></div>
+            <div class="usage"><div class="bar"><i style="width:63%"></i></div><small>2.5 TB of 4.0 TB used</small></div>
+            <div class="sacts"><button class="btn sm"><svg class="i s"><use href="#open"/></svg>Open</button><button class="btn sm">Take over…</button></div>
+          </div>
+        </div>
+        <div class="statusbar"><span><b>3</b> managed · <b>1</b> external</span><span>Mount without password: <b>Off</b></span><span style="margin-left:auto">Last checked just now</span></div>
+      </main>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 2 WIZARD SERVER ============ -->
+<section class="shot" id="s2">
+  <h2><span>2</span>Add Share · Step 1 — Find the server</h2>
+  <p class="cap">Discovery (mDNS + WS-Discovery, ideally via KIO's smb:/ worker) fills the list live. Typing an address always works; pasting a full smb://server/share URL jumps straight to sign-in with the share pre-selected.</p>
+  <div class="stage">
+  <div class="window screen" style="width:940px;height:640px">
+    <div class="titlebar"><span class="appicon"></span>Add Network Share<span class="ctl"><i></i></span></div>
+    <div class="wiz">
+      <div class="steps">
+        <div class="step cur"><span class="n">1</span>Server</div><div class="line"></div>
+        <div class="step"><span class="n">2</span>Sign in</div><div class="line"></div>
+        <div class="step"><span class="n">3</span>Shares</div><div class="line"></div>
+        <div class="step"><span class="n">4</span>Options</div><div class="line"></div>
+        <div class="step"><span class="n">5</span>Review</div>
+      </div>
+      <div class="wbody">
+        <h2>Find the server</h2>
+        <p class="sub">Pick a server found on your network, or type its address.</p>
+        <div class="field">
+          <label>Server address</label>
+          <div class="row"><div class="input" style="flex:1"><svg class="i s faint"><use href="#search"/></svg><span class="ph">nas.local, 192.168.1.20, or smb://server/share</span></div><button class="btn">Connect</button></div>
+        </div>
+        <div class="row" style="margin:6px 0 10px"><b style="font-size:13px">Found on your network</b><span class="spin" style="margin-left:6px"></span><span class="faint" style="font-size:12px">Still looking…</span><span class="faint" style="font-size:12px;margin-left:auto">mDNS · WS-Discovery</span></div>
+        <div class="rows">
+          <div class="srv sel"><div class="tile"><svg class="i"><use href="#nas"/></svg></div><div><div class="nm">TRUENAS</div><div class="ad">truenas.local · 192.168.1.20</div></div><div class="tags"><span class="tag acc">NAS</span><span class="tag">mDNS</span><span class="tag">WS-Discovery</span></div></div>
+          <div class="srv"><div class="tile"><svg class="i"><use href="#win"/></svg></div><div><div class="nm">GAMING-PC</div><div class="ad">192.168.1.35 · Windows</div></div><div class="tags"><span class="tag">WS-Discovery</span></div></div>
+          <div class="srv"><div class="tile"><svg class="i"><use href="#pi"/></svg></div><div><div class="nm">raspberrypi</div><div class="ad">raspberrypi.local · 192.168.1.60 · Samba</div></div><div class="tags"><span class="tag">mDNS</span></div></div>
+        </div>
+        <p class="help" style="margin-top:12px">Don't see your server? Some devices don't announce themselves — typing the name or IP always works.</p>
+      </div>
+      <div class="wfoot"><button class="btn ghost">Cancel</button><span class="grow"></span><button class="btn" disabled>Back</button><button class="btn primary">Next<svg class="i s"><use href="#chevr"/></svg></button></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 3 WIZARD SIGN IN ============ -->
+<section class="shot" id="s3">
+  <h2><span>3</span>Add Share · Step 2 — Sign in</h2>
+  <p class="cap">Guest or account. "Test connection" proves the login works before anything is saved, and reports the SMB dialect and how many shares are visible. The storage note explains <i>why</i> the password lives in a root-only file.</p>
+  <div class="stage">
+  <div class="window screen" style="width:940px;height:640px">
+    <div class="titlebar"><span class="appicon"></span>Add Network Share<span class="ctl"><i></i></span></div>
+    <div class="wiz">
+      <div class="steps">
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Server</div><div class="line done"></div>
+        <div class="step cur"><span class="n">2</span>Sign in</div><div class="line"></div>
+        <div class="step"><span class="n">3</span>Shares</div><div class="line"></div>
+        <div class="step"><span class="n">4</span>Options</div><div class="line"></div>
+        <div class="step"><span class="n">5</span>Review</div>
+      </div>
+      <div class="wbody">
+        <h2>Sign in to truenas.local</h2>
+        <p class="sub">Use the account you set up on the NAS for this PC.</p>
+        <div class="row" style="gap:10px;margin-bottom:16px">
+          <div class="radio" style="flex:1"><span class="dot"></span><div><div class="t">Guest</div><div class="help">No account. Only works if the share allows guests.</div></div></div>
+          <div class="radio on" style="flex:1"><span class="dot"></span><div><div class="t">Account</div><div class="help">Username and password on the server.</div></div></div>
+        </div>
+        <div class="row" style="gap:14px;align-items:flex-start">
+          <div class="field" style="flex:1"><label>Username</label><div class="input"><svg class="i s faint"><use href="#user"/></svg>media-user</div></div>
+          <div class="field" style="flex:1"><label>Password</label><div class="input focus">••••••••••••<span class="end"><svg class="i s"><use href="#eye"/></svg></span></div></div>
+        </div>
+        <div class="field" style="max-width:50%"><label>Domain / workgroup <span class="faint" style="font-weight:400">(optional)</span></label><div class="input"><span class="ph">WORKGROUP</span></div><div class="help">Leave blank unless the server is part of a Windows domain.</div></div>
+        <div class="note" style="margin-bottom:14px"><svg class="i s"><use href="#lock"/></svg><div>The password is saved in <span class="mono">/etc/plasmaqol/credentials/</span>, readable only by root. That's what lets shares mount at startup or on first open — before you've logged in, when your wallet isn't open yet. PlasmaQoL never shows it again.</div></div>
+        <div class="row"><button class="btn"><svg class="i s"><use href="#plug"/></svg>Test connection</button>
+          <div class="note ok" style="flex:1;padding:7px 12px"><svg class="i s"><use href="#check"/></svg><div><b>Connected.</b> SMB 3.1.1 · signing on · 6 shares visible</div></div></div>
+      </div>
+      <div class="wfoot"><button class="btn ghost">Cancel</button><span class="grow"></span><button class="btn">Back</button><button class="btn primary">Next<svg class="i s"><use href="#chevr"/></svg></button></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 4 WIZARD SHARES ============ -->
+<section class="shot" id="s4">
+  <h2><span>4</span>Add Share · Step 3 — Choose shares</h2>
+  <p class="cap">Everything the server exposes, with the server's own descriptions. Shares already added are marked and disabled. Picking several creates several entries that reuse one set of credentials.</p>
+  <div class="stage">
+  <div class="window screen" style="width:940px;height:640px">
+    <div class="titlebar"><span class="appicon"></span>Add Network Share<span class="ctl"><i></i></span></div>
+    <div class="wiz">
+      <div class="steps">
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Server</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Sign in</div><div class="line done"></div>
+        <div class="step cur"><span class="n">3</span>Shares</div><div class="line"></div>
+        <div class="step"><span class="n">4</span>Options</div><div class="line"></div>
+        <div class="step"><span class="n">5</span>Review</div>
+      </div>
+      <div class="wbody">
+        <div class="row" style="align-items:flex-start"><div><h2>Choose shares on truenas.local</h2><p class="sub">Tick the folders you want on this PC.</p></div>
+          <div class="row" style="margin-left:auto;margin-top:6px;gap:8px"><span class="help">Show hidden ($) shares</span><span class="toggle"></span></div></div>
+        <div class="rows">
+          <div class="srv"><span class="cb on"><svg class="i s"><use href="#check"/></svg></span><div class="tile"><svg class="i"><use href="#share"/></svg></div><div><div class="nm">photos</div><div class="ad">"Family photos and phone backups"</div></div><div class="tags"><span class="tag">1.3 TB free</span></div></div>
+          <div class="srv"><span class="cb on"><svg class="i s"><use href="#check"/></svg></span><div class="tile"><svg class="i"><use href="#share"/></svg></div><div><div class="nm">projects</div><div class="ad">"Godot / Blender projects"</div></div><div class="tags"><span class="tag">1.3 TB free</span></div></div>
+          <div class="srv"><span class="cb"></span><div class="tile off"><svg class="i"><use href="#share"/></svg></div><div><div class="nm">apps</div><div class="ad">"App configs (TrueNAS apps)"</div></div><div class="tags"><span class="tag">read-only for you</span></div></div>
+          <div class="srv" style="opacity:.55"><span class="cb dis"></span><div class="tile off"><svg class="i"><use href="#share"/></svg></div><div><div class="nm">media</div><div class="ad">Already added as "Media" → /var/mnt/media</div></div><div class="tags"><span class="tag acc">Added</span></div></div>
+          <div class="srv" style="opacity:.55"><span class="cb dis"></span><div class="tile off"><svg class="i"><use href="#share"/></svg></div><div><div class="nm">backups</div><div class="ad">Already added as "Backups" → /var/mnt/backups</div></div><div class="tags"><span class="tag acc">Added</span></div></div>
+        </div>
+        <p class="help" style="margin-top:12px"><b>2 shares selected.</b> Both will use the media-user sign-in. You can give each its own options on the next step.</p>
+      </div>
+      <div class="wfoot"><button class="btn ghost">Cancel</button><span class="grow"></span><button class="btn">Back</button><button class="btn primary">Next<svg class="i s"><use href="#chevr"/></svg></button></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 5 WIZARD OPTIONS ============ -->
+<section class="shot" id="s5">
+  <h2><span>5</span>Add Share · Step 4 — Options (with inline help)</h2>
+  <p class="cap">Defaults are good enough to just press Next. Every option explains what it does, when to change it, and how it compares with the alternatives; the underlying mount.cifs/systemd name is shown small in monospace. Advanced is collapsed by default — shown expanded here.</p>
+  <div class="stage">
+  <div class="window screen" style="width:940px;height:1500px">
+    <div class="titlebar"><span class="appicon"></span>Add Network Share<span class="ctl"><i></i></span></div>
+    <div class="wiz">
+      <div class="steps">
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Server</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Sign in</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Shares</div><div class="line done"></div>
+        <div class="step cur"><span class="n">4</span>Options</div><div class="line"></div>
+        <div class="step"><span class="n">5</span>Review</div>
+      </div>
+      <div class="wbody">
+        <div class="row" style="margin-bottom:16px"><h2 style="margin:0">Options</h2><span class="seg" style="margin-left:14px"><span class="on">photos</span><span>projects</span></span><span class="row" style="margin-left:auto;gap:8px"><span class="help">Same options for all</span><span class="toggle"></span></span></div>
+
+        <div class="group">
+          <h3>Where it shows up</h3>
+          <div class="opt"><div class="ol">Mount point <span class="q">?</span></div>
+            <div class="ctrl"><div class="input" style="width:260px"><span class="mono">/var/mnt/photos</span></div><button class="btn sm">Browse…</button></div>
+            <div class="help">The folder where the share's files appear. On Bazzite <span class="mono">/mnt</span> is a shortcut to <span class="mono">/var/mnt</span>, so the real path is used. The folder is created for you.</div></div>
+          <div class="opt"><div class="ol">Add to Dolphin's Places</div><div class="ctrl"><span class="toggle on"></span></div>
+            <div class="help">Puts it in Dolphin's sidebar under Network so you never have to remember the path.</div></div>
+        </div>
+
+        <div class="group" style="padding-bottom:12px">
+          <h3>When to mount</h3>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <div class="radio on"><span class="dot"></span><div style="flex:1"><div class="t">When first opened <span class="tag acc" style="margin-left:6px">Recommended</span> <span class="tech" style="margin-left:6px">systemd automount</span></div><div class="help">Mounts the moment anything opens the folder. Doesn't slow down startup and doesn't wake a sleeping NAS until you actually need it. Brief pause (~1 s) on first open.</div>
+              <div class="row" style="margin-top:9px;gap:8px"><span class="help" style="color:#dfe3e6">Unmount after</span><span class="select" style="min-width:130px">10 minutes idle<svg class="i s"><use href="#chevd"/></svg></span><span class="help">Lets the NAS spin down. Choose "Never" if an app keeps files open (e.g. a media server).</span></div></div></div>
+            <div class="radio"><span class="dot"></span><div><div class="t">At startup <span class="tech" style="margin-left:6px">WantedBy=remote-fs.target</span></div><div class="help">Always mounted after boot. Best for things that expect the files to exist immediately — Steam libraries, Jellyfin, sync tools. Startup won't hang if the server is off; the share just shows "Unreachable".</div></div></div>
+            <div class="radio"><span class="dot"></span><div><div class="t">Only when I click Mount</div><div class="help">Never mounts on its own. Best for shares you rarely use or that only exist on some networks.</div></div></div>
+          </div>
+        </div>
+
+        <div class="group">
+          <h3>Access</h3>
+          <div class="opt"><div class="ol">Files owned by <span class="q">?</span></div><div class="ctrl"><span class="select">You (uid 1000)<svg class="i s"><use href="#chevd"/></svg></span></div>
+            <div class="help">Everything on the share appears owned by you, so you can edit without sudo. The server still enforces its own permissions. <span class="tech">uid= gid=</span></div></div>
+          <div class="opt"><div class="ol">Read-only</div><div class="ctrl"><span class="toggle"></span></div>
+            <div class="help">Protects the share from accidental changes or deletes on this PC. Good for archives and backups. <span class="tech">ro</span></div></div>
+        </div>
+
+        <div class="group">
+          <h3><svg class="i s"><use href="#chevd"/></svg>Advanced</h3>
+          <div class="opt"><div class="ol">SMB version</div><div class="ctrl"><span class="select">Auto (best available)<svg class="i s"><use href="#chevd"/></svg></span></div>
+            <div class="help"><b>Auto</b> negotiates the newest version both sides support (usually 3.1.1) — leave it here. Pick <b>3.0 / 2.1</b> only for older servers that fail with "Host is down". <b>1.0</b> is insecure; only for very old devices. <span class="tech">vers=</span></div></div>
+          <div class="opt"><div class="ol">Encrypt traffic</div><div class="ctrl"><span class="toggle"></span></div>
+            <div class="help">Encrypts everything on the wire. Worth it on untrusted or shared networks; costs some speed and CPU on fast LANs. Needs an SMB 3 server. <span class="tech">seal</span></div></div>
+          <div class="opt"><div class="ol">Cache mode</div><div class="ctrl"><span class="select">Strict<svg class="i s"><use href="#chevd"/></svg></span></div>
+            <div class="help"><b>Strict</b> (default) is always correct. <b>Loose</b> is faster for big read-heavy libraries but can show stale files if someone else edits them. <b>None</b> disables caching — slowest, only for debugging. <span class="tech">cache=</span></div></div>
+          <div class="opt"><div class="ol">Disable file locking</div><div class="ctrl"><span class="toggle"></span></div>
+            <div class="help">Fixes some Wine/Proton games and SQLite-based apps that fail with lock errors on network drives. Leave off unless an app complains — with it on, two PCs can overwrite each other's edits. <span class="tech">nobrl</span></div></div>
+          <div class="opt"><div class="ol">Extra mount options</div><div class="ctrl"><div class="input" style="width:260px"><span class="ph">e.g. noserverino,mfsymlinks</span></div></div>
+            <div class="help">Any other mount.cifs options, comma-separated. Checked against a list of known options before saving.</div></div>
+        </div>
+      </div>
+      <div class="wfoot"><button class="btn ghost">Cancel</button><span class="grow"></span><button class="btn">Back</button><button class="btn primary">Next<svg class="i s"><use href="#chevr"/></svg></button></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 6 REVIEW ============ -->
+<section class="shot" id="s6">
+  <h2><span>6</span>Add Share · Step 5 — Review &amp; Apply</h2>
+  <p class="cap">Nothing touches the system until here. A plain-language summary on top, the exact files below (credential contents hidden), one password prompt on Apply. Backups first, automatic rollback on failure.</p>
+  <div class="stage">
+  <div class="window screen" style="width:940px;height:760px">
+    <div class="titlebar"><span class="appicon"></span>Add Network Share<span class="ctl"><i></i></span></div>
+    <div class="wiz">
+      <div class="steps">
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Server</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Sign in</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Shares</div><div class="line done"></div>
+        <div class="step done"><span class="n"><svg class="i s"><use href="#check"/></svg></span>Options</div><div class="line done"></div>
+        <div class="step cur"><span class="n">5</span>Review</div>
+      </div>
+      <div class="wbody">
+        <h2>Ready to add 2 shares</h2>
+        <p class="sub">Here's exactly what will happen.</p>
+        <div class="sum" style="margin-bottom:16px">
+          <div class="sumrow"><svg class="i s"><use href="#check"/></svg><div><b>photos</b> → <span class="mono">/var/mnt/photos</span> · mounts when first opened · unmounts after 10 min idle · in Dolphin Places</div></div>
+          <div class="sumrow"><svg class="i s"><use href="#check"/></svg><div><b>projects</b> → <span class="mono">/var/mnt/projects</span> · mounts at startup · in Dolphin Places</div></div>
+          <div class="sumrow"><svg class="i s"><use href="#lock"/></svg><div>Signed in as <b>media-user</b> · password saved root-only</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:330px 1fr;gap:14px">
+          <div class="card" style="padding:8px">
+            <div class="faint" style="font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;padding:4px 8px 6px">Files to be created</div>
+            <div class="files">
+              <div class="file sel"><span class="plus">+</span>…/system/var-mnt-photos.mount</div>
+              <div class="file"><span class="plus">+</span>…/system/var-mnt-photos.automount</div>
+              <div class="file"><span class="plus">+</span>…/system/var-mnt-projects.mount</div>
+              <div class="file"><span class="plus">+</span>/etc/plasmaqol/credentials/a91e.cred<span class="lock"><svg class="i s"><use href="#lock"/></svg></span></div>
+              <div class="file"><span class="plus">+</span>/etc/plasmaqol/shares.d/ (2 files)</div>
+              <div class="file"><span class="plus">+</span>Dolphin Places (2 entries)</div>
+            </div>
+          </div>
+          <div class="code"><span class="c"># /etc/systemd/system/var-mnt-photos.mount
+# Managed by PlasmaQoL — edit in the app</span>
+<span class="k">[Unit]</span>
+Description=PlasmaQoL share: photos (//truenas.local/photos)
+Wants=network-online.target
+After=network-online.target
+X-PlasmaQoL-Id=<span class="s">a91e5c02-…</span>
+
+<span class="k">[Mount]</span>
+What=<span class="s">//truenas.local/photos</span>
+Where=<span class="s">/var/mnt/photos</span>
+Type=cifs
+Options=credentials=/etc/plasmaqol/credentials/a91e.cred,
+  uid=1000,gid=1000,iocharset=utf8,_netdev
+TimeoutSec=30</div>
+        </div>
+        <div class="row" style="margin-top:10px"><button class="btn sm ghost"><svg class="i s"><use href="#copy"/></svg>Copy as fstab line</button><button class="btn sm ghost"><svg class="i s"><use href="#copy"/></svg>Copy all files</button></div>
+        <div class="note" style="margin-top:10px"><svg class="i s"><use href="#info"/></svg><div>You'll be asked for your password <b>once</b>. Existing files are backed up first, and if any step fails everything is rolled back.</div></div>
+      </div>
+      <div class="wfoot"><button class="btn ghost">Cancel</button><span class="grow"></span><button class="btn">Back</button><button class="btn primary"><svg class="i s"><use href="#lock"/></svg>Apply</button></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 7 DETAILS / FIX ============ -->
+<section class="shot" id="s7">
+  <h2><span>7</span>Share details — diagnosing a failed share</h2>
+  <p class="cap">Errors are decoded into what happened, the likely reason, and one-click fixes. The raw error and the journal are right there for people who want them. The reachability check separates "server is off" from "server said no".</p>
+  <div class="stage">
+  <div class="window screen" style="width:1200px;height:760px">
+    <div class="titlebar"><span class="appicon"></span>Game Clips — PlasmaQoL<span class="ctl"><i></i><i></i><i></i></span></div>
+    <div class="app">
+      <aside class="side">
+        <div class="brand"><div class="logo">Q</div><div><b>PlasmaQoL</b><small>Plasma quality-of-life</small></div></div>
+        <div class="navh">Modules</div>
+        <div class="nav on"><svg class="i"><use href="#share"/></svg>Network Shares<span class="badge">4</span></div>
+        <div class="nav soon"><svg class="i"><use href="#grid"/></svg>Desktop Grid<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#menu"/></svg>Start Menu<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#key"/></svg>Shortcuts<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#title"/></svg>Title Bars<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#term"/></svg>Terminal &amp; Keys<span class="soonb">Soon</span></div>
+        <div class="nav soon"><svg class="i"><use href="#widget"/></svg>Widgets<span class="soonb">Soon</span></div>
+        <div class="spacer"></div>
+        <div class="nav"><svg class="i"><use href="#gear"/></svg>Settings</div>
+        <div class="nav"><svg class="i"><use href="#info"/></svg>About</div>
+      </aside>
+      <main class="main">
+        <div class="head">
+          <div><div class="crumb"><a>Network Shares</a><svg class="i s"><use href="#chevr"/></svg>Game Clips</div>
+            <div class="row" style="gap:12px"><h1>Game Clips</h1><span class="status neg">Couldn't mount</span></div>
+            <div class="sub">//GAMING-PC/Clips → /var/mnt/clips</div></div>
+          <div class="acts"><button class="btn"><svg class="i s"><use href="#refresh"/></svg>Retry</button><button class="btn danger">Remove</button></div>
+        </div>
+        <div class="tabs"><span class="on">Overview</span><span>Options</span><span>Logs</span></div>
+        <div class="dgrid">
+          <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+            <div class="card problem">
+              <h3><svg class="i"><use href="#warn"/></svg>Wrong password or no access</h3>
+              <p>GAMING-PC is online and answered, but it rejected the sign-in for <b>clips</b>. The Windows password may have changed (Microsoft-account passwords count), or this account isn't allowed to open <b>Clips</b>.</p>
+              <div class="tech" style="margin-bottom:12px">mount error(13): Permission denied · STATUS_LOGON_FAILURE</div>
+              <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn primary"><svg class="i s"><use href="#lock"/></svg>Update password</button><button class="btn"><svg class="i s"><use href="#plug"/></svg>Test connection</button><button class="btn">Try as guest</button></div>
+            </div>
+            <div class="card">
+              <div class="cardh"><svg class="i s"><use href="#term"/></svg>Recent log<span class="r"><button class="btn sm ghost"><svg class="i s"><use href="#copy"/></svg>Copy</button><button class="btn sm ghost">Open Logs tab</button></span></div>
+              <div class="log"><span class="d">09:12:04</span> systemd[1]: Mounting var-mnt-clips.mount...
+<span class="d">09:12:04</span> kernel: CIFS: 0xc000006d STATUS_LOGON_FAILURE
+<span class="d">09:12:04</span> <span class="e">kernel: CIFS: VFS: \\GAMING-PC Send error in SessSetup = -13</span>
+<span class="d">09:12:04</span> <span class="e">mount[48211]: mount error(13): Permission denied</span>
+<span class="d">09:12:04</span> systemd[1]: var-mnt-clips.mount: exited, status=32
+<span class="d">09:12:04</span> <span class="e">systemd[1]: Failed to mount var-mnt-clips.mount.</span></div>
+            </div>
+          </div>
+          <div class="card" style="align-self:start">
+            <div class="cardh"><svg class="i s"><use href="#info"/></svg>Details</div>
+            <dl class="kv">
+              <dt>Server</dt><dd>GAMING-PC · 192.168.1.35</dd>
+              <dt>Reachable</dt><dd><svg class="i s" style="color:#5fd08f"><use href="#check"/></svg>Yes · port 445 open</dd>
+              <dt>Share</dt><dd>Clips</dd>
+              <dt>Mount point</dt><dd class="mono">/var/mnt/clips</dd>
+              <dt>When</dt><dd>At startup</dd>
+              <dt>Signed in as</dt><dd>clips</dd>
+              <dt>SMB version</dt><dd>Auto</dd>
+              <dt>Unit</dt><dd class="mono">var-mnt-clips.mount</dd>
+              <dt>Last success</dt><dd>2 days ago</dd>
+              <dt>Last attempt</dt><dd>Today 09:12</dd>
+            </dl>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ============ 8 TRAY ============ -->
+<section class="shot" id="s8">
+  <h2><span>8</span>Tray popup &amp; notification</h2>
+  <p class="cap">A system-tray entry gives one-click mount/unmount without opening the app. Failures and dropped connections raise a Plasma notification with a "Fix…" action that opens the details page.</p>
+  <div class="stage">
+  <div class="desk screen">
+    <div class="toast">
+      <div class="th"><span class="app-icon"></span>PlasmaQoL · Network Shares · now<span class="x"><svg class="i s"><use href="#x"/></svg></span></div>
+      <div class="tb"><div class="tile neg"><svg class="i"><use href="#win"/></svg></div>
+        <div><h4>Game Clips couldn't mount</h4><p>GAMING-PC rejected the password for "clips".</p><div class="row" style="gap:8px"><button class="btn sm primary">Fix…</button><button class="btn sm">Dismiss</button></div></div></div>
+    </div>
+    <div class="pop">
+      <div class="ph"><svg class="i" style="color:var(--accent)"><use href="#share"/></svg><b>Network Shares</b><span style="margin-left:auto" class="row"><button class="btn sm icon ghost"><svg class="i s"><use href="#refresh"/></svg></button><button class="btn sm icon ghost"><svg class="i s"><use href="#gear"/></svg></button></span></div>
+      <div class="prow"><span class="d" style="background:#5fd08f"></span><div><div class="nm">Media</div><div class="st">Mounted · 2.1 / 7.2 TB</div></div><span class="r row" style="gap:6px"><button class="btn sm icon"><svg class="i s"><use href="#open"/></svg></button><button class="btn sm icon"><svg class="i s"><use href="#eject"/></svg></button></span></div>
+      <div class="prow"><span class="d" style="background:#7cc8f0"></span><div><div class="nm">Backups</div><div class="st">Ready · mounts when opened</div></div><span class="r row" style="gap:6px"><button class="btn sm icon"><svg class="i s"><use href="#open"/></svg></button><button class="btn sm icon"><svg class="i s"><use href="#play"/></svg></button></span></div>
+      <div class="prow"><span class="d" style="background:#ff7d8a"></span><div><div class="nm">Game Clips</div><div class="st" style="color:#ff9aa4">Couldn't mount · wrong password</div></div><span class="r"><button class="btn sm primary">Fix…</button></span></div>
+      <div class="pf"><button class="btn sm" style="flex:1;justify-content:center">Open PlasmaQoL</button><button class="btn sm" style="flex:1;justify-content:center">Mount all</button></div>
+    </div>
+    <div class="annot" style="right:480px;bottom:200px">Tray popup: status dot + quick actions per share. Problems get a Fix… button.</div>
+    <div class="annot" style="right:400px;top:40px">Plasma notification via KNotification, with an action.</div>
+    <div class="panel">
+      <div class="lnch"><svg class="i s"><use href="#grid"/></svg></div>
+      <div class="task act"><svg class="i"><use href="#open"/></svg></div>
+      <div class="task"><svg class="i"><use href="#globe"/></svg></div>
+      <div class="task"><svg class="i"><use href="#term"/></svg></div>
+      <div class="task"><svg class="i"><use href="#steam"/></svg></div>
+      <div class="tray"><span class="me"><svg class="i s"><use href="#share"/></svg></span><svg class="i s"><use href="#vol"/></svg><svg class="i s"><use href="#wifi"/></svg><div class="clock">9:41 AM<br><span style="color:#9aa3ab;font-size:11px">12/17/2026</span></div></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+</div>
+</body>
+</html>

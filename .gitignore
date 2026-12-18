@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+build-*/
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Testing / temporary files
+Testing/
+*.gcov
+*.gcda
+*.gcno
