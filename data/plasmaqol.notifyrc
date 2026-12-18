@@ -1,0 +1,19 @@
+[Global]
+IconName=io.github.joshjarm.plasmaqol
+Comment=PlasmaQoL Network Shares
+Name=PlasmaQoL
+
+[Event/mountFailed]
+Name=Share failed to mount
+Comment=An SMB share could not be mounted
+Action=Popup
+
+[Event/shareDropped]
+Name=Mounted share disconnected
+Comment=A mounted SMB share went offline or failed
+Action=Popup
+
+[Event/shareRecovered]
+Name=Share back online
+Comment=A previously failed SMB share mounted successfully
+Action=Popup

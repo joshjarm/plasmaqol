@@ -50,6 +50,8 @@ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
     IconThemes
     KIO
     Kirigami
+    Notifications
+    StatusNotifierItem
 )
 
 find_package(KDSoapWSDiscoveryClient REQUIRED)
@@ -73,6 +75,9 @@ install(FILES data/io.github.joshjarm.plasmaqol.desktop
 )
 install(FILES data/icons/io.github.joshjarm.plasmaqol.svg
     DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps
+)
+install(FILES data/plasmaqol.notifyrc
+    DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR}
 )
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)
