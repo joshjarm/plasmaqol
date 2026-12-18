@@ -45,11 +45,14 @@ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
     CoreAddons
     Config
     DBusAddons
+    DNSSD
     I18n
     IconThemes
     KIO
     Kirigami
 )
+
+find_package(KDSoapWSDiscoveryClient REQUIRED)
 
 if(BUILD_TESTING)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)

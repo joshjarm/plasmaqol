@@ -5,6 +5,8 @@ qt_add_library(plasmaqol_shares STATIC
     MountInfoReader.cpp
     MountMonitor.h
     MountMonitor.cpp
+    NetworkDiscovery.h
+    NetworkDiscovery.cpp
     PlacesManager.h
     PlacesManager.cpp
     Share.h
@@ -13,6 +15,8 @@ qt_add_library(plasmaqol_shares STATIC
     SharesListModel.cpp
     SharesModule.h
     SharesModule.cpp
+    SmbClientProbe.h
+    SmbClientProbe.cpp
     SystemdEscape.h
     SystemdEscape.cpp
     UnitGenerator.h
@@ -58,8 +62,10 @@ target_link_libraries(plasmaqol_shares
         Qt6::Network
         Qt6::Qml
         Qt6::Quick
+        KF6::DNSSD
         KF6::I18n
         KF6::KIOCore
         KF6::KIOFileWidgets
         KF6::KIOGui
+        KDSoap::WSDiscoveryClient
 )
