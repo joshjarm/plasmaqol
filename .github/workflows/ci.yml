@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Fedora Qt 6 / KF6 build dependencies
+        run: |
+          dnf install -y \
+            gcc-c++ cmake ninja-build extra-cmake-modules clang-tools-extra git \
+            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel \
+            kf6-kirigami-devel kf6-kcoreaddons-devel kf6-kconfig-devel kf6-ki18n-devel \
+            kf6-kiconthemes-devel kf6-kdbusaddons-devel kf6-kio-devel \
+            kf6-knotifications-devel kf6-kstatusnotifieritem-devel kf6-kdnssd-devel \
+            kdsoap-ws-discovery-client-devel
+
+      - name: Check C++ formatting (clang-format)
+        run: |
+          find src tests \( -name '*.h' -o -name '*.cpp' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror
+
+      - name: Configure & build (dev preset)
+        run: |
+          cmake --preset dev
+          cmake --build --preset dev
+
+      - name: Run unit & helper tests
+        run: |
+          QT_QPA_PLATFORM=offscreen ctest --preset dev --output-on-failure
+
+      - name: Static analysis (clang-tidy)
+        run: |
+          run-clang-tidy -p build/dev -quiet -warnings-as-errors='*' \
+            $(find src -name '*.cpp')
+
+      - name: Configure & build (release preset, hardened helper)
+        run: |
+          cmake --preset release
+          cmake --build --preset release
