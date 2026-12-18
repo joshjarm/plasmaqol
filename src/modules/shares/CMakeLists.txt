@@ -1,8 +1,23 @@
 qt_add_library(plasmaqol_shares STATIC
+    FstabParser.h
+    FstabParser.cpp
+    MountInfoReader.h
+    MountInfoReader.cpp
+    MountMonitor.h
+    MountMonitor.cpp
+    Share.h
+    Share.cpp
+    SharesListModel.h
+    SharesListModel.cpp
     SharesModule.h
     SharesModule.cpp
+    SystemdEscape.h
+    SystemdEscape.cpp
 )
 
+set_source_files_properties(qml/ShareCard.qml
+    PROPERTIES QT_RESOURCE_ALIAS ShareCard.qml
+)
 set_source_files_properties(qml/SharesOverviewPage.qml
     PROPERTIES QT_RESOURCE_ALIAS SharesOverviewPage.qml
 )
@@ -13,6 +28,7 @@ qt_add_qml_module(plasmaqol_shares
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/io/github/joshjarm/plasmaqol/shares"
     QML_FILES
+        qml/ShareCard.qml
         qml/SharesOverviewPage.qml
 )
 
@@ -25,7 +41,12 @@ target_link_libraries(plasmaqol_shares
     PUBLIC
         plasmaqol_core
         Qt6::Core
+        Qt6::DBus
+        Qt6::Gui
+        Qt6::Network
         Qt6::Qml
         Qt6::Quick
         KF6::I18n
+        KF6::KIOCore
+        KF6::KIOGui
 )

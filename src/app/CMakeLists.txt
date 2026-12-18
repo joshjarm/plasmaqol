@@ -54,4 +54,8 @@ target_link_libraries(plasmaqol
         KF6::Kirigami
 )
 
+if(PLASMAQOL_ENABLE_FAKE_ROOT)
+    target_compile_definitions(plasmaqol PRIVATE PLASMAQOL_ENABLE_FAKE_ROOT=1)
+endif()
+
 install(TARGETS plasmaqol ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

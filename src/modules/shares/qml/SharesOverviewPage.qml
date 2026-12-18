@@ -12,10 +12,25 @@ Item {
     property var settings
 
     property string bannerMessage: ""
+    property bool bannerIsError: false
+
+    Connections {
+        target: root.controller
+        function onStatusBannerRequested(message, isError) {
+            root.bannerMessage = message
+            root.bannerIsError = isError
+        }
+    }
 
     Shortcut {
         sequences: [StandardKey.Refresh]
         onActivated: root.controller.refresh()
+    }
+
+    Shortcut {
+        sequences: [Qt.Key_Return, Qt.Key_Enter]
+        enabled: root.controller && root.controller.selectedShareId.length > 0
+        onActivated: root.controller.openSelectedShare()
     }
 
     ColumnLayout {
@@ -62,7 +77,8 @@ Item {
                 leftPadding: 14
                 rightPadding: 14
                 onClicked: {
-                    root.bannerMessage = i18n("The Add Share wizard arrives in Milestone M2. Milestone M1 comes next with live discovery of existing CIFS mounts.")
+                    root.bannerIsError = false
+                    root.bannerMessage = i18n("The Add Share wizard arrives in Milestone M2.")
                 }
 
                 background: Rectangle {
@@ -160,15 +176,15 @@ Item {
             Item { Layout.fillWidth: true }
         }
 
-        // Optional info banner
+        // Inline status banner
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             Layout.leftMargin: 26
             Layout.rightMargin: 26
-            Layout.bottomMargin: visible ? 14 : 0
+            Layout.bottomMargin: visible ? 12 : 0
             visible: root.bannerMessage.length > 0
             text: root.bannerMessage
-            type: Kirigami.MessageType.Information
+            type: root.bannerIsError ? Kirigami.MessageType.Error : Kirigami.MessageType.Information
             showCloseButton: true
             onVisibleChanged: {
                 if (!visible) {
@@ -177,64 +193,156 @@ Item {
             }
         }
 
-        // Main list / M0 empty state card
-        Item {
+        // Scrollable shares list
+        Controls.ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.leftMargin: 26
-            Layout.rightMargin: 26
-            Layout.bottomMargin: 20
+            contentWidth: availableWidth
+            clip: true
 
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                implicitHeight: emptyCol.implicitHeight + 48
-                radius: 8
-                color: Kirigami.Theme.alternateBackgroundColor
-                border.width: 1
-                border.color: Qt.rgba(Kirigami.Theme.textColor.r,
-                                      Kirigami.Theme.textColor.g,
-                                      Kirigami.Theme.textColor.b, 0.12)
+            ColumnLayout {
+                width: parent.width
+                spacing: 10
 
-                ColumnLayout {
-                    id: emptyCol
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width - 48, 520)
-                    spacing: 10
+                // Managed shares
+                Repeater {
+                    model: root.controller.managedModel
 
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        width: 52
-                        height: 52
-                        radius: 12
-                        color: Qt.rgba(Kirigami.Theme.highlightColor.r,
-                                       Kirigami.Theme.highlightColor.g,
-                                       Kirigami.Theme.highlightColor.b, 0.16)
-
-                        Kirigami.Icon {
-                            anchors.centerIn: parent
-                            source: "network-server-symbolic"
-                            width: 26
-                            height: 26
-                            color: Kirigami.Theme.highlightColor
+                    delegate: ShareCard {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 26
+                        Layout.rightMargin: 26
+                        selected: root.controller.selectedShareId === shareId
+                        onClicked: root.controller.selectedShareId = shareId
+                        onOpenRequested: function(mp) { root.controller.openInDolphin(mp) }
+                        onCopyFstabRequested: function(line) { root.controller.copyToClipboard(line) }
+                        onMountToggleRequested: function(id, mounted) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Mount/unmount transactions arrive in Milestone M2.")
+                        }
+                        onFixRequested: function(id) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Share diagnostics & one-click fixes arrive in Milestone M4.")
+                        }
+                        onDetailsRequested: function(id) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Share details & logs arrive in Milestone M4.")
+                        }
+                        onEditRequested: function(id) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Editing share options arrives in Milestone M2.")
+                        }
+                        onRemoveRequested: function(id) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Removing managed shares arrives in Milestone M2.")
                         }
                     }
+                }
 
-                    Kirigami.Heading {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: i18n("No network shares listed yet")
-                        level: 3
-                    }
+                // External section header (only when external shares match current filter)
+                RowLayout {
+                    visible: root.controller.externalModel.count > 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    Layout.rightMargin: 26
+                    Layout.topMargin: root.controller.managedModel.count > 0 ? 10 : 0
+                    spacing: 10
 
                     Controls.Label {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                        text: i18n("FOUND ON THIS PC · NOT MANAGED BY PLASMAQOL")
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.7
                         color: Kirigami.Theme.disabledTextColor
-                        text: i18n("This is the Milestone M0 application shell. In Milestone M1, this view will list live systemd CIFS mounts, /etc/fstab shares, and mounted network folders with real-time status and Dolphin integration.")
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 1
+                        color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                       Kirigami.Theme.textColor.g,
+                                       Kirigami.Theme.textColor.b, 0.14)
                     }
                 }
+
+                // External shares (/etc/fstab & live mountinfo)
+                Repeater {
+                    model: root.controller.externalModel
+
+                    delegate: ShareCard {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 26
+                        Layout.rightMargin: 26
+                        selected: root.controller.selectedShareId === shareId
+                        onClicked: root.controller.selectedShareId = shareId
+                        onOpenRequested: function(mp) { root.controller.openInDolphin(mp) }
+                        onCopyFstabRequested: function(line) { root.controller.copyToClipboard(line) }
+                        onTakeOverRequested: function(id) {
+                            root.bannerIsError = false
+                            root.bannerMessage = i18n("Taking over /etc/fstab mounts arrives in Milestone M5.")
+                        }
+                    }
+                }
+
+                // Empty state when nothing matches filter
+                Rectangle {
+                    visible: root.controller.managedModel.count === 0 && root.controller.externalModel.count === 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    implicitHeight: emptyCol.implicitHeight + 48
+                    radius: 8
+                    color: Kirigami.Theme.alternateBackgroundColor
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                          Kirigami.Theme.textColor.g,
+                                          Kirigami.Theme.textColor.b, 0.12)
+
+                    ColumnLayout {
+                        id: emptyCol
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 48, 520)
+                        spacing: 10
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter
+                            width: 52
+                            height: 52
+                            radius: 12
+                            color: Qt.rgba(Kirigami.Theme.highlightColor.r,
+                                           Kirigami.Theme.highlightColor.g,
+                                           Kirigami.Theme.highlightColor.b, 0.16)
+
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                source: "network-server-symbolic"
+                                width: 26
+                                height: 26
+                                color: Kirigami.Theme.highlightColor
+                            }
+                        }
+
+                        Kirigami.Heading {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: root.controller.totalCount === 0
+                                ? i18n("No SMB shares found on this PC")
+                                : i18n("No shares match the current filter")
+                            level: 3
+                        }
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            color: Kirigami.Theme.disabledTextColor
+                            text: root.controller.totalCount === 0
+                                ? i18n("Monitoring /etc/plasmaqol/shares.d, /etc/fstab, /proc/self/mountinfo, and systemd mount units. Click \"Add Share\" once Milestone M2 lands to add your first share.")
+                                : i18n("Switch back to \"All\" to see every configured or mounted network share.")
+                        }
+                    }
+                }
+
+                Item { Layout.preferredHeight: 16 }
             }
         }
 

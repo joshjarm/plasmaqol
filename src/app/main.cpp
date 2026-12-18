@@ -77,7 +77,24 @@ int main(int argc, char* argv[]) {
     moduleRegistry.registerDefaultModules();
 
     PlasmaQoL::SettingsStore settingsStore;
-    PlasmaQoL::SharesModule sharesModule(&moduleRegistry);
+
+    PlasmaQoL::MountMonitorConfig monitorConfig;
+#ifdef PLASMAQOL_ENABLE_FAKE_ROOT
+    if (!qEnvironmentVariableIsEmpty("PLASMAQOL_SHARES_DIR")) {
+        monitorConfig.sharesDir = qEnvironmentVariable("PLASMAQOL_SHARES_DIR");
+        monitorConfig.useSystemdDbus = false;
+        monitorConfig.watchMountInfo = false;
+        monitorConfig.probeReachability = false;
+    }
+    if (!qEnvironmentVariableIsEmpty("PLASMAQOL_FSTAB_PATH")) {
+        monitorConfig.fstabPath = qEnvironmentVariable("PLASMAQOL_FSTAB_PATH");
+    }
+    if (!qEnvironmentVariableIsEmpty("PLASMAQOL_MOUNTINFO_PATH")) {
+        monitorConfig.mountInfoPath = qEnvironmentVariable("PLASMAQOL_MOUNTINFO_PATH");
+    }
+#endif
+
+    PlasmaQoL::SharesModule sharesModule(&moduleRegistry, &settingsStore, monitorConfig);
 
     const QVariantMap aboutInfo{
         {QStringLiteral("name"), aboutData.displayName()},
