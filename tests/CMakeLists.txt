@@ -14,6 +14,7 @@ plasmaqol_add_test(TestMountInfoReader TestMountInfoReader.cpp plasmaqol_shares)
 plasmaqol_add_test(TestMountMonitor TestMountMonitor.cpp plasmaqol_shares)
 plasmaqol_add_test(TestUnitGenerator TestUnitGenerator.cpp plasmaqol_shares)
 plasmaqol_add_test(TestDiscoveryAndProbe TestDiscoveryAndProbe.cpp plasmaqol_shares)
+plasmaqol_add_test(TestErrorDecoder TestErrorDecoder.cpp plasmaqol_shares)
 
 target_compile_definitions(TestHelperSmoke
     PRIVATE

@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <QTest>
+
+#include <KLocalizedString>
+
+#include "ErrorDecoder.h"
+#include "JournalReader.h"
+
+class TestErrorDecoder : public QObject {
+    Q_OBJECT
+
+  private Q_SLOTS:
+    void initTestCase() { KLocalizedString::setApplicationDomain(QByteArrayLiteral("plasmaqol")); }
+
+    void decodesAllCoreMountCifsAndKernelErrors() {
+        PlasmaQoL::Share share;
+        share.displayName = QStringLiteral("Game Clips");
+        share.server = QStringLiteral("GAMING-PC");
+        share.shareName = QStringLiteral("Clips");
+        share.mountPoint = QStringLiteral("/var/mnt/clips");
+        share.auth.kind = PlasmaQoL::ShareAuth::Kind::Password;
+        share.auth.username = QStringLiteral("clips");
+
+        // Error 13 + STATUS_LOGON_FAILURE
+        {
+            const auto d =
+                PlasmaQoL::ErrorDecoder::decode(QStringLiteral("kernel: CIFS: 0xc000006d STATUS_LOGON_FAILURE\n"
+                                                               "mount[123]: mount error(13): Permission denied\n"),
+                                                share, true);
+            QVERIFY(d.recognized);
+            QVERIFY(d.title.contains(QStringLiteral("Wrong password")));
+            QVERIFY(d.technicalSummary.contains(QStringLiteral("STATUS_LOGON_FAILURE")));
+            QVERIFY(!d.fixes.isEmpty());
+            QCOMPARE(d.fixes.at(0).actionId, QStringLiteral("update_password"));
+        }
+
+        // Error 13 + STATUS_ACCESS_DENIED (distinguished from wrong password!)
+        {
+            const auto d =
+                PlasmaQoL::ErrorDecoder::decode(QStringLiteral("kernel: CIFS: 0xc0000022 STATUS_ACCESS_DENIED\n"
+                                                               "mount[123]: mount error(13): Permission denied\n"),
+                                                share, true);
+            QVERIFY(d.recognized);
+            QVERIFY(d.title.contains(QStringLiteral("not allowed")));
+        }
+
+        // Error 2 (No such file or directory)
+        {
+            const auto d =
+                PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(2): No such file or directory"), share);
+            QVERIFY(d.recognized);
+            QVERIFY(d.title.contains(QStringLiteral("not found")));
+        }
+
+        // Error 112 (Host is down — reachable vs unreachable)
+        {
+            const auto mismatch =
+                PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(112): Host is down"), share, true);
+            QVERIFY(mismatch.recognized);
+            QVERIFY(mismatch.title.contains(QStringLiteral("SMB version")));
+
+            const auto offline =
+                PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(112): Host is down"), share, false);
+            QVERIFY(offline.recognized);
+            QVERIFY(offline.title.contains(QStringLiteral("offline")));
+        }
+
+        // Error 95, 115, 6, 22, 16
+        QVERIFY(PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(95): Operation not supported"), share)
+                    .recognized);
+        QVERIFY(PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(115): Operation now in progress"), share)
+                    .recognized);
+        QVERIFY(PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(6): could not resolve address"), share)
+                    .recognized);
+        QVERIFY(PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(22): Invalid argument"), share).recognized);
+        QVERIFY(PlasmaQoL::ErrorDecoder::decode(QStringLiteral("mount error(16): Device or resource busy"), share)
+                    .recognized);
+    }
+
+    void correlatesKernelCifsLogsWithUnitTimestamps() {
+        const QString unitLog =
+            QStringLiteral("2026-12-18T09:12:04-0500 bazzite systemd[1]: Mounting var-mnt-clips.mount...\n"
+                           "2026-12-18T09:12:05-0500 bazzite mount[48211]: mount error(13): Permission denied\n");
+        const QString kernelLog =
+            QStringLiteral("2026-12-18T08:00:00-0500 bazzite kernel: CIFS: unrelated old message\n"
+                           "2026-12-18T09:12:04-0500 bazzite kernel: CIFS: 0xc000006d STATUS_LOGON_FAILURE\n");
+
+        const QString merged =
+            PlasmaQoL::JournalReader::mergeUnitAndKernelLogs(unitLog, kernelLog, QStringLiteral("GAMING-PC"));
+        QVERIFY(merged.contains(QStringLiteral("STATUS_LOGON_FAILURE")));
+        QVERIFY(!merged.contains(QStringLiteral("unrelated old message")));
+    }
+};
+
+QTEST_MAIN(TestErrorDecoder)
+#include "TestErrorDecoder.moc"
