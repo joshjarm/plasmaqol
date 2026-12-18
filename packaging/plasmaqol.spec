@@ -1,0 +1,73 @@
+Name:           plasmaqol
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Quality-of-life suite for KDE Plasma 6 (Network Shares SMB/CIFS manager)
+
+License:        GPL-3.0-or-later
+URL:            https://github.com/joshjarm/plasmaqol-smb-manager
+Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
+
+BuildRequires:  cmake >= 3.24
+BuildRequires:  extra-cmake-modules >= 6.0
+BuildRequires:  gcc-c++
+BuildRequires:  ninja-build
+BuildRequires:  cmake(Qt6Core) >= 6.6
+BuildRequires:  cmake(Qt6DBus)
+BuildRequires:  cmake(Qt6Gui)
+BuildRequires:  cmake(Qt6Network)
+BuildRequires:  cmake(Qt6Qml)
+BuildRequires:  cmake(Qt6Quick)
+BuildRequires:  cmake(Qt6QuickControls2)
+BuildRequires:  cmake(Qt6Svg)
+BuildRequires:  cmake(Qt6Widgets)
+BuildRequires:  cmake(KF6Config)
+BuildRequires:  cmake(KF6CoreAddons)
+BuildRequires:  cmake(KF6DBusAddons)
+BuildRequires:  cmake(KF6DNSSD)
+BuildRequires:  cmake(KF6I18n)
+BuildRequires:  cmake(KF6IconThemes)
+BuildRequires:  cmake(KF6KIO)
+BuildRequires:  cmake(KF6Kirigami)
+BuildRequires:  cmake(KF6Notifications)
+BuildRequires:  cmake(KF6StatusNotifierItem)
+BuildRequires:  cmake(KDSoapWSDiscoveryClient)
+
+Requires:       cifs-utils
+Requires:       polkit
+Requires:       samba-client
+
+%description
+PlasmaQoL is a native KDE Plasma 6 quality-of-life suite built with C++20,
+Qt 6, Kirigami, and KDE Frameworks 6. Module #1 is Network Shares, an SMB/CIFS
+mount manager powered by systemd mount/automount units and a minimal auditable
+polkit helper.
+
+%prep
+%autosetup -n %{name}-smb-manager-%{version}
+
+%build
+%cmake -GNinja \
+    -DBUILD_TESTING=OFF \
+    -DPLASMAQOL_ENABLE_FAKE_ROOT=OFF
+%cmake_build
+
+%install
+%cmake_install
+install -Dm644 packaging/io.github.joshjarm.plasmaqol.policy \
+    %{buildroot}%{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+sed -i 's|/usr/local/libexec/plasmaqol/plasmaqol-helper|%{_libexecdir}/plasmaqol/plasmaqol-helper|g' \
+    %{buildroot}%{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+
+%files
+%license LICENSE
+%doc README.md docs/architecture.md docs/security-model.md
+%{_bindir}/plasmaqol
+%{_libexecdir}/plasmaqol/plasmaqol-helper
+%{_datadir}/applications/io.github.joshjarm.plasmaqol.desktop
+%{_datadir}/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg
+%{_datadir}/knotifications6/plasmaqol.notifyrc
+%{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+
+%changelog
+* Fri Dec 18 2026 Joshua J <130513456+joshjarm@users.noreply.github.com> - 0.1.0-1
+- Initial v0.1.0 release with Network Shares module (M0-M6)
