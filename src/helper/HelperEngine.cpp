@@ -464,7 +464,9 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
         backupId = baseTs;
         const QString backupsRoot = joinRoot(QStringLiteral("/etc/plasmaqol/backups"));
         QString dirErr;
-        if (!ensureDirWithMode(backupsRoot, 0700, dirErr)) {
+        // Backups metadata dir is 0755 so the unprivileged GUI can list manifests;
+        // the `files/` subdir containing actual file copies (including .cred backups) is strictly 0700!
+        if (!ensureDirWithMode(backupsRoot, 0755, dirErr)) {
             return {.ok = false, .payload = makeError(dirErr)};
         }
         int suffix = 0;
@@ -474,7 +476,7 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
         }
         backupDir = QDir(backupsRoot).filePath(backupId);
         backupFilesDir = QDir(backupDir).filePath(QStringLiteral("files"));
-        if (!ensureDirWithMode(backupDir, 0700, dirErr) || !ensureDirWithMode(backupFilesDir, 0700, dirErr)) {
+        if (!ensureDirWithMode(backupDir, 0755, dirErr) || !ensureDirWithMode(backupFilesDir, 0700, dirErr)) {
             return {.ok = false, .payload = makeError(dirErr)};
         }
     }

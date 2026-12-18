@@ -51,10 +51,15 @@ class TestHelperTransactions : public QObject {
         QCOMPARE(::stat(QFile::encodeName(credFile).constData(), &fileSt), 0);
         QCOMPARE(static_cast<unsigned int>(fileSt.st_mode & 0777U), 0600U);
 
-        // Verify backup manifest exists
+        // Verify backup manifest exists and files/ subdir is strictly 0700 while backup dir is 0755
         const QString manifestPath =
             fakeRoot.filePath(QStringLiteral("etc/plasmaqol/backups/%1/manifest.json").arg(backupId));
         QVERIFY(QFileInfo::exists(manifestPath));
+        struct stat backupFilesSt{};
+        const QString backupFilesDir =
+            fakeRoot.filePath(QStringLiteral("etc/plasmaqol/backups/%1/files").arg(backupId));
+        QCOMPARE(::stat(QFile::encodeName(backupFilesDir).constData(), &backupFilesSt), 0);
+        QCOMPARE(static_cast<unsigned int>(backupFilesSt.st_mode & 0777U), 0700U);
     }
 
     void refusesToOverwriteOrRemoveForeignUnitAndRejectsTraversal() {
