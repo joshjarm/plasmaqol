@@ -1,8 +1,12 @@
 add_library(plasmaqol_core STATIC
     ModuleRegistry.h
     ModuleRegistry.cpp
+    PrivilegedBroker.h
+    PrivilegedBroker.cpp
     SettingsStore.h
     SettingsStore.cpp
+    Transaction.h
+    Transaction.cpp
 )
 
 target_include_directories(plasmaqol_core
