@@ -21,6 +21,10 @@ Module #1 is **Network Shares** — a graphical SMB/CIFS mount manager that turn
   5. **Review & Apply:** Plain-language summary and exact unit previews (secrets hidden) applied in **one single transaction / one polkit prompt**, with automatic backups and rollback on failure.
 - **Diagnostics ("Fix…") & correlated logs:** Merges `journalctl -u <unit>` with correlated `kernel: CIFS:` messages (`STATUS_LOGON_FAILURE`, `STATUS_ACCESS_DENIED`, `mount error(13/2/112/95/115/6/22/16)`) into plain-English explanations and one-click fixes.
 - **Take over `/etc/fstab` & Restore backups:** Safely comment out existing `/etc/fstab` CIFS lines (with diff preview and inline credential migration), restore previous transactions from Settings, and optionally enable a narrowly scoped passwordless polkit rule.
+- **Power-user & laptop features (v1.1):**
+  - **Export / Import JSON profiles:** Move share setups across PCs cleanly (passwords and host credential paths strictly excluded; single-transaction import with inline credential prompts).
+  - **Wake-on-LAN before mount:** Optional server MAC address per share — automatically sends a UDP port 9 magic packet and polls TCP 445 before mounting an offline NAS.
+  - **Network-aware mounting (`NetworkManager` D-Bus):** Tie shares to specific trusted Ethernet/Wi-Fi/VPN profiles so shares automatically pause on untrusted networks (e.g. public Wi-Fi) instead of timing out or showing mount errors.
 
 <details>
 <summary>More screenshots (Settings, Suite shell, About)</summary>
@@ -71,7 +75,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
 
 ## Test Suite
 
-All 12 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+All 13 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
 
 | Suite | Coverage |
 |---|---|
@@ -86,6 +90,7 @@ All 12 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestUnitGenerator` | Golden `.mount`/`.automount` generation, `nofail` on boot, allowlist validation, `systemd-analyze verify` |
 | `TestDiscoveryAndProbe` | mDNS + WS-Discovery deduplication, `smbclient` share/dialect/signing/NTSTATUS parsing |
 | `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding and ±3s kernel journal correlation |
+| `TestPowerFeatures` | Export/Import JSON profile safety, 102-byte WoL magic packet builder, NetworkManager trusted-network gating |
 | `appstreamtest` | KDE ECM desktop/app metadata check |
 
 ## License

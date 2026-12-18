@@ -20,8 +20,11 @@ PlasmaQoL separates the unprivileged KDE Plasma 6 desktop application from a tin
 |             |              FstabParser, MountInfoReader + POLLPRI,          |
 |             |              systemd D-Bus, safe statvfs, TCP 445 probe)      |
 |             |-- Discovery: NetworkDiscovery (KDNSSD + KDSoapWSDiscovery)    |
-|             |-- Probing:   SmbClientProbe (smbclient -L -g -d 3 via 0600)   |
-|             |-- Authoring: UnitGenerator, SystemdEscape, PlacesManager      |
+|             |-- Probing:   SmbClientProbe (smbclient -L -g -d 4 via 0600)   |
+|             |-- Authoring: UnitGenerator, SystemdEscape, PlacesManager,     |
+|             |              ShareProfileIO (secret-free JSON export/import)  |
+|             |-- Power/Net: WakeOnLan (UDP :9 + TCP :445 wait),              |
+|             |              NetworkWatcher (org.freedesktop.NetworkManager)  |
 |             +-- Healing:   JournalReader (unit + kernel CIFS), ErrorDecoder |
 +-----------------------------------------------------------------------------+
                                       |
