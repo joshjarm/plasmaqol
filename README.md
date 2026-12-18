@@ -7,15 +7,15 @@
 
 Module #1 is **Network Shares**, a graphical SMB/CIFS mount manager that turns permanent network drives into a 60-second, no-terminal flow backed by systemd `.mount`/`.automount` units and a minimal, auditable polkit helper.
 
-![PlasmaQoL M0 App Shell](docs/screenshots/m0-shell.png)
+![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
 ## Current Status
 
 | Milestone | Scope | Status |
 |---|---|---|
 | **M0 — Skeleton** | Repo, Fedora 45 distrobox dev workflow, Kirigami suite shell, stub helper, unit tests, CI | **Complete** |
-| **M1 — Read-only overview** | Live systemd CIFS units + `/etc/fstab` + `/proc/self/mountinfo`, live status, Open in Dolphin | Next |
-| **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | Planned |
+| **M1 — Read-only overview** | Live systemd CIFS units + `/etc/fstab` + `/proc/self/mountinfo`, live status, Open in Dolphin | **Complete** |
+| **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | Next |
 | **M3 — Discovery & sign-in** | Live mDNS (`KDNSSD`) + WS-Discovery (`KDSoap`) discovery, `smbclient` connection test & share listing | Planned |
 | **M4 — Diagnostics & tray** | `mount.cifs` + kernel CIFS error decoder, Logs tab, `KNotification` alerts, `KStatusNotifierItem` tray | Planned |
 | **M5 — Take over & restore** | Adopt `/etc/fstab` entries, backup restore UI, opt-in scoped passwordless polkit rule | Planned |
