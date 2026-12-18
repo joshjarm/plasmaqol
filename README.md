@@ -5,44 +5,88 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Module #1 is **Network Shares**, a graphical SMB/CIFS mount manager that turns permanent network drives into a 60-second, no-terminal flow backed by systemd `.mount`/`.automount` units and a minimal, auditable polkit helper.
+Module #1 is **Network Shares** — a graphical SMB/CIFS mount manager that turns permanent network drives into a 60-second, no-terminal workflow backed by systemd `.mount`/`.automount` units and a minimal, auditable polkit helper.
 
 ![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
-## Current Status
+## Features (Network Shares v1)
 
-| Milestone | Scope | Status |
-|---|---|---|
-| **M0 — Skeleton** | Repo, Fedora 45 distrobox dev workflow, Kirigami suite shell, stub helper, unit tests, CI | **Complete** |
-| **M1 — Read-only overview** | Live systemd CIFS units + `/etc/fstab` + `/proc/self/mountinfo`, live status, Open in Dolphin | **Complete** |
-| **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | **Complete** |
-| **M3 — Discovery & sign-in** | Live mDNS (`KDNSSD`) + WS-Discovery (`KDSoap`) discovery, `smbclient` connection test & share listing | **Complete** |
-| **M4 — Diagnostics & tray** | `mount.cifs` + kernel CIFS error decoder, Logs tab, `KNotification` alerts, `KStatusNotifierItem` tray | **Complete** |
-| **M5 — Take over & restore** | Adopt `/etc/fstab` entries, backup restore UI, opt-in scoped passwordless polkit rule | **Complete** |
-| **M6 — Packaging & docs** | Install/uninstall scripts, RPM spec, GIF walkthroughs, final docs & screenshots | Next |
+- **Native Plasma 6 / Kirigami UI:** Follows your Breeze Dark/Light system color scheme, integrates with Dolphin (`KIO::OpenUrlJob` + `KFilePlacesModel`), Plasma notifications (`KNotification`), and the system tray (`KStatusNotifierItem`).
+- **Live monitoring without waking your NAS:** Combines systemd D-Bus unit state, `/proc/self/mountinfo` (`POLLPRI`), and `/etc/fstab` parsing. Disk usage (`statvfs`) is only queried on actively mounted shares — never on armed `autofs` automounts.
+- **5-step Add Share wizard:**
+  1. **Server:** Live **mDNS (`KDNSSD`) + WS-Discovery (`KDSoapWSDiscoveryClient`)** scanning with IP and protocol tags, or manual hostname / IP / `smb://server/share` URL entry.
+  2. **Sign in:** Guest or Account with **Test connection** (`smbclient`, credentials passed via `0600` temp file) reporting negotiated SMB dialect, signing status, and visible share count.
+  3. **Shares:** Multi-share checkbox list with server descriptions, hidden `$` toggle, and already-added markers.
+  4. **Options:** Smart Bazzite defaults (`/var/mnt/<share>`, systemd automount with idle unmount, `nofail` on startup mounts) plus inline and expandable `?` help on every option.
+  5. **Review & Apply:** Plain-language summary and exact unit previews (secrets hidden) applied in **one single transaction / one polkit prompt**, with automatic backups and rollback on failure.
+- **Diagnostics ("Fix…") & correlated logs:** Merges `journalctl -u <unit>` with correlated `kernel: CIFS:` messages (`STATUS_LOGON_FAILURE`, `STATUS_ACCESS_DENIED`, `mount error(13/2/112/95/115/6/22/16)`) into plain-English explanations and one-click fixes.
+- **Take over `/etc/fstab` & Restore backups:** Safely comment out existing `/etc/fstab` CIFS lines (with diff preview and inline credential migration), restore previous transactions from Settings, and optionally enable a narrowly scoped passwordless polkit rule.
 
-## Architecture & Docs
+<details>
+<summary>More screenshots (Settings, Suite shell, About)</summary>
 
-- [docs/architecture.md](docs/architecture.md) — Targets, module boundaries, and runtime design
-- [docs/security-model.md](docs/security-model.md) — Privilege boundary, SELinux-safe atomic writes, secret handling
-- [CONTRIBUTING.md](CONTRIBUTING.md) — Building inside a Fedora distrobox and running natively on Bazzite
-- [mockups/index.html](mockups/index.html) & [mockups/screens/](mockups/screens/) — Full UI mockups for all 8 screens
+![PlasmaQoL Settings](docs/screenshots/m5-settings.png)
+![PlasmaQoL Coming Soon Module](docs/screenshots/m0-coming-soon.png)
+![PlasmaQoL About](docs/screenshots/m0-about.png)
 
-## Quick Start (Bazzite / Fedora)
+</details>
 
-PlasmaQoL links against the Qt 6 and KDE Frameworks 6 runtime libraries that already ship with Bazzite — **no `rpm-ostree` layering is required**.
+## Architecture & Security
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full distrobox setup. Once your `plasmaqol-dev` container is created:
+- [docs/architecture.md](docs/architecture.md) — Target graph, module boundaries, and design decisions
+- [docs/security-model.md](docs/security-model.md) — Privilege boundary, SELinux-safe atomic writes, secret isolation
+- [docs/integration-testing.md](docs/integration-testing.md) — End-to-end testing with a throwaway Samba container
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Distrobox build guide for Bazzite / Fedora Atomic
+- [mockups/index.html](mockups/index.html) & [mockups/screens/](mockups/screens/) — Original visual mockups
 
-```bash
-# Configure, build, and run unit + fake-root helper tests
-distrobox enter plasmaqol-dev -- cmake --preset dev
-distrobox enter plasmaqol-dev -- cmake --build --preset dev
-distrobox enter plasmaqol-dev -- env QT_QPA_PLATFORM=offscreen ctest --preset dev --output-on-failure
+## Quick Start (Bazzite / Fedora Atomic)
 
-# Run natively on the Bazzite host
-./build/dev/bin/plasmaqol
-```
+PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already ship on Bazzite — **no `rpm-ostree` layering is required**.
+
+1. **Build inside a Fedora distrobox** (see [CONTRIBUTING.md](CONTRIBUTING.md) for container setup):
+
+   ```bash
+   # Development build + full unit & fake-root helper tests
+   distrobox enter plasmaqol-dev -- cmake --preset dev
+   distrobox enter plasmaqol-dev -- cmake --build --preset dev
+   distrobox enter plasmaqol-dev -- env QT_QPA_PLATFORM=offscreen ctest --preset dev --output-on-failure
+
+   # Hardened release build (disables test-only PLASMAQOL_ROOT hook in helper)
+   distrobox enter plasmaqol-dev -- cmake --preset release
+   distrobox enter plasmaqol-dev -- cmake --build --preset release
+   ```
+
+2. **Install on the host** (inspect with `--dry-run` first):
+
+   ```bash
+   ./packaging/install.sh --dry-run
+   ./packaging/install.sh
+   ```
+
+   To cleanly undo installation (preserving any active mounts and backups):
+
+   ```bash
+   ./packaging/uninstall.sh
+   ```
+
+## Test Suite
+
+All 12 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+
+| Suite | Coverage |
+|---|---|
+| `TestModuleRegistry` | Suite module registration, badge updates, in-place updates |
+| `TestSettingsStore` | KConfig persistence, window clamping, `/mnt` → `/var/mnt` normalization |
+| `TestHelperSmoke` | Protocol validation & subprocess fake-root execution |
+| `TestHelperTransactions` | `0700`/`0600` perms, foreign-unit refusal, traversal & newline rejection, full rollback, fstab comment, polkit rule, backup restore |
+| `TestSystemdEscape` | Path escaping & `%` specifier escaping cross-checked against real `systemd-escape -p` |
+| `TestFstabParser` | `cifs`/`smb3`, `\040` spaces, inline creds redaction, `x-systemd.automount`, unknown option preservation |
+| `TestMountInfoReader` | `/proc/self/mountinfo` parsing for `cifs`, `smb3`, and `autofs` |
+| `TestMountMonitor` | Managed + fstab + live mount deduplication, safe `statvfs` gating, filter views |
+| `TestUnitGenerator` | Golden `.mount`/`.automount` generation, `nofail` on boot, allowlist validation, `systemd-analyze verify` |
+| `TestDiscoveryAndProbe` | mDNS + WS-Discovery deduplication, `smbclient` share/dialect/signing/NTSTATUS parsing |
+| `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding and ±3s kernel journal correlation |
+| `appstreamtest` | KDE ECM desktop/app metadata check |
 
 ## License
 
