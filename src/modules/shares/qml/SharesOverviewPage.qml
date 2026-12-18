@@ -291,8 +291,7 @@ Item {
                         onOpenRequested: function(mp) { root.controller.openInDolphin(mp) }
                         onCopyFstabRequested: function(line) { root.controller.copyToClipboard(line) }
                         onTakeOverRequested: function(id) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Taking over /etc/fstab mounts arrives in Milestone M5.")
+                            takeOverDialog.openForExternalShare(id)
                         }
                     }
                 }
@@ -431,6 +430,11 @@ Item {
         id: wizard
         controller: root.controller
         settings: root.settings
+    }
+
+    TakeOverDialog {
+        id: takeOverDialog
+        controller: root.controller
     }
 
     Controls.Dialog {

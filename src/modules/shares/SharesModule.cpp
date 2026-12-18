@@ -11,8 +11,12 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUuid>
@@ -689,6 +693,195 @@ void SharesModule::applyQuickFix(const QString& shareId, const QString& actionId
     m_broker.executeAsync(tx);
 }
 
+QVariantMap SharesModule::takeOverPreview(const QString& externalShareId) const {
+    const ShareEntry* entry = findEntryById(externalShareId);
+    if (entry == nullptr || entry->managed) {
+        return {};
+    }
+
+    Share adopted = entry->share;
+    adopted.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (entry->externalInlineCreds) {
+        adopted.auth.kind = ShareAuth::Kind::Password;
+        adopted.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
+    }
+
+    const QString dateStr = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString rawLine = entry->fstabRawLine.trimmed();
+    const QString fstabDiff = QStringLiteral("- %1\n+ # moved to PlasmaQoL %2\n+ # %1").arg(rawLine, dateStr);
+
+    QString unitsPreview = UnitGenerator::generateMountUnit(adopted);
+    if (adopted.mode == MountMode::Automount) {
+        unitsPreview += QStringLiteral("\n") + UnitGenerator::generateAutomountUnit(adopted);
+    }
+
+    return {
+        {QStringLiteral("shareId"), externalShareId},
+        {QStringLiteral("displayName"), adopted.displayName},
+        {QStringLiteral("uncPath"), adopted.uncPath()},
+        {QStringLiteral("mountPoint"), adopted.mountPoint},
+        {QStringLiteral("fstabLineNumber"), entry->fstabLineNumber},
+        {QStringLiteral("hasFstabLine"), entry->fstabLineNumber > 0},
+        {QStringLiteral("hasInlineCreds"), entry->externalInlineCreds},
+        {QStringLiteral("username"), adopted.auth.username},
+        {QStringLiteral("fstabDiff"), fstabDiff},
+        {QStringLiteral("unitsPreview"), unitsPreview},
+    };
+}
+
+void SharesModule::takeOverExternalShare(const QString& externalShareId, const QString& newPassword) {
+    if (m_busy) {
+        return;
+    }
+    const ShareEntry* entry = findEntryById(externalShareId);
+    if (entry == nullptr || entry->managed) {
+        return;
+    }
+
+    Share adopted = entry->share;
+    adopted.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+
+    const bool writeNewCreds = !newPassword.isEmpty() && !adopted.auth.username.isEmpty();
+    if (writeNewCreds) {
+        adopted.auth.kind = ShareAuth::Kind::Password;
+        adopted.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
+    } else if (entry->externalInlineCreds && adopted.auth.credentialFile.isEmpty()) {
+        Q_EMIT applyFinished(false, i18n("Enter the password to migrate inline /etc/fstab credentials into a protected "
+                                         "root-only credentials file."));
+        return;
+    }
+
+    Transaction tx(i18n("Take over /etc/fstab share %1", adopted.displayName));
+
+    // Unmount existing mount first before installing managed units.
+    if (entry->inMountInfo) {
+        tx.addStopUnit(adopted.mountUnitName());
+    }
+    if (entry->fstabLineNumber > 0) {
+        tx.addCommentFstabLine(entry->fstabLineNumber, entry->fstabRawLine,
+                               QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd")));
+    }
+    if (writeNewCreds) {
+        tx.addWriteCredentials(adopted.id, adopted.auth.username, newPassword, adopted.auth.domain);
+    }
+
+    tx.addEnsureMountDir(adopted.mountPoint, adopted.options.uid, adopted.options.gid);
+    tx.addWriteShareMeta(adopted.id, adopted.toJson());
+    tx.addWriteUnit(adopted.mountUnitName(), UnitGenerator::generateMountUnit(adopted));
+    if (adopted.mode == MountMode::Automount) {
+        tx.addWriteUnit(adopted.automountUnitName(), UnitGenerator::generateAutomountUnit(adopted));
+    }
+    tx.addDaemonReload();
+
+    if (adopted.mode == MountMode::Automount) {
+        tx.addEnableUnit(adopted.automountUnitName());
+        tx.addStartUnit(adopted.automountUnitName());
+    } else if (adopted.mode == MountMode::Boot) {
+        tx.addEnableUnit(adopted.mountUnitName());
+        tx.addStartUnit(adopted.mountUnitName());
+    }
+
+    if (m_passwordlessEnabled) {
+        QStringList units = allManagedUnitNames();
+        units.append(adopted.mountUnitName());
+        if (adopted.mode == MountMode::Automount) {
+            units.append(adopted.automountUnitName());
+        }
+        units.removeDuplicates();
+        units.sort();
+        tx.addWritePolkitRule(units);
+    }
+
+    m_pendingKind = PendingActionKind::AddOrEdit;
+    m_pendingShares = {adopted};
+    m_pendingRemovedShares.clear();
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+QVariantList SharesModule::listBackups() const {
+    QVariantList out;
+    const QDir backupsDir(QStringLiteral("/etc/plasmaqol/backups"));
+    if (!backupsDir.exists()) {
+        return out;
+    }
+
+    const QStringList dirs = backupsDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed);
+    for (const QString& dirName : dirs) {
+        QFile f(backupsDir.filePath(dirName + QStringLiteral("/manifest.json")));
+        if (!f.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        if (!doc.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = doc.object();
+        const QJsonArray files = obj.value(QStringLiteral("files")).toArray();
+        out.append(QVariantMap{
+            {QStringLiteral("id"), obj.value(QStringLiteral("id")).toString(dirName)},
+            {QStringLiteral("timestampUtc"), obj.value(QStringLiteral("timestampUtc")).toString()},
+            {QStringLiteral("description"),
+             obj.value(QStringLiteral("description")).toString(i18n("System configuration change"))},
+            {QStringLiteral("fileCount"), static_cast<int>(files.size())},
+        });
+    }
+    return out;
+}
+
+void SharesModule::restoreBackup(const QString& backupId) {
+    if (m_busy || backupId.trimmed().isEmpty()) {
+        return;
+    }
+    Transaction tx(i18n("Restore backup %1", backupId));
+    tx.addRestoreBackup(backupId);
+    tx.addDaemonReload();
+
+    m_pendingKind = PendingActionKind::RestoreBackup;
+    m_pendingShares.clear();
+    m_pendingRemovedShares.clear();
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+void SharesModule::setPasswordlessMountEnabled(bool enabled) {
+    if (m_busy || enabled == m_passwordlessEnabled) {
+        return;
+    }
+
+    Transaction tx(enabled ? i18n("Enable passwordless mount/unmount for managed shares")
+                           : i18n("Disable passwordless mount/unmount"));
+    if (enabled) {
+        tx.addWritePolkitRule(allManagedUnitNames());
+    } else {
+        tx.addRemovePolkitRule();
+    }
+
+    m_pendingKind = PendingActionKind::PolkitToggle;
+    m_pendingShares.clear();
+    m_pendingRemovedShares.clear();
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+QString SharesModule::previewPolkitRule() const {
+    const QStringList units = allManagedUnitNames();
+    QStringList quoted;
+    for (const QString& u : units) {
+        quoted.append(QStringLiteral("        \"%1\"").arg(u));
+    }
+    return QStringLiteral("// /etc/polkit-1/rules.d/50-plasmaqol.rules\n"
+                          "polkit.addRule(function(action, subject) {\n"
+                          "    if (action.id !== \"org.freedesktop.systemd1.manage-units\") return;\n"
+                          "    if (!subject.local || !subject.active || !subject.isInGroup(\"wheel\")) return;\n"
+                          "    var verb = action.lookup(\"verb\");\n"
+                          "    if (verb !== \"start\" && verb !== \"stop\" && verb !== \"restart\") return;\n"
+                          "    var allowedUnits = [\n%1\n    ];\n"
+                          "    if (allowedUnits.indexOf(action.lookup(\"unit\")) !== -1) return polkit.Result.YES;\n"
+                          "});")
+        .arg(quoted.join(QStringLiteral(",\n")));
+}
+
 QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
     const ShareEntry* entry = findEntryById(shareId);
     if (entry == nullptr) {
@@ -768,7 +961,12 @@ void SharesModule::onBrokerFinished(const BrokerResult& result) {
                 m_places.removePlace(oldShare.mountPoint);
             }
             Q_EMIT statusBannerRequested(i18n("Removed share cleanly."), false);
+        } else if (kind == PendingActionKind::PolkitToggle) {
+            Q_EMIT statusBannerRequested(i18n("Updated passwordless mount policy."), false);
+        } else if (kind == PendingActionKind::RestoreBackup) {
+            Q_EMIT statusBannerRequested(i18n("Backup restored cleanly."), false);
         }
+        Q_EMIT backupsChanged();
         refresh();
     } else if (!result.cancelled) {
         Q_EMIT statusBannerRequested(result.errorMessage, true);

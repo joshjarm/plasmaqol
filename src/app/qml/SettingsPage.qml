@@ -9,6 +9,23 @@ Controls.ScrollView {
     id: root
 
     property var settings
+    property var controller
+
+    property var backups: []
+    property bool showPolkitPreview: false
+
+    function reloadBackups() {
+        if (controller) {
+            backups = controller.listBackups()
+        }
+    }
+
+    Component.onCompleted: reloadBackups()
+
+    Connections {
+        target: root.controller
+        function onBackupsChanged() { root.reloadBackups() }
+    }
 
     contentWidth: availableWidth
     clip: true
@@ -187,29 +204,9 @@ Controls.ScrollView {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        RowLayout {
-                            spacing: 8
-                            Controls.Label {
-                                text: i18n("Mount and unmount without password")
-                                font.weight: Font.Medium
-                            }
-                            Rectangle {
-                                radius: 4
-                                implicitHeight: 18
-                                implicitWidth: m5Lbl.implicitWidth + 10
-                                color: "transparent"
-                                border.width: 1
-                                border.color: Qt.rgba(Kirigami.Theme.textColor.r,
-                                                      Kirigami.Theme.textColor.g,
-                                                      Kirigami.Theme.textColor.b, 0.2)
-                                Controls.Label {
-                                    id: m5Lbl
-                                    anchors.centerIn: parent
-                                    text: i18n("M5")
-                                    font.pixelSize: 11
-                                    color: Kirigami.Theme.disabledTextColor
-                                }
-                            }
+                        Controls.Label {
+                            text: i18n("Mount and unmount without password")
+                            font.weight: Font.Medium
                         }
 
                         Controls.Label {
@@ -217,14 +214,136 @@ Controls.ScrollView {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: Kirigami.Theme.disabledTextColor
-                            text: i18n("Opt-in polkit rule allowing your active local session to start and stop only PlasmaQoL-managed mount units without prompting for a password.")
+                            text: i18n("Opt-in polkit rule (/etc/polkit-1/rules.d/50-plasmaqol.rules) allowing your active local wheel session to start/stop only PlasmaQoL-managed mount units without prompting for a password.")
+                        }
+
+                        Controls.Button {
+                            flat: true
+                            text: root.showPolkitPreview ? i18n("Hide generated polkit rule") : i18n("Inspect generated polkit rule")
+                            onClicked: root.showPolkitPreview = !root.showPolkitPreview
                         }
                     }
 
                     Controls.Switch {
-                        enabled: false
-                        checked: false
+                        enabled: root.controller && !root.controller.busy
+                        checked: root.controller ? !!root.controller.passwordlessEnabled : false
+                        onToggled: {
+                            if (root.controller) {
+                                root.controller.setPasswordlessMountEnabled(checked)
+                            }
+                        }
                     }
+                }
+
+                Rectangle {
+                    visible: root.showPolkitPreview && root.controller
+                    Layout.fillWidth: true
+                    implicitHeight: polkitLbl.implicitHeight + 20
+                    radius: 6
+                    color: Qt.darker(Kirigami.Theme.backgroundColor, 1.25)
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                          Kirigami.Theme.textColor.g,
+                                          Kirigami.Theme.textColor.b, 0.14)
+
+                    Controls.Label {
+                        id: polkitLbl
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        font.family: "monospace"
+                        font.pixelSize: 11
+                        wrapMode: Text.WrapAnywhere
+                        text: root.controller ? root.controller.previewPolkitRule() : ""
+                    }
+                }
+            }
+        }
+
+        // Backups & Restore card (M5)
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.leftMargin: 26
+            Layout.rightMargin: 26
+            implicitHeight: backupCol.implicitHeight + 32
+            radius: 8
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: 1
+            border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                  Kirigami.Theme.textColor.g,
+                                  Kirigami.Theme.textColor.b, 0.12)
+
+            ColumnLayout {
+                id: backupCol
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        text: i18n("BACKUPS & RESTORE")
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.8
+                        color: Kirigami.Theme.disabledTextColor
+                    }
+                    Item { Layout.fillWidth: true }
+                    Controls.ToolButton {
+                        icon.name: "view-refresh"
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: i18n("Refresh backup list")
+                        onClicked: root.reloadBackups()
+                    }
+                }
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 12
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("Every PlasmaQoL transaction backs up modified files under /etc/plasmaqol/backups/ before writing. Restoring a backup rolls system files back to their previous state.")
+                }
+
+                Repeater {
+                    model: root.backups
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Controls.Label {
+                                text: modelData.description
+                                font.weight: Font.Medium
+                            }
+                            Controls.Label {
+                                font.pixelSize: 12
+                                color: Kirigami.Theme.disabledTextColor
+                                text: i18np("%1 · 1 file recorded", "%1 · %2 files recorded",
+                                            modelData.id, modelData.fileCount)
+                            }
+                        }
+
+                        Controls.Button {
+                            text: i18n("Restore…")
+                            icon.name: "edit-undo"
+                            enabled: root.controller && !root.controller.busy
+                            onClicked: {
+                                restoreDialog.targetBackupId = modelData.id
+                                restoreDialog.targetDescription = modelData.description
+                                restoreDialog.open()
+                            }
+                        }
+                    }
+                }
+
+                Controls.Label {
+                    visible: root.backups.length === 0
+                    font.pixelSize: 12
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("No backups recorded yet.")
                 }
             }
         }
@@ -241,6 +360,30 @@ Controls.ScrollView {
                 text: i18n("Reset preferences")
                 icon.name: "edit-reset"
                 onClicked: root.settings.resetToDefaults()
+            }
+        }
+    }
+
+    Controls.Dialog {
+        id: restoreDialog
+        property string targetBackupId: ""
+        property string targetDescription: ""
+
+        title: i18n("Restore backup %1?", targetBackupId)
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Yes
+
+        Controls.Label {
+            width: 380
+            wrapMode: Text.WordWrap
+            text: i18n("This restores all system files recorded before \"%1\" and reloads systemd. Current files will be backed up first.",
+                       restoreDialog.targetDescription)
+        }
+
+        onAccepted: {
+            if (root.controller) {
+                root.controller.restoreBackup(targetBackupId)
             }
         }
     }

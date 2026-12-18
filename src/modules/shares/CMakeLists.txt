@@ -42,6 +42,9 @@ set_source_files_properties(qml/ShareDetailsPage.qml
 set_source_files_properties(qml/SharesOverviewPage.qml
     PROPERTIES QT_RESOURCE_ALIAS SharesOverviewPage.qml
 )
+set_source_files_properties(qml/TakeOverDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS TakeOverDialog.qml
+)
 
 qt_add_qml_module(plasmaqol_shares
     URI io.github.joshjarm.plasmaqol.shares
@@ -54,6 +57,7 @@ qt_add_qml_module(plasmaqol_shares
         qml/ShareCard.qml
         qml/ShareDetailsPage.qml
         qml/SharesOverviewPage.qml
+        qml/TakeOverDialog.qml
 )
 
 target_include_directories(plasmaqol_shares

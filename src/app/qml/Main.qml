@@ -126,6 +126,7 @@ Kirigami.ApplicationWindow {
         id: settingsPageComponent
         SettingsPage {
             settings: settingsStore
+            controller: sharesModule
         }
     }
 

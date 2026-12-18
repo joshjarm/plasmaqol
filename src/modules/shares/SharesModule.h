@@ -107,6 +107,12 @@ class SharesModule : public QObject {
     Q_INVOKABLE void updateSharePassword(const QString& shareId, const QString& newPassword);
     Q_INVOKABLE void applyQuickFix(const QString& shareId, const QString& actionId);
     Q_INVOKABLE QVariantMap shareForEdit(const QString& shareId) const;
+    Q_INVOKABLE QVariantMap takeOverPreview(const QString& externalShareId) const;
+    Q_INVOKABLE void takeOverExternalShare(const QString& externalShareId, const QString& newPassword = QString());
+    Q_INVOKABLE QVariantList listBackups() const;
+    Q_INVOKABLE void restoreBackup(const QString& backupId);
+    Q_INVOKABLE void setPasswordlessMountEnabled(bool enabled);
+    Q_INVOKABLE QString previewPolkitRule() const;
     Q_INVOKABLE bool isShareAlreadyAdded(const QString& server, const QString& shareName) const;
     Q_INVOKABLE QString existingShareLabel(const QString& server, const QString& shareName) const;
 
@@ -121,6 +127,7 @@ class SharesModule : public QObject {
     void openShareDetailsRequested(const QString& shareId);
     void statusBannerRequested(const QString& message, bool isError);
     void applyFinished(bool ok, const QString& errorMessage);
+    void backupsChanged();
     void connectionTestFinished(const QVariantMap& result);
 
   private Q_SLOTS:
