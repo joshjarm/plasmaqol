@@ -23,8 +23,26 @@ Item {
     }
 
     Shortcut {
+        sequences: [StandardKey.New]
+        onActivated: wizard.openForNew()
+    }
+
+    Shortcut {
         sequences: [StandardKey.Refresh]
         onActivated: root.controller.refresh()
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Delete]
+        enabled: root.controller && root.controller.selectedShareId.length > 0
+        onActivated: {
+            var info = root.controller.shareForEdit(root.controller.selectedShareId)
+            if (info && info.id) {
+                removeDialog.targetShareId = info.id
+                removeDialog.targetShareName = info.displayName || info.shareName
+                removeDialog.open()
+            }
+        }
     }
 
     Shortcut {
@@ -76,10 +94,7 @@ Item {
                 implicitHeight: 34
                 leftPadding: 14
                 rightPadding: 14
-                onClicked: {
-                    root.bannerIsError = false
-                    root.bannerMessage = i18n("The Add Share wizard arrives in Milestone M2.")
-                }
+                onClicked: wizard.openForNew()
 
                 background: Rectangle {
                     radius: 6
@@ -217,8 +232,7 @@ Item {
                         onOpenRequested: function(mp) { root.controller.openInDolphin(mp) }
                         onCopyFstabRequested: function(line) { root.controller.copyToClipboard(line) }
                         onMountToggleRequested: function(id, mounted) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Mount/unmount transactions arrive in Milestone M2.")
+                            root.controller.toggleMount(id, mounted)
                         }
                         onFixRequested: function(id) {
                             root.bannerIsError = false
@@ -229,12 +243,12 @@ Item {
                             root.bannerMessage = i18n("Share details & logs arrive in Milestone M4.")
                         }
                         onEditRequested: function(id) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Editing share options arrives in Milestone M2.")
+                            wizard.openForEdit(root.controller.shareForEdit(id))
                         }
                         onRemoveRequested: function(id) {
-                            root.bannerIsError = false
-                            root.bannerMessage = i18n("Removing managed shares arrives in Milestone M2.")
+                            removeDialog.targetShareId = id
+                            removeDialog.targetShareName = displayName
+                            removeDialog.open()
                         }
                     }
                 }
@@ -336,7 +350,7 @@ Item {
                             wrapMode: Text.WordWrap
                             color: Kirigami.Theme.disabledTextColor
                             text: root.controller.totalCount === 0
-                                ? i18n("Monitoring /etc/plasmaqol/shares.d, /etc/fstab, /proc/self/mountinfo, and systemd mount units. Click \"Add Share\" once Milestone M2 lands to add your first share.")
+                                ? i18n("Monitoring /etc/plasmaqol/shares.d, /etc/fstab, /proc/self/mountinfo, and systemd mount units. Click \"Add Share\" (Ctrl+N) to configure your first SMB share.")
                                 : i18n("Switch back to \"All\" to see every configured or mounted network share.")
                         }
                     }
@@ -392,6 +406,34 @@ Item {
                     text: root.controller.lastCheckedLabel
                 }
             }
+        }
+    }
+
+    AddShareWizard {
+        id: wizard
+        controller: root.controller
+        settings: root.settings
+    }
+
+    Controls.Dialog {
+        id: removeDialog
+
+        property string targetShareId: ""
+        property string targetShareName: ""
+
+        title: i18n("Remove \"%1\"?", targetShareName)
+        modal: true
+        anchors.centerIn: parent
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Yes
+
+        Controls.Label {
+            width: 380
+            wrapMode: Text.WordWrap
+            text: i18n("This stops and removes the PlasmaQoL systemd mount units, saved credentials, and Dolphin Places entry for \"%1\". Your files on the server are never touched. The local mount folder is only removed if empty.", removeDialog.targetShareName)
+        }
+
+        onAccepted: {
+            root.controller.removeShare(targetShareId, true)
         }
     }
 }

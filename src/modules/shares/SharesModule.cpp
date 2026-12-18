@@ -2,21 +2,47 @@
 
 #include "SharesModule.h"
 
+#include <algorithm>
+#include <unistd.h>
+
 #include <QClipboard>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
+#include <QRegularExpression>
 #include <QUrl>
+#include <QUuid>
 
 #include <KIO/OpenUrlJob>
 #include <KLocalizedString>
 
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
+#include "UnitGenerator.h"
 
 namespace PlasmaQoL {
 
-SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, const MountMonitorConfig& monitorConfig,
+namespace {
+QString sanitizeFolderLeaf(const QString& rawName) {
+    QString leaf = rawName.trimmed();
+    leaf.replace(QLatin1Char('/'), QLatin1Char('_'));
+    leaf.replace(QLatin1Char('\\'), QLatin1Char('_'));
+    leaf.remove(QRegularExpression(QStringLiteral("^\\.+")));
+    if (leaf.isEmpty()) {
+        leaf = QStringLiteral("share");
+    }
+    return leaf;
+}
+} // namespace
+
+SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, MountMonitorConfig monitorConfig,
                            QObject* parent)
-    : QObject(parent), m_registry(registry), m_settings(settings), m_monitor(monitorConfig, this),
+    : QObject(parent), m_registry(registry), m_settings(settings), m_monitor(std::move(monitorConfig), this),
+      m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this), m_places(this),
       m_managedModel(true, this), m_externalModel(false, this) {
     connect(&m_monitor, &MountMonitor::entriesUpdated, this, &SharesModule::onEntriesUpdated);
     connect(&m_monitor, &MountMonitor::passwordlessRuleChanged, this, [this](bool present) {
@@ -25,6 +51,7 @@ SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, co
             Q_EMIT passwordlessEnabledChanged();
         }
     });
+    connect(&m_broker, &PrivilegedBroker::transactionFinished, this, &SharesModule::onBrokerFinished);
 
     if (m_settings != nullptr) {
         connect(m_settings, &SettingsStore::activeFilterChanged, this, &SharesModule::onFilterChanged);
@@ -57,6 +84,14 @@ bool SharesModule::passwordlessEnabled() const {
     return m_passwordlessEnabled;
 }
 
+int SharesModule::currentUid() const {
+    return static_cast<int>(::getuid());
+}
+
+int SharesModule::currentGid() const {
+    return static_cast<int>(::getgid());
+}
+
 QString SharesModule::lastCheckedLabel() const {
     if (!m_lastChecked.isValid()) {
         return i18n("Not checked yet");
@@ -74,6 +109,14 @@ void SharesModule::setSelectedShareId(const QString& shareId) {
     }
     m_selectedShareId = shareId;
     Q_EMIT selectedShareIdChanged();
+}
+
+void SharesModule::setBusy(bool busy) {
+    if (m_busy == busy) {
+        return;
+    }
+    m_busy = busy;
+    Q_EMIT busyChanged();
 }
 
 void SharesModule::refresh() {
@@ -94,14 +137,8 @@ void SharesModule::openInDolphin(const QString& mountPoint) {
 }
 
 void SharesModule::openSelectedShare() {
-    if (m_selectedShareId.isEmpty()) {
-        return;
-    }
-    for (const ShareEntry& entry : m_allEntries) {
-        if (entry.share.id == m_selectedShareId) {
-            openInDolphin(entry.share.mountPoint);
-            return;
-        }
+    if (const ShareEntry* entry = findEntryById(m_selectedShareId)) {
+        openInDolphin(entry->share.mountPoint);
     }
 }
 
@@ -115,12 +152,430 @@ bool SharesModule::copyToClipboard(const QString& text) {
 }
 
 QString SharesModule::fstabLineForShare(const QString& shareId) const {
+    if (const ShareEntry* entry = findEntryById(shareId)) {
+        return !entry->fstabRawLine.isEmpty() ? entry->fstabRawLine.trimmed() : entry->share.toFstabLine();
+    }
+    return {};
+}
+
+QVariantMap SharesModule::parseServerInput(const QString& rawInput) const {
+    QString trimmed = rawInput.trimmed();
+    QString server;
+    QString shareName;
+    QString username;
+
+    if (trimmed.startsWith(QLatin1StringView("smb://"), Qt::CaseInsensitive)) {
+        const QUrl url(trimmed);
+        server = url.host();
+        username = url.userName();
+        QString path = url.path();
+        while (path.startsWith(QLatin1Char('/'))) {
+            path.remove(0, 1);
+        }
+        if (!path.isEmpty()) {
+            shareName = path.section(QLatin1Char('/'), 0, 0);
+        }
+    } else {
+        trimmed.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        while (trimmed.startsWith(QLatin1Char('/'))) {
+            trimmed.remove(0, 1);
+        }
+        const qsizetype slash = trimmed.indexOf(QLatin1Char('/'));
+        if (slash > 0) {
+            server = trimmed.left(slash);
+            shareName = trimmed.mid(slash + 1).section(QLatin1Char('/'), 0, 0);
+        } else {
+            server = std::move(trimmed);
+        }
+    }
+
+    return {
+        {QStringLiteral("server"), server.trimmed()},
+        {QStringLiteral("shareName"), shareName.trimmed()},
+        {QStringLiteral("username"), username.trimmed()},
+        {QStringLiteral("hasShare"), !shareName.trimmed().isEmpty()},
+    };
+}
+
+QString SharesModule::suggestMountPoint(const QString& shareName) const {
+    const QString base = (m_settings != nullptr) ? m_settings->defaultMountBase() : QStringLiteral("/var/mnt");
+    return QDir(base).filePath(sanitizeFolderLeaf(shareName));
+}
+
+QString SharesModule::checkMountPointWarning(const QString& mountPoint, const QString& ignoreShareId) const {
+    const QString normalized = SettingsStore::normalizeMountBase(mountPoint);
     for (const ShareEntry& entry : m_allEntries) {
-        if (entry.share.id == shareId) {
-            return !entry.fstabRawLine.isEmpty() ? entry.fstabRawLine.trimmed() : entry.share.toFstabLine();
+        if (!ignoreShareId.isEmpty() && entry.share.id == ignoreShareId) {
+            continue;
+        }
+        if (SettingsStore::normalizeMountBase(entry.share.mountPoint) == normalized) {
+            return i18n("Mount point is already used by \"%1\". Pick a different folder.", entry.share.displayName);
+        }
+    }
+
+    const QFileInfo info(normalized);
+    if (info.exists()) {
+        if (!info.isDir()) {
+            return i18n("A regular file already exists at %1.", normalized);
+        }
+        const QDir dir(normalized);
+        if (!dir.entryList(QDir::NoDotAndDotDot | QDir::AllEntries).isEmpty()) {
+            return i18n("Folder %1 is not empty. Mounting here will hide its existing files while mounted.",
+                        normalized);
         }
     }
     return {};
+}
+
+Share SharesModule::shareFromVariantMap(const QVariantMap& map) const {
+    Share s;
+    s.id = map.value(QStringLiteral("id")).toString().trimmed();
+    if (s.id.isEmpty()) {
+        s.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    s.server = map.value(QStringLiteral("server")).toString().trimmed();
+    s.shareName = map.value(QStringLiteral("shareName")).toString().trimmed();
+    s.displayName = map.value(QStringLiteral("displayName")).toString().trimmed();
+    if (s.displayName.isEmpty()) {
+        s.displayName = s.shareName;
+    }
+    s.mountPoint = SettingsStore::normalizeMountBase(map.value(QStringLiteral("mountPoint")).toString());
+
+    const QString authKind = map.value(QStringLiteral("authKind"), QStringLiteral("guest")).toString();
+    s.auth.kind = (authKind == QLatin1StringView("password")) ? ShareAuth::Kind::Password : ShareAuth::Kind::Guest;
+    s.auth.username = map.value(QStringLiteral("username")).toString().trimmed();
+    s.auth.domain = map.value(QStringLiteral("domain")).toString().trimmed();
+    if (s.auth.kind == ShareAuth::Kind::Password) {
+        s.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(s.id);
+    }
+
+    s.mode = Share::modeFromString(map.value(QStringLiteral("mode"), QStringLiteral("automount")).toString());
+    const int idleSec = map.value(QStringLiteral("idleTimeoutSec"), 600).toInt();
+    if (s.mode == MountMode::Automount && idleSec > 0) {
+        s.idleTimeoutSec = idleSec;
+    } else {
+        s.idleTimeoutSec = std::nullopt;
+    }
+
+    s.options.vers = map.value(QStringLiteral("vers"), QStringLiteral("auto")).toString();
+    s.options.seal = map.value(QStringLiteral("seal"), false).toBool();
+    s.options.cache = map.value(QStringLiteral("cache"), QStringLiteral("strict")).toString();
+    s.options.readOnly = map.value(QStringLiteral("readOnly"), false).toBool();
+    s.options.nobrl = map.value(QStringLiteral("nobrl"), false).toBool();
+    s.options.noserverino = map.value(QStringLiteral("noserverino"), false).toBool();
+    s.options.mfsymlinks = map.value(QStringLiteral("mfsymlinks"), false).toBool();
+    s.options.fileMode = map.value(QStringLiteral("fileMode")).toString().trimmed();
+    s.options.dirMode = map.value(QStringLiteral("dirMode")).toString().trimmed();
+    s.options.uid = map.value(QStringLiteral("uid"), currentUid()).toInt();
+    s.options.gid = map.value(QStringLiteral("gid"), currentGid()).toInt();
+    s.options.mountTimeoutSec = map.value(QStringLiteral("mountTimeoutSec"), 30).toInt();
+
+    const QString extraRaw = map.value(QStringLiteral("extraOptions")).toString();
+    for (const QString& part : extraRaw.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString trimmed = part.trimmed();
+        if (!trimmed.isEmpty()) {
+            s.options.extra.append(trimmed);
+        }
+    }
+
+    s.addToPlaces = map.value(QStringLiteral("addToPlaces"), true).toBool();
+    return s;
+}
+
+QVariantMap SharesModule::validateDraftShare(const QVariantMap& draft) const {
+    const Share share = shareFromVariantMap(draft);
+    const ShareValidationResult res = UnitGenerator::validateShare(share);
+    return {
+        {QStringLiteral("valid"), res.valid},
+        {QStringLiteral("errors"), res.errors},
+    };
+}
+
+QVariantList SharesModule::buildReviewPreview(const QVariantList& drafts, bool updateCredentials) const {
+    QVector<Share> shares;
+    shares.reserve(drafts.size());
+    for (const QVariant& item : drafts) {
+        shares.push_back(shareFromVariantMap(item.toMap()));
+    }
+
+    const QVector<GeneratedFilePreview> previews = UnitGenerator::buildReviewPreview(shares, updateCredentials);
+    QVariantList out;
+    for (const GeneratedFilePreview& fp : previews) {
+        out.append(QVariantMap{
+            {QStringLiteral("displayPath"), fp.displayPath},
+            {QStringLiteral("fullPath"), fp.fullPath},
+            {QStringLiteral("content"), fp.content},
+            {QStringLiteral("isSecret"), fp.isSecret},
+        });
+    }
+    return out;
+}
+
+QString SharesModule::fstabLinesForDrafts(const QVariantList& drafts) const {
+    QStringList lines;
+    for (const QVariant& item : drafts) {
+        lines.append(shareFromVariantMap(item.toMap()).toFstabLine());
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
+QString SharesModule::allFilesTextForDrafts(const QVariantList& drafts, bool updateCredentials) const {
+    QVector<Share> shares;
+    shares.reserve(drafts.size());
+    for (const QVariant& item : drafts) {
+        shares.push_back(shareFromVariantMap(item.toMap()));
+    }
+
+    QStringList blocks;
+    const QVector<GeneratedFilePreview> previews = UnitGenerator::buildReviewPreview(shares, updateCredentials);
+    for (const GeneratedFilePreview& fp : previews) {
+        blocks.append(QStringLiteral("=== %1 ===\n%2").arg(fp.fullPath, fp.content));
+    }
+    return blocks.join(QStringLiteral("\n\n"));
+}
+
+void SharesModule::applyDraftShares(const QVariantList& drafts, const QString& password, bool updateCredentials,
+                                    const QString& editingShareId) {
+    if (m_busy || drafts.isEmpty()) {
+        return;
+    }
+
+    QVector<Share> shares;
+    shares.reserve(drafts.size());
+    for (const QVariant& item : drafts) {
+        Share s = shareFromVariantMap(item.toMap());
+        const ShareValidationResult vr = UnitGenerator::validateShare(s);
+        if (!vr.valid) {
+            Q_EMIT applyFinished(false, vr.errors.join(QStringLiteral(" ")));
+            return;
+        }
+        shares.push_back(std::move(s));
+    }
+
+    QVector<Share> replaced;
+    if (!editingShareId.isEmpty()) {
+        if (const ShareEntry* existing = findEntryById(editingShareId); existing != nullptr && existing->managed) {
+            replaced.push_back(existing->share);
+        }
+    }
+
+    Transaction tx = UnitGenerator::buildCreateOrUpdateTransaction(
+        shares, password, updateCredentials, replaced,
+        editingShareId.isEmpty() ? i18n("Add %1 network share(s)", shares.size())
+                                 : i18n("Update share %1", shares.first().displayName));
+
+    // Keep passwordless polkit rule allowlist synchronized when enabled.
+    if (m_passwordlessEnabled) {
+        QStringList units = allManagedUnitNames();
+        for (const Share& oldShare : replaced) {
+            units.removeAll(oldShare.mountUnitName());
+            units.removeAll(oldShare.automountUnitName());
+        }
+        for (const Share& s : shares) {
+            units.append(s.mountUnitName());
+            if (s.mode == MountMode::Automount) {
+                units.append(s.automountUnitName());
+            }
+        }
+        units.removeDuplicates();
+        units.sort();
+        tx.addWritePolkitRule(units);
+    }
+
+    m_pendingKind = PendingActionKind::AddOrEdit;
+    m_pendingShares = shares;
+    m_pendingRemovedShares = replaced;
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+void SharesModule::removeShare(const QString& shareId, bool removeEmptyDir) {
+    if (m_busy) {
+        return;
+    }
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+
+    Transaction tx = UnitGenerator::buildRemoveTransaction(entry->share, removeEmptyDir);
+
+    if (m_passwordlessEnabled) {
+        QStringList units = allManagedUnitNames();
+        units.removeAll(entry->share.mountUnitName());
+        units.removeAll(entry->share.automountUnitName());
+        units.removeDuplicates();
+        units.sort();
+        tx.addWritePolkitRule(units);
+    }
+
+    m_pendingKind = PendingActionKind::Remove;
+    m_pendingShares.clear();
+    m_pendingRemovedShares = {entry->share};
+    setBusy(true);
+    m_broker.executeAsync(tx);
+}
+
+void SharesModule::toggleMount(const QString& shareId, bool currentlyMounted) {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected()) {
+        Q_EMIT statusBannerRequested(i18n("Cannot connect to system D-Bus to control systemd."), true);
+        return;
+    }
+
+    const QString method = currentlyMounted ? QStringLiteral("StopUnit") : QStringLiteral("StartUnit");
+    QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.systemd1"),
+                                                      QStringLiteral("/org/freedesktop/systemd1"),
+                                                      QStringLiteral("org.freedesktop.systemd1.Manager"), method);
+    msg.setInteractiveAuthorizationAllowed(true);
+    msg << entry->share.mountUnitName() << QStringLiteral("replace");
+
+    const QString displayName = entry->share.displayName;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, currentlyMounted, displayName] {
+        const QDBusMessage reply = watcher->reply();
+        watcher->deleteLater();
+        if (reply.type() == QDBusMessage::ErrorMessage) {
+            const QString err = reply.errorMessage();
+            if (reply.errorName().contains(QLatin1StringView("AccessDenied")) ||
+                reply.errorName().contains(QLatin1StringView("InteractiveAuthorization"))) {
+                Q_EMIT statusBannerRequested(i18n("Authorization cancelled or denied for %1.", displayName), false);
+            } else {
+                Q_EMIT statusBannerRequested(
+                    i18n("Could not %1 %2: %3", currentlyMounted ? i18n("unmount") : i18n("mount"), displayName, err),
+                    true);
+            }
+        } else {
+            Q_EMIT statusBannerRequested(
+                currentlyMounted ? i18n("Unmounted %1.", displayName) : i18n("Mounting %1…", displayName), false);
+        }
+        refresh();
+    });
+}
+
+QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr) {
+        return {};
+    }
+    const Share& s = entry->share;
+    return {
+        {QStringLiteral("id"), s.id},
+        {QStringLiteral("displayName"), s.displayName},
+        {QStringLiteral("server"), s.server},
+        {QStringLiteral("shareName"), s.shareName},
+        {QStringLiteral("mountPoint"), s.mountPoint},
+        {QStringLiteral("authKind"),
+         s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
+        {QStringLiteral("username"), s.auth.username},
+        {QStringLiteral("domain"), s.auth.domain},
+        {QStringLiteral("mode"), Share::modeToString(s.mode)},
+        {QStringLiteral("idleTimeoutSec"), s.idleTimeoutSec.value_or(0)},
+        {QStringLiteral("vers"), s.options.vers},
+        {QStringLiteral("seal"), s.options.seal},
+        {QStringLiteral("cache"), s.options.cache},
+        {QStringLiteral("readOnly"), s.options.readOnly},
+        {QStringLiteral("nobrl"), s.options.nobrl},
+        {QStringLiteral("noserverino"), s.options.noserverino},
+        {QStringLiteral("mfsymlinks"), s.options.mfsymlinks},
+        {QStringLiteral("fileMode"), s.options.fileMode},
+        {QStringLiteral("dirMode"), s.options.dirMode},
+        {QStringLiteral("uid"), s.options.uid},
+        {QStringLiteral("gid"), s.options.gid},
+        {QStringLiteral("mountTimeoutSec"), s.options.mountTimeoutSec},
+        {QStringLiteral("extraOptions"), s.options.extra.join(QLatin1Char(','))},
+        {QStringLiteral("addToPlaces"), s.addToPlaces},
+    };
+}
+
+bool SharesModule::isShareAlreadyAdded(const QString& server, const QString& shareName) const {
+    return std::ranges::any_of(m_allEntries, [&](const ShareEntry& entry) {
+        return entry.managed && entry.share.server.compare(server, Qt::CaseInsensitive) == 0 &&
+               entry.share.shareName.compare(shareName, Qt::CaseInsensitive) == 0;
+    });
+}
+
+QString SharesModule::existingShareLabel(const QString& server, const QString& shareName) const {
+    for (const ShareEntry& entry : m_allEntries) {
+        if (entry.managed && entry.share.server.compare(server, Qt::CaseInsensitive) == 0 &&
+            entry.share.shareName.compare(shareName, Qt::CaseInsensitive) == 0) {
+            return i18n("Already added as \"%1\" → %2", entry.share.displayName, entry.share.mountPoint);
+        }
+    }
+    return {};
+}
+
+void SharesModule::onBrokerFinished(const BrokerResult& result) {
+    const PendingActionKind kind = m_pendingKind;
+    const QVector<Share> addedShares = m_pendingShares;
+    const QVector<Share> removedShares = m_pendingRemovedShares;
+    m_pendingKind = PendingActionKind::None;
+    m_pendingShares.clear();
+    m_pendingRemovedShares.clear();
+    setBusy(false);
+
+    if (result.ok) {
+        if (kind == PendingActionKind::AddOrEdit) {
+            for (const Share& oldShare : removedShares) {
+                m_places.removePlace(oldShare.mountPoint);
+            }
+            for (const Share& s : addedShares) {
+                if (s.addToPlaces) {
+                    m_places.addPlace(s.displayName, s.mountPoint);
+                } else {
+                    m_places.removePlace(s.mountPoint);
+                }
+            }
+            Q_EMIT statusBannerRequested(i18n("Applied changes successfully."), false);
+        } else if (kind == PendingActionKind::Remove) {
+            for (const Share& oldShare : removedShares) {
+                m_places.removePlace(oldShare.mountPoint);
+            }
+            Q_EMIT statusBannerRequested(i18n("Removed share cleanly."), false);
+        }
+        refresh();
+    } else if (!result.cancelled) {
+        Q_EMIT statusBannerRequested(result.errorMessage, true);
+    } else {
+        Q_EMIT statusBannerRequested(result.errorMessage, false);
+    }
+
+    if (kind == PendingActionKind::AddOrEdit) {
+        Q_EMIT applyFinished(result.ok, result.errorMessage);
+    }
+}
+
+const ShareEntry* SharesModule::findEntryById(const QString& shareId) const {
+    if (shareId.isEmpty()) {
+        return nullptr;
+    }
+    for (const ShareEntry& entry : m_allEntries) {
+        if (entry.share.id == shareId) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+QStringList SharesModule::allManagedUnitNames() const {
+    QStringList units;
+    for (const ShareEntry& entry : m_allEntries) {
+        if (!entry.managed) {
+            continue;
+        }
+        units.append(entry.share.mountUnitName());
+        if (entry.share.mode == MountMode::Automount) {
+            units.append(entry.share.automountUnitName());
+        }
+    }
+    units.removeDuplicates();
+    units.sort();
+    return units;
 }
 
 void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
@@ -166,7 +621,6 @@ void SharesModule::rebuildFilteredModels() {
     m_managedModel.setEntries(m_allEntries, filter);
     m_externalModel.setEntries(m_allEntries, filter);
 
-    // Clear selection if the previously selected share is no longer visible.
     if (!m_selectedShareId.isEmpty() && m_managedModel.entryById(m_selectedShareId) == nullptr &&
         m_externalModel.entryById(m_selectedShareId) == nullptr) {
         setSelectedShareId(QString());
