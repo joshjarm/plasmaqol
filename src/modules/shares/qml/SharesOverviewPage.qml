@@ -84,10 +84,36 @@ Item {
             }
 
             Controls.ToolButton {
+                id: profileMenuBtn
+                icon.name: "document-export"
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: i18n("Export or import share profiles")
+                onClicked: profileMenu.popup(profileMenuBtn, 0, profileMenuBtn.height)
+
+                Controls.Menu {
+                    id: profileMenu
+                    Controls.MenuItem {
+                        text: i18n("Export shares to JSON…")
+                        icon.name: "document-export"
+                        enabled: root.controller && root.controller.managedCount > 0
+                        onTriggered: importExport.startExport()
+                    }
+                    Controls.MenuItem {
+                        text: i18n("Import shares from JSON…")
+                        icon.name: "document-import"
+                        onTriggered: importExport.startImport()
+                    }
+                }
+            }
+
+            Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
                 Controls.ToolTip.text: i18n("Refresh share status (Ctrl+R)")
-                onClicked: root.controller.refresh()
+                onClicked: {
+                    root.controller.refreshNetworks()
+                    root.controller.refresh()
+                }
             }
 
             Controls.AbstractButton {
@@ -233,7 +259,13 @@ Item {
                         onOpenRequested: function(mp) { root.controller.openInDolphin(mp) }
                         onCopyFstabRequested: function(line) { root.controller.copyToClipboard(line) }
                         onMountToggleRequested: function(id, mounted) {
-                            root.controller.toggleMount(id, mounted)
+                            root.controller.toggleMount(id, mounted, false)
+                        }
+                        onMountAnywayRequested: function(id) {
+                            root.controller.toggleMount(id, false, true)
+                        }
+                        onWakeRequested: function(id, mountAfter) {
+                            root.controller.wakeShare(id, mountAfter)
                         }
                         onFixRequested: function(id) {
                             root.controller.activeDetailsShareId = id
@@ -396,6 +428,13 @@ Item {
                         : i18n("Mount without password: Off")
                 }
 
+                Controls.Label {
+                    font.pixelSize: 12
+                    color: Kirigami.Theme.disabledTextColor
+                    text: i18n("Network: %1", root.controller.activeNetworkSummary)
+                    elide: Text.ElideRight
+                }
+
                 Item { Layout.fillWidth: true }
 
                 Controls.Label {
@@ -434,6 +473,11 @@ Item {
 
     TakeOverDialog {
         id: takeOverDialog
+        controller: root.controller
+    }
+
+    ImportExportDialog {
+        id: importExport
         controller: root.controller
     }
 

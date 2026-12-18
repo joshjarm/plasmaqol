@@ -105,7 +105,10 @@ Controls.Dialog {
             fileMode: "",
             dirMode: "",
             mountTimeoutSec: 30,
-            extraOptions: ""
+            extraOptions: "",
+            wolMac: "",
+            wolWaitSec: 30,
+            allowedNetworks: []
         }
     }
 
@@ -174,7 +177,10 @@ Controls.Dialog {
             fileMode: shareMap.fileMode || "",
             dirMode: shareMap.dirMode || "",
             mountTimeoutSec: shareMap.mountTimeoutSec || 30,
-            extraOptions: shareMap.extraOptions || ""
+            extraOptions: shareMap.extraOptions || "",
+            wolMac: shareMap.wolMac || "",
+            wolWaitSec: shareMap.wolWaitSec || 30,
+            allowedNetworks: shareMap.allowedNetworks ? shareMap.allowedNetworks.slice() : []
         }]
         activeDraftIndex = 0
         sameOptionsForAll = false
@@ -214,7 +220,10 @@ Controls.Dialog {
                 gid: controller.currentGid,
                 mountTimeoutSec: d.mountTimeoutSec || 30,
                 extraOptions: (d.extraOptions || "").trim(),
-                addToPlaces: d.addToPlaces !== undefined ? d.addToPlaces : true
+                addToPlaces: d.addToPlaces !== undefined ? d.addToPlaces : true,
+                wolMac: (d.wolMac || "").trim(),
+                wolWaitSec: d.wolWaitSec || 30,
+                allowedNetworks: d.allowedNetworks ? d.allowedNetworks.slice() : []
             })
         }
         return list
@@ -1808,6 +1817,96 @@ Controls.Dialog {
                                             placeholderText: "e.g. soft,actimeo=30"
                                             text: root.activeDraft().extraOptions || ""
                                             onTextEdited: root.updateDraftField("extraOptions", text)
+                                        }
+                                    }
+
+                                    Kirigami.Separator { Layout.fillWidth: true }
+
+                                    OptionHelpRow {
+                                        Layout.fillWidth: true
+                                        label: i18n("Wake-on-LAN MAC address")
+                                        summary: i18n("Optional server MAC address (AA:BB:CC:DD:EE:FF). Lets PlasmaQoL wake a sleeping NAS before mounting.")
+                                        technicalName: "WoL UDP :9"
+                                        detailedHelp: i18n("When set, clicking Mount on an offline server sends a Wake-on-LAN magic packet to this MAC address, waits for port 445 to come online, and then mounts automatically.")
+                                        Controls.TextField {
+                                            Layout.preferredWidth: 210
+                                            placeholderText: "AA:BB:CC:DD:EE:FF"
+                                            text: root.activeDraft().wolMac || ""
+                                            onTextEdited: root.updateDraftField("wolMac", text)
+                                        }
+                                    }
+
+                                    OptionHelpRow {
+                                        visible: (root.activeDraft().wolMac || "").trim().length > 0
+                                        Layout.fillWidth: true
+                                        label: i18n("Wake wait timeout")
+                                        summary: i18n("How long to wait for the server to boot and answer on port 445 after sending the Wake-on-LAN packet.")
+                                        Controls.SpinBox {
+                                            from: 5
+                                            to: 120
+                                            stepSize: 5
+                                            value: root.activeDraft().wolWaitSec || 30
+                                            textFromValue: function(val) { return i18n("%1 sec", val) }
+                                            onValueModified: root.updateDraftField("wolWaitSec", value)
+                                        }
+                                    }
+
+                                    Kirigami.Separator { Layout.fillWidth: true }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        OptionHelpRow {
+                                            Layout.fillWidth: true
+                                            label: i18n("Trusted networks (Network-aware mounting)")
+                                            summary: i18n("Leave all unchecked to allow any network. Check specific Ethernet or Wi-Fi networks so this share pauses automatically on public Wi-Fi.")
+                                            technicalName: "NetworkManager D-Bus"
+                                            detailedHelp: i18n("When one or more networks are selected, PlasmaQoL only mounts this share while connected to a checked network profile. On untrusted networks it stays paused instead of timing out or showing mount errors.")
+                                            Controls.Label {
+                                                font.pixelSize: 12
+                                                color: Kirigami.Theme.disabledTextColor
+                                                text: {
+                                                    var list = root.activeDraft().allowedNetworks || []
+                                                    return list.length === 0
+                                                        ? i18n("Any network")
+                                                        : i18np("1 network selected", "%1 networks selected", list.length)
+                                                }
+                                            }
+                                        }
+
+                                        Flow {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Repeater {
+                                                model: root.controller ? root.controller.networkProfiles : []
+
+                                                delegate: Controls.CheckBox {
+                                                    required property var modelData
+                                                    readonly property string ruleKey: modelData.uuid || modelData.name
+                                                    checked: {
+                                                        var list = root.activeDraft().allowedNetworks || []
+                                                        return list.indexOf(ruleKey) !== -1 || list.indexOf(modelData.name) !== -1
+                                                    }
+                                                    text: modelData.name + " (" + modelData.typeLabel + (modelData.active ? " · " + i18n("active") : "") + ")"
+                                                    onToggled: {
+                                                        var list = (root.activeDraft().allowedNetworks || []).slice()
+                                                        var idxUuid = list.indexOf(ruleKey)
+                                                        var idxName = list.indexOf(modelData.name)
+                                                        if (checked) {
+                                                            if (idxUuid === -1 && idxName === -1) {
+                                                                list.push(ruleKey)
+                                                            }
+                                                        } else {
+                                                            if (idxUuid !== -1) list.splice(idxUuid, 1)
+                                                            idxName = list.indexOf(modelData.name)
+                                                            if (idxName !== -1) list.splice(idxName, 1)
+                                                        }
+                                                        root.updateDraftField("allowedNetworks", list)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

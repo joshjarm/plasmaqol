@@ -25,12 +25,18 @@ Rectangle {
     required property string errorSummary
     required property string externalSourceTag
     required property string fstabLine
+    required property bool hasWol
+    required property string wolMac
+    required property bool networkAllowed
+    required property string networkStatusNote
 
     property bool selected: false
 
     signal clicked()
     signal openRequested(string mountPoint)
     signal mountToggleRequested(string shareId, bool currentlyMounted)
+    signal mountAnywayRequested(string shareId)
+    signal wakeRequested(string shareId, bool mountAfterWake)
     signal fixRequested(string shareId)
     signal takeOverRequested(string shareId)
     signal copyFstabRequested(string fstabLine)
@@ -45,7 +51,7 @@ Rectangle {
         if (status === "ready" || status === "connecting") {
             return Kirigami.Theme.highlightColor
         }
-        if (status === "unreachable") {
+        if (status === "unreachable" || status === "paused") {
             return Kirigami.Theme.neutralTextColor
         }
         if (status === "failed") {
@@ -326,6 +332,13 @@ Rectangle {
                 onClicked: root.mountToggleRequested(root.shareId, root.isMounted)
             }
 
+            Controls.Button {
+                visible: root.managed && root.hasWol && root.status === "unreachable"
+                text: i18n("Wake & Mount")
+                icon.name: "network-wired"
+                onClicked: root.wakeRequested(root.shareId, true)
+            }
+
             Controls.AbstractButton {
                 id: fixBtn
                 visible: root.managed && root.isProblem
@@ -391,6 +404,22 @@ Rectangle {
                         text: i18n("Edit options…")
                         icon.name: "document-edit"
                         onTriggered: root.editRequested(root.shareId)
+                    }
+
+                    Controls.MenuItem {
+                        visible: root.managed && root.hasWol
+                        height: visible ? implicitHeight : 0
+                        text: i18n("Wake server (WoL)")
+                        icon.name: "network-wired"
+                        onTriggered: root.wakeRequested(root.shareId, false)
+                    }
+
+                    Controls.MenuItem {
+                        visible: root.managed && !root.networkAllowed && !root.isMounted
+                        height: visible ? implicitHeight : 0
+                        text: i18n("Mount anyway (ignore network rule)")
+                        icon.name: "media-playback-start-symbolic"
+                        onTriggered: root.mountAnywayRequested(root.shareId)
                     }
 
                     Controls.MenuItem {

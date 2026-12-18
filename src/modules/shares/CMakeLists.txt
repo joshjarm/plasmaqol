@@ -11,10 +11,14 @@ qt_add_library(plasmaqol_shares STATIC
     MountMonitor.cpp
     NetworkDiscovery.h
     NetworkDiscovery.cpp
+    NetworkWatcher.h
+    NetworkWatcher.cpp
     PlacesManager.h
     PlacesManager.cpp
     Share.h
     Share.cpp
+    ShareProfileIO.h
+    ShareProfileIO.cpp
     SharesListModel.h
     SharesListModel.cpp
     SharesModule.h
@@ -25,10 +29,15 @@ qt_add_library(plasmaqol_shares STATIC
     SystemdEscape.cpp
     UnitGenerator.h
     UnitGenerator.cpp
+    WakeOnLan.h
+    WakeOnLan.cpp
 )
 
 set_source_files_properties(qml/AddShareWizard.qml
     PROPERTIES QT_RESOURCE_ALIAS AddShareWizard.qml
+)
+set_source_files_properties(qml/ImportExportDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS ImportExportDialog.qml
 )
 set_source_files_properties(qml/OptionHelpRow.qml
     PROPERTIES QT_RESOURCE_ALIAS OptionHelpRow.qml
@@ -53,6 +62,7 @@ qt_add_qml_module(plasmaqol_shares
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/io/github/joshjarm/plasmaqol/shares"
     QML_FILES
         qml/AddShareWizard.qml
+        qml/ImportExportDialog.qml
         qml/OptionHelpRow.qml
         qml/ShareCard.qml
         qml/ShareDetailsPage.qml

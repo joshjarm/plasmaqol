@@ -11,11 +11,13 @@
 
 #include "MountMonitor.h"
 #include "NetworkDiscovery.h"
+#include "NetworkWatcher.h"
 #include "Notifier.h"
 #include "PlacesManager.h"
 #include "PrivilegedBroker.h"
 #include "SharesListModel.h"
 #include "SmbClientProbe.h"
+#include "WakeOnLan.h"
 
 namespace PlasmaQoL {
 
@@ -43,6 +45,8 @@ class SharesModule : public QObject {
                    activeDetailsShareIdChanged)
     Q_PROPERTY(int currentUid READ currentUid CONSTANT)
     Q_PROPERTY(int currentGid READ currentGid CONSTANT)
+    Q_PROPERTY(QVariantList networkProfiles READ networkProfiles NOTIFY networksChanged)
+    Q_PROPERTY(QString activeNetworkSummary READ activeNetworkSummary NOTIFY networksChanged)
 
   public:
     explicit SharesModule(ModuleRegistry* registry = nullptr, SettingsStore* settings = nullptr,
@@ -65,6 +69,8 @@ class SharesModule : public QObject {
 
     int currentUid() const;
     int currentGid() const;
+    QVariantList networkProfiles() const;
+    QString activeNetworkSummary() const;
 
     QString selectedShareId() const { return m_selectedShareId; }
     void setSelectedShareId(const QString& shareId);
@@ -98,8 +104,13 @@ class SharesModule : public QObject {
     Q_INVOKABLE void applyDraftShares(const QVariantList& drafts, const QString& password, bool updateCredentials,
                                       const QString& editingShareId = QString());
     Q_INVOKABLE void removeShare(const QString& shareId, bool removeEmptyDir = true);
-    Q_INVOKABLE void toggleMount(const QString& shareId, bool currentlyMounted);
+    Q_INVOKABLE void toggleMount(const QString& shareId, bool currentlyMounted, bool ignoreNetworkPolicy = false);
     Q_INVOKABLE void mountAll();
+    Q_INVOKABLE void wakeShare(const QString& shareId, bool mountAfterWake = false);
+    Q_INVOKABLE void refreshNetworks();
+    Q_INVOKABLE QVariantMap exportManagedSharesToFile(const QString& filePathOrUrl) const;
+    Q_INVOKABLE QVariantMap previewImportProfile(const QString& filePathOrUrl) const;
+    Q_INVOKABLE void applyImportedShares(const QVariantList& importItems);
     Q_INVOKABLE QVariantList managedSummaryList() const;
     Q_INVOKABLE QVariantMap shareDetails(const QString& shareId) const;
     Q_INVOKABLE QString loadShareLogs(const QString& shareId) const;
@@ -129,11 +140,14 @@ class SharesModule : public QObject {
     void applyFinished(bool ok, const QString& errorMessage);
     void backupsChanged();
     void connectionTestFinished(const QVariantMap& result);
+    void networksChanged();
 
   private Q_SLOTS:
     void onEntriesUpdated(const QVector<PlasmaQoL::ShareEntry>& entries);
     void onFilterChanged();
     void onBrokerFinished(const PlasmaQoL::BrokerResult& result);
+    void onNetworksChanged();
+    void onWakeFinished(const QString& shareId, bool online, const QString& message);
 
   private:
     enum class PendingActionKind {
@@ -150,12 +164,16 @@ class SharesModule : public QObject {
     Share shareFromVariantMap(const QVariantMap& map) const;
     const ShareEntry* findEntryById(const QString& shareId) const;
     QStringList allManagedUnitNames() const;
+    void callSystemdUnitAction(const QString& unitName, const QString& method, const QString& displayName,
+                               bool interactive, bool emitBanner);
 
     ModuleRegistry* m_registry = nullptr;
     SettingsStore* m_settings = nullptr;
     MountMonitor m_monitor;
     NetworkDiscovery m_discovery;
+    NetworkWatcher m_networkWatcher;
     SmbClientProbe m_probe;
+    WakeOnLan m_wol;
     Notifier m_notifier;
     PrivilegedBroker m_broker;
     PlacesManager m_places;
@@ -174,6 +192,8 @@ class SharesModule : public QObject {
     QString m_activeDetailsShareId;
     bool m_initialStatusRecorded = false;
     QHash<QString, ShareStatus> m_lastKnownStatus;
+    QSet<QString> m_pendingMountAfterWake;
+    QSet<QString> m_pausedByNetworkRule;
 
     PendingActionKind m_pendingKind = PendingActionKind::None;
     QVector<Share> m_pendingShares;

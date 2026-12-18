@@ -28,11 +28,20 @@
 #include "JournalReader.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
+#include "ShareProfileIO.h"
 #include "UnitGenerator.h"
 
 namespace PlasmaQoL {
 
 namespace {
+QString normalizeLocalFilePath(const QString& pathOrUrl) {
+    QString trimmed = pathOrUrl.trimmed();
+    if (trimmed.startsWith(QLatin1StringView("file://"))) {
+        return QUrl(trimmed).toLocalFile();
+    }
+    return trimmed;
+}
+
 QString sanitizeFolderLeaf(const QString& rawName) {
     QString leaf = rawName.trimmed();
     leaf.replace(QLatin1Char('/'), QLatin1Char('_'));
@@ -48,10 +57,12 @@ QString sanitizeFolderLeaf(const QString& rawName) {
 SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, MountMonitorConfig monitorConfig,
                            QObject* parent)
     : QObject(parent), m_registry(registry), m_settings(settings), m_monitor(std::move(monitorConfig), this),
-      m_discovery(this), m_probe(this), m_notifier(this),
-      m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this), m_places(this),
+      m_discovery(this), m_networkWatcher(m_monitor.config().useSystemdDbus, this), m_probe(this), m_wol(this),
+      m_notifier(this), m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this), m_places(this),
       m_managedModel(true, this), m_externalModel(false, this) {
     connect(&m_monitor, &MountMonitor::entriesUpdated, this, &SharesModule::onEntriesUpdated);
+    connect(&m_networkWatcher, &NetworkWatcher::networksChanged, this, &SharesModule::onNetworksChanged);
+    connect(&m_wol, &WakeOnLan::wakeFinished, this, &SharesModule::onWakeFinished);
     connect(&m_monitor, &MountMonitor::passwordlessRuleChanged, this, [this](bool present) {
         if (m_passwordlessEnabled != present) {
             m_passwordlessEnabled = present;
@@ -131,6 +142,14 @@ int SharesModule::currentUid() const {
 
 int SharesModule::currentGid() const {
     return static_cast<int>(::getgid());
+}
+
+QVariantList SharesModule::networkProfiles() const {
+    return m_networkWatcher.profilesVariantList();
+}
+
+QString SharesModule::activeNetworkSummary() const {
+    return m_networkWatcher.activeSummary();
 }
 
 QString SharesModule::lastCheckedLabel() const {
@@ -328,6 +347,25 @@ Share SharesModule::shareFromVariantMap(const QVariantMap& map) const {
     }
 
     s.addToPlaces = map.value(QStringLiteral("addToPlaces"), true).toBool();
+    s.wolMac = map.value(QStringLiteral("wolMac")).toString().trimmed();
+    s.wolWaitSec = std::clamp(map.value(QStringLiteral("wolWaitSec"), 30).toInt(), 5, 120);
+    const QVariant allowedVar = map.value(QStringLiteral("allowedNetworks"));
+    if (allowedVar.canConvert<QStringList>()) {
+        for (const QString& item : allowedVar.toStringList()) {
+            const QString trimmed = item.trimmed();
+            if (!trimmed.isEmpty()) {
+                s.allowedNetworks.append(trimmed);
+            }
+        }
+    } else if (allowedVar.canConvert<QVariantList>()) {
+        for (const QVariant& item : allowedVar.toList()) {
+            const QString trimmed = item.toString().trimmed();
+            if (!trimmed.isEmpty()) {
+                s.allowedNetworks.append(trimmed);
+            }
+        }
+    }
+    s.allowedNetworks.removeDuplicates();
     return s;
 }
 
@@ -478,54 +516,294 @@ void SharesModule::removeShare(const QString& shareId, bool removeEmptyDir) {
     m_broker.executeAsync(tx);
 }
 
-void SharesModule::toggleMount(const QString& shareId, bool currentlyMounted) {
-    const ShareEntry* entry = findEntryById(shareId);
-    if (entry == nullptr || !entry->managed) {
-        return;
-    }
-
+void SharesModule::callSystemdUnitAction(const QString& unitName, const QString& method, const QString& displayName,
+                                         bool interactive, bool emitBanner) {
     QDBusConnection bus = QDBusConnection::systemBus();
     if (!bus.isConnected()) {
-        Q_EMIT statusBannerRequested(i18n("Cannot connect to system D-Bus to control systemd."), true);
+        if (emitBanner) {
+            Q_EMIT statusBannerRequested(i18n("Cannot connect to system D-Bus to control systemd."), true);
+        }
         return;
     }
 
-    const QString method = currentlyMounted ? QStringLiteral("StopUnit") : QStringLiteral("StartUnit");
     QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.systemd1"),
                                                       QStringLiteral("/org/freedesktop/systemd1"),
                                                       QStringLiteral("org.freedesktop.systemd1.Manager"), method);
-    msg.setInteractiveAuthorizationAllowed(true);
-    msg << entry->share.mountUnitName() << QStringLiteral("replace");
+    msg.setInteractiveAuthorizationAllowed(interactive);
+    msg << unitName << QStringLiteral("replace");
 
-    const QString displayName = entry->share.displayName;
+    const bool isStop = (method == QLatin1StringView("StopUnit"));
     auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, currentlyMounted, displayName] {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, isStop, displayName, emitBanner] {
         const QDBusMessage reply = watcher->reply();
         watcher->deleteLater();
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            const QString err = reply.errorMessage();
-            if (reply.errorName().contains(QLatin1StringView("AccessDenied")) ||
-                reply.errorName().contains(QLatin1StringView("InteractiveAuthorization"))) {
-                Q_EMIT statusBannerRequested(i18n("Authorization cancelled or denied for %1.", displayName), false);
+        if (emitBanner) {
+            if (reply.type() == QDBusMessage::ErrorMessage) {
+                const QString err = reply.errorMessage();
+                if (reply.errorName().contains(QLatin1StringView("AccessDenied")) ||
+                    reply.errorName().contains(QLatin1StringView("InteractiveAuthorization"))) {
+                    Q_EMIT statusBannerRequested(i18n("Authorization cancelled or denied for %1.", displayName), false);
+                } else {
+                    Q_EMIT statusBannerRequested(
+                        i18n("Could not %1 %2: %3", isStop ? i18n("unmount") : i18n("mount"), displayName, err), true);
+                }
             } else {
                 Q_EMIT statusBannerRequested(
-                    i18n("Could not %1 %2: %3", currentlyMounted ? i18n("unmount") : i18n("mount"), displayName, err),
-                    true);
+                    isStop ? i18n("Unmounted %1.", displayName) : i18n("Mounting %1…", displayName), false);
             }
-        } else {
-            Q_EMIT statusBannerRequested(
-                currentlyMounted ? i18n("Unmounted %1.", displayName) : i18n("Mounting %1…", displayName), false);
         }
         refresh();
     });
 }
 
+void SharesModule::toggleMount(const QString& shareId, bool currentlyMounted, bool ignoreNetworkPolicy) {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+
+    if (!currentlyMounted) {
+        if (!entry->networkAllowed && !ignoreNetworkPolicy) {
+            Q_EMIT statusBannerRequested(
+                i18n("Paused: %1 only mounts on %2 (currently on %3).", entry->share.displayName,
+                     m_networkWatcher.formatAllowedNames(entry->share.allowedNetworks), activeNetworkSummary()),
+                false);
+            return;
+        }
+        const bool looksOffline =
+            (entry->status == ShareStatus::Unreachable) || (entry->reachable.has_value() && !*entry->reachable);
+        if (!entry->share.wolMac.isEmpty() && looksOffline) {
+            wakeShare(shareId, true);
+            return;
+        }
+    }
+
+    const QString method = currentlyMounted ? QStringLiteral("StopUnit") : QStringLiteral("StartUnit");
+    callSystemdUnitAction(entry->share.mountUnitName(), method, entry->share.displayName, true, true);
+}
+
 void SharesModule::mountAll() {
     for (const ShareEntry& entry : m_allEntries) {
-        if (entry.managed && entry.status != ShareStatus::Mounted && entry.status != ShareStatus::Connecting) {
+        if (entry.managed && entry.networkAllowed && entry.status != ShareStatus::Mounted &&
+            entry.status != ShareStatus::Connecting) {
             toggleMount(entry.share.id, false);
         }
     }
+}
+
+void SharesModule::wakeShare(const QString& shareId, bool mountAfterWake) {
+    const ShareEntry* entry = findEntryById(shareId);
+    if (entry == nullptr || !entry->managed) {
+        return;
+    }
+    if (entry->share.wolMac.isEmpty()) {
+        Q_EMIT statusBannerRequested(
+            i18n("No Wake-on-LAN MAC address configured for %1. Add it under Options.", entry->share.displayName),
+            true);
+        return;
+    }
+
+    if (mountAfterWake) {
+        m_pendingMountAfterWake.insert(shareId);
+        Q_EMIT statusBannerRequested(i18n("Sending Wake-on-LAN to %1 (%2) and waiting up to %3s to mount…",
+                                          entry->share.server, entry->share.wolMac, entry->share.wolWaitSec),
+                                     false);
+        m_wol.wakeAndWaitAsync(shareId, entry->share.server, entry->share.wolMac, entry->share.wolWaitSec);
+    } else {
+        const WolSendResult res = WakeOnLan::sendMagicPacket(entry->share.wolMac);
+        if (res.ok) {
+            Q_EMIT statusBannerRequested(
+                i18n("Sent Wake-on-LAN magic packet to %1 (%2).", entry->share.server, res.normalizedMac), false);
+        } else {
+            Q_EMIT statusBannerRequested(res.errorMessage, true);
+        }
+    }
+}
+
+void SharesModule::onWakeFinished(const QString& shareId, bool online, const QString& message) {
+    const bool shouldMount = m_pendingMountAfterWake.remove(shareId);
+    if (!online) {
+        Q_EMIT statusBannerRequested(message, true);
+        refresh();
+        return;
+    }
+    if (shouldMount) {
+        if (const ShareEntry* entry = findEntryById(shareId)) {
+            Q_EMIT statusBannerRequested(
+                i18n("%1 is awake — mounting %2…", entry->share.server, entry->share.displayName), false);
+            callSystemdUnitAction(entry->share.mountUnitName(), QStringLiteral("StartUnit"), entry->share.displayName,
+                                  true, true);
+            return;
+        }
+    }
+    Q_EMIT statusBannerRequested(message, false);
+    refresh();
+}
+
+void SharesModule::refreshNetworks() {
+    m_networkWatcher.refresh();
+}
+
+QVariantMap SharesModule::exportManagedSharesToFile(const QString& filePathOrUrl) const {
+    const QString path = normalizeLocalFilePath(filePathOrUrl);
+    if (path.isEmpty()) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file path selected.")}};
+    }
+
+    QVector<Share> managed;
+    for (const ShareEntry& entry : m_allEntries) {
+        if (entry.managed) {
+            managed.push_back(entry.share);
+        }
+    }
+    if (managed.isEmpty()) {
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), i18n("There are no managed shares to export.")}};
+    }
+
+    QString err;
+    if (!ShareProfileIO::writeExportFile(path, managed, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
+    }
+    return {
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("count"), static_cast<int>(managed.size())},
+        {QStringLiteral("path"), path},
+    };
+}
+
+QVariantMap SharesModule::previewImportProfile(const QString& filePathOrUrl) const {
+    const QString path = normalizeLocalFilePath(filePathOrUrl);
+    if (path.isEmpty()) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No profile file selected.")}};
+    }
+
+    const ShareImportParseResult parsed = ShareProfileIO::readImportFile(path, currentUid(), currentGid());
+    if (!parsed.ok) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), parsed.errorMessage}};
+    }
+
+    QVariantList items;
+    for (const Share& s : parsed.shares) {
+        const bool alreadyAdded = isShareAlreadyAdded(s.server, s.shareName);
+        const QString mpWarn = checkMountPointWarning(s.mountPoint);
+        items.append(QVariantMap{
+            {QStringLiteral("selected"), !alreadyAdded},
+            {QStringLiteral("alreadyAdded"), alreadyAdded},
+            {QStringLiteral("warning"), mpWarn},
+            {QStringLiteral("id"), s.id},
+            {QStringLiteral("displayName"), s.displayName},
+            {QStringLiteral("server"), s.server},
+            {QStringLiteral("shareName"), s.shareName},
+            {QStringLiteral("uncPath"), s.uncPath()},
+            {QStringLiteral("mountPoint"), s.mountPoint},
+            {QStringLiteral("authKind"),
+             s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
+            {QStringLiteral("username"), s.auth.username},
+            {QStringLiteral("domain"), s.auth.domain},
+            {QStringLiteral("password"), QString()},
+            {QStringLiteral("mode"), Share::modeToString(s.mode)},
+            {QStringLiteral("modeLabel"), Share::modeDisplayLabel(s.mode)},
+            {QStringLiteral("idleTimeoutSec"), s.idleTimeoutSec.value_or(0)},
+            {QStringLiteral("vers"), s.options.vers},
+            {QStringLiteral("seal"), s.options.seal},
+            {QStringLiteral("cache"), s.options.cache},
+            {QStringLiteral("readOnly"), s.options.readOnly},
+            {QStringLiteral("nobrl"), s.options.nobrl},
+            {QStringLiteral("noserverino"), s.options.noserverino},
+            {QStringLiteral("mfsymlinks"), s.options.mfsymlinks},
+            {QStringLiteral("fileMode"), s.options.fileMode},
+            {QStringLiteral("dirMode"), s.options.dirMode},
+            {QStringLiteral("uid"), s.options.uid},
+            {QStringLiteral("gid"), s.options.gid},
+            {QStringLiteral("mountTimeoutSec"), s.options.mountTimeoutSec},
+            {QStringLiteral("extraOptions"), s.options.extra.join(QLatin1Char(','))},
+            {QStringLiteral("addToPlaces"), s.addToPlaces},
+            {QStringLiteral("wolMac"), s.wolMac},
+            {QStringLiteral("wolWaitSec"), s.wolWaitSec},
+            {QStringLiteral("allowedNetworks"), s.allowedNetworks},
+        });
+    }
+
+    return {
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("path"), path},
+        {QStringLiteral("items"), items},
+    };
+}
+
+void SharesModule::applyImportedShares(const QVariantList& importItems) {
+    if (m_busy || importItems.isEmpty()) {
+        return;
+    }
+
+    Transaction tx(i18np("Import 1 network share profile", "Import %1 network share profiles", importItems.size()));
+    QVector<Share> imported;
+
+    for (const QVariant& itemVar : importItems) {
+        const QVariantMap map = itemVar.toMap();
+        Share share = shareFromVariantMap(map);
+        const ShareValidationResult v = UnitGenerator::validateShare(share);
+        if (!v.valid) {
+            Q_EMIT statusBannerRequested(v.errors.join(QStringLiteral("\n")), true);
+            return;
+        }
+        if (share.auth.kind == ShareAuth::Kind::Password) {
+            const QString pass = map.value(QStringLiteral("password")).toString();
+            if (pass.isEmpty()) {
+                Q_EMIT statusBannerRequested(
+                    i18n("Enter a password for \"%1\" (%2) before importing.", share.displayName, share.auth.username),
+                    true);
+                return;
+            }
+            share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            tx.addWriteCredentials(share.id, share.auth.username, pass, share.auth.domain);
+        } else {
+            share.auth.credentialFile.clear();
+        }
+
+        tx.addEnsureMountDir(share.mountPoint, share.options.uid, share.options.gid);
+        tx.addWriteShareMeta(share.id, share.toJson());
+        tx.addWriteUnit(share.mountUnitName(), UnitGenerator::generateMountUnit(share));
+        if (share.mode == MountMode::Automount) {
+            tx.addWriteUnit(share.automountUnitName(), UnitGenerator::generateAutomountUnit(share));
+        }
+        imported.push_back(share);
+    }
+
+    tx.addDaemonReload();
+    for (const Share& s : imported) {
+        if (s.mode == MountMode::Automount) {
+            tx.addEnableUnit(s.automountUnitName());
+            if (m_networkWatcher.isShareAllowedNow(s.allowedNetworks)) {
+                tx.addStartUnit(s.automountUnitName());
+            }
+        } else if (s.mode == MountMode::Boot) {
+            tx.addEnableUnit(s.mountUnitName());
+            if (m_networkWatcher.isShareAllowedNow(s.allowedNetworks)) {
+                tx.addStartUnit(s.mountUnitName());
+            }
+        }
+    }
+
+    if (m_passwordlessEnabled) {
+        QStringList units = allManagedUnitNames();
+        for (const Share& s : imported) {
+            units.append(s.mountUnitName());
+            if (s.mode == MountMode::Automount) {
+                units.append(s.automountUnitName());
+            }
+        }
+        units.removeDuplicates();
+        units.sort();
+        tx.addWritePolkitRule(units);
+    }
+
+    m_pendingKind = PendingActionKind::AddOrEdit;
+    m_pendingShares = imported;
+    m_pendingRemovedShares.clear();
+    setBusy(true);
+    m_broker.executeAsync(tx);
 }
 
 QVariantList SharesModule::managedSummaryList() const {
@@ -599,6 +877,11 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
          entry->lastSuccess.isValid() ? entry->lastSuccess.toString(QStringLiteral("yyyy-MM-dd HH:mm")) : i18n("—")},
         {QStringLiteral("lastAttemptLabel"),
          entry->lastAttempt.isValid() ? entry->lastAttempt.toString(QStringLiteral("yyyy-MM-dd HH:mm")) : i18n("—")},
+        {QStringLiteral("wolMac"), s.wolMac},
+        {QStringLiteral("wolWaitSec"), s.wolWaitSec},
+        {QStringLiteral("allowedNetworks"), s.allowedNetworks},
+        {QStringLiteral("allowedNetworksLabel"), m_networkWatcher.formatAllowedNames(s.allowedNetworks)},
+        {QStringLiteral("networkAllowed"), entry->networkAllowed},
     };
 }
 
@@ -919,6 +1202,9 @@ QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
         {QStringLiteral("mountTimeoutSec"), s.options.mountTimeoutSec},
         {QStringLiteral("extraOptions"), s.options.extra.join(QLatin1Char(','))},
         {QStringLiteral("addToPlaces"), s.addToPlaces},
+        {QStringLiteral("wolMac"), s.wolMac},
+        {QStringLiteral("wolWaitSec"), s.wolWaitSec},
+        {QStringLiteral("allowedNetworks"), s.allowedNetworks},
     };
 }
 
@@ -1024,6 +1310,20 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
     for (ShareEntry& entry : m_allEntries) {
         if (entry.managed) {
             ++managed;
+            if (!entry.share.allowedNetworks.isEmpty()) {
+                const bool allowed = m_networkWatcher.isShareAllowedNow(entry.share.allowedNetworks);
+                const QString allowedLabel = m_networkWatcher.formatAllowedNames(entry.share.allowedNetworks);
+                entry.networkAllowed = allowed;
+                if (allowed) {
+                    entry.networkStatusNote = i18n("Allowed on %1", allowedLabel);
+                } else {
+                    entry.networkStatusNote = i18n("Waiting for %1", allowedLabel);
+                    if (entry.status != ShareStatus::Mounted) {
+                        entry.status = ShareStatus::Paused;
+                        entry.statusDetail = entry.networkStatusNote;
+                    }
+                }
+            }
             if (entry.status == ShareStatus::Failed && m_monitor.config().useSystemdDbus) {
                 const QString logs = JournalReader::readShareLogs(
                     entry.share.mountUnitName(),
@@ -1069,6 +1369,38 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
 
     Q_EMIT countsChanged();
     Q_EMIT lastCheckedChanged();
+}
+
+void SharesModule::onNetworksChanged() {
+    Q_EMIT networksChanged();
+
+    if (m_passwordlessEnabled) {
+        for (const ShareEntry& entry : m_allEntries) {
+            if (!entry.managed || entry.share.allowedNetworks.isEmpty()) {
+                continue;
+            }
+            const bool allowed = m_networkWatcher.isShareAllowedNow(entry.share.allowedNetworks);
+            if (!allowed && (entry.status == ShareStatus::Mounted || entry.status == ShareStatus::Ready)) {
+                m_pausedByNetworkRule.insert(entry.share.id);
+                if (entry.share.mode == MountMode::Automount) {
+                    callSystemdUnitAction(entry.share.automountUnitName(), QStringLiteral("StopUnit"),
+                                          entry.share.displayName, false, false);
+                }
+                callSystemdUnitAction(entry.share.mountUnitName(), QStringLiteral("StopUnit"), entry.share.displayName,
+                                      false, false);
+            } else if (allowed && m_pausedByNetworkRule.remove(entry.share.id)) {
+                if (entry.share.mode == MountMode::Automount) {
+                    callSystemdUnitAction(entry.share.automountUnitName(), QStringLiteral("StartUnit"),
+                                          entry.share.displayName, false, false);
+                } else if (entry.share.mode == MountMode::Boot) {
+                    callSystemdUnitAction(entry.share.mountUnitName(), QStringLiteral("StartUnit"),
+                                          entry.share.displayName, false, false);
+                }
+            }
+        }
+    }
+
+    refresh();
 }
 
 void SharesModule::onFilterChanged() {

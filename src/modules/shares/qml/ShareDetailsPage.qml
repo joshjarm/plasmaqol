@@ -144,6 +144,13 @@ Item {
             }
 
             Controls.Button {
+                visible: (root.details.wolMac || "").length > 0 && !root.details.isMounted
+                text: i18n("Wake & Mount")
+                icon.name: "network-wired"
+                onClicked: root.controller.wakeShare(root.shareId, true)
+            }
+
+            Controls.Button {
                 text: root.details.isMounted ? i18n("Unmount") : (root.details.isProblem ? i18n("Retry") : i18n("Mount"))
                 icon.name: root.details.isMounted ? "media-eject-symbolic" : "view-refresh"
                 onClicked: root.controller.toggleMount(root.shareId, !!root.details.isMounted)
@@ -563,6 +570,25 @@ Item {
 
                                 Controls.Label { text: i18n("Last attempt"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
                                 Controls.Label { text: root.details.lastAttemptLabel || i18n("—"); font.pixelSize: 12 }
+
+                                Controls.Label { text: i18n("Wake-on-LAN"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
+                                Controls.Label {
+                                    text: (root.details.wolMac || "").length > 0
+                                        ? (root.details.wolMac + " (" + (root.details.wolWaitSec || 30) + "s)")
+                                        : i18n("Off")
+                                    font.family: (root.details.wolMac || "").length > 0 ? "monospace" : ""
+                                    font.pixelSize: 12
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+
+                                Controls.Label { text: i18n("Trusted networks"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
+                                Controls.Label {
+                                    text: root.details.allowedNetworksLabel || i18n("Any network")
+                                    font.pixelSize: 12
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
                     }
