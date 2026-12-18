@@ -21,6 +21,7 @@ struct ShareAuth {
     QString username;
     QString domain;
     QString credentialFile;
+    bool encryptCredentials = false;
 };
 
 struct ShareOptions {

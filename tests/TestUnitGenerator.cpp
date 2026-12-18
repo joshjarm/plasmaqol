@@ -112,6 +112,45 @@ class TestUnitGenerator : public QObject {
         QVERIFY(proc.waitForFinished(5000));
         QCOMPARE(proc.exitCode(), 0);
     }
+
+    void generatesAndVerifiesEncryptedCredentialMountUnit() {
+        PlasmaQoL::Share share;
+        share.id = QStringLiteral("enc-123");
+        share.displayName = QStringLiteral("Private NAS");
+        share.server = QStringLiteral("truenas.local");
+        share.shareName = QStringLiteral("private");
+        share.mountPoint = QStringLiteral("/var/mnt/private");
+        share.auth.kind = PlasmaQoL::ShareAuth::Kind::Password;
+        share.auth.username = QStringLiteral("josh");
+        share.auth.encryptCredentials = true;
+        share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/enc-123.cred.enc");
+        share.mode = PlasmaQoL::MountMode::Automount;
+        share.idleTimeoutSec = 600;
+
+        const QString mountUnit = PlasmaQoL::UnitGenerator::generateMountUnit(share);
+        QVERIFY(mountUnit.contains(
+            QStringLiteral("LoadCredentialEncrypted=smb:/etc/plasmaqol/credentials/enc-123.cred.enc\n")));
+        QVERIFY(mountUnit.contains(QStringLiteral("Options=credentials=%d/smb,")));
+        QVERIFY(!mountUnit.contains(QStringLiteral("credentials=%%d/smb")));
+
+        const QString bin = QStandardPaths::findExecutable(QStringLiteral("systemd-analyze"));
+        if (!bin.isEmpty()) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString mountFile = dir.filePath(share.mountUnitName());
+            QFile f(mountFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(mountUnit.toUtf8());
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                             QFileDevice::ReadOther);
+            f.close();
+
+            QProcess proc;
+            proc.start(bin, {QStringLiteral("verify"), mountFile});
+            QVERIFY(proc.waitForFinished(5000));
+            QCOMPARE(proc.exitCode(), 0);
+        }
+    }
 };
 
 QTEST_MAIN(TestUnitGenerator)

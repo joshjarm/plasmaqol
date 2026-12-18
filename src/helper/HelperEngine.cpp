@@ -42,6 +42,66 @@ bool containsControlOrNewline(const QString& value) {
     return std::ranges::any_of(value, [](const QChar ch) { return ch.unicode() < 0x20 || ch.unicode() == 0x7F; });
 }
 
+bool encryptCredentialsWithSystemdCreds(const QByteArray& plaintext, bool realRoot, QByteArray& encryptedOut,
+                                        QString& errorOut) {
+    if (!realRoot) {
+#ifdef PLASMAQOL_ENABLE_FAKE_ROOT
+        // Deterministic test-only envelope when executing against a fake root directory.
+        // Never used in real root execution or hardened release builds.
+        encryptedOut = QByteArrayLiteral("PLASMAQOL-FAKE-SYSTEMD-CREDS-AES256GCM\n") + plaintext.toBase64();
+        return true;
+#else
+        errorOut = QStringLiteral("Fake-root credential encryption is disabled in hardened builds");
+        return false;
+#endif
+    }
+
+    const QString bin = QStandardPaths::findExecutable(QStringLiteral("systemd-creds"));
+    if (bin.isEmpty()) {
+        errorOut = QStringLiteral("systemd-creds is not available on this system; disable credential encryption or "
+                                  "install systemd >= 250");
+        return false;
+    }
+
+    // systemd-creds encrypt uses AES-256-GCM authenticated encryption bound to TPM2 + host key (--with-key=auto),
+    // embedding the credential name ("smb") in the authenticated header. Plaintext is piped strictly over stdin.
+    QProcess proc;
+    proc.start(bin, {
+                        QStringLiteral("encrypt"),
+                        QStringLiteral("--name=smb"),
+                        QStringLiteral("--with-key=auto"),
+                        QStringLiteral("-"),
+                        QStringLiteral("-"),
+                    });
+    if (!proc.waitForStarted(5000)) {
+        errorOut = QStringLiteral("Failed to start systemd-creds: %1").arg(proc.errorString());
+        return false;
+    }
+
+    proc.write(plaintext);
+    proc.closeWriteChannel();
+
+    if (!proc.waitForFinished(15000)) {
+        proc.kill();
+        errorOut = QStringLiteral("Timed out while running systemd-creds encrypt");
+        return false;
+    }
+
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        errorOut = QStringLiteral("systemd-creds encrypt failed: %1")
+                       .arg(err.isEmpty() ? QStringLiteral("unknown error") : err);
+        return false;
+    }
+
+    encryptedOut = proc.readAllStandardOutput();
+    if (encryptedOut.isEmpty()) {
+        errorOut = QStringLiteral("systemd-creds encrypt produced empty output");
+        return false;
+    }
+    return true;
+}
+
 bool ensureDirWithMode(const QString& path, mode_t mode, QString& errorOut) {
     QDir dir;
     if (!dir.mkpath(path)) {
@@ -588,9 +648,14 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                 QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
         } else if (opName == QLatin1StringView("write_credentials")) {
             const QString shareId = opObj.value(QStringLiteral("shareId")).toString();
-            const QString sysPath = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(shareId);
+            const bool encrypted = opObj.value(QStringLiteral("encrypted")).toBool(false);
+            const QString plainSysPath = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(shareId);
+            const QString encSysPath = QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(shareId);
+            const QString targetSysPath = encrypted ? encSysPath : plainSysPath;
+            const QString staleSysPath = encrypted ? plainSysPath : encSysPath;
+
             if (!ensureDirWithMode(joinRoot(QStringLiteral("/etc/plasmaqol/credentials")), 0700, opErr) ||
-                !recordBeforeMutation(sysPath, opErr)) {
+                !recordBeforeMutation(targetSysPath, opErr) || !recordBeforeMutation(staleSysPath, opErr)) {
                 performRollback();
                 return {.ok = false, .payload = makeError(opErr)};
             }
@@ -601,23 +666,48 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
             if (!domain.isEmpty()) {
                 credText.append(QStringLiteral("domain=%1\n").arg(domain));
             }
-            if (!atomicWriteFile(joinRoot(sysPath), credText.toUtf8(), 0600, opErr)) {
+
+            QByteArray payload = credText.toUtf8();
+            if (encrypted) {
+                QByteArray cipherBytes;
+                if (!encryptCredentialsWithSystemdCreds(payload, isRealRoot(), cipherBytes, opErr)) {
+                    performRollback();
+                    return {.ok = false, .payload = makeError(opErr)};
+                }
+                payload = std::move(cipherBytes);
+            }
+
+            if (!atomicWriteFile(joinRoot(targetSysPath), payload, 0600, opErr)) {
                 performRollback();
                 return {.ok = false, .payload = makeError(opErr)};
             }
-            results.append(
-                QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
+            const QString staleFullPath = joinRoot(staleSysPath);
+            if (QFileInfo::exists(staleFullPath) && !QFile::remove(staleFullPath)) {
+                performRollback();
+                return {.ok = false,
+                        .payload = makeError(QStringLiteral("Failed to remove stale %1").arg(staleSysPath))};
+            }
+            results.append(QJsonObject{
+                {QStringLiteral("op"), opName},
+                {QStringLiteral("status"), QStringLiteral("ok")},
+                {QStringLiteral("encrypted"), encrypted},
+            });
         } else if (opName == QLatin1StringView("remove_credentials")) {
             const QString shareId = opObj.value(QStringLiteral("shareId")).toString();
-            const QString sysPath = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(shareId);
-            if (!recordBeforeMutation(sysPath, opErr)) {
-                performRollback();
-                return {.ok = false, .payload = makeError(opErr)};
-            }
-            const QString fullPath = joinRoot(sysPath);
-            if (QFileInfo::exists(fullPath) && !QFile::remove(fullPath)) {
-                performRollback();
-                return {.ok = false, .payload = makeError(QStringLiteral("Failed to remove %1").arg(sysPath))};
+            const QStringList paths = {
+                QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(shareId),
+                QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(shareId),
+            };
+            for (const QString& sysPath : paths) {
+                if (!recordBeforeMutation(sysPath, opErr)) {
+                    performRollback();
+                    return {.ok = false, .payload = makeError(opErr)};
+                }
+                const QString fullPath = joinRoot(sysPath);
+                if (QFileInfo::exists(fullPath) && !QFile::remove(fullPath)) {
+                    performRollback();
+                    return {.ok = false, .payload = makeError(QStringLiteral("Failed to remove %1").arg(sysPath))};
+                }
             }
             results.append(
                 QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});

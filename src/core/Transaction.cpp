@@ -39,13 +39,14 @@ void Transaction::addRemoveUnit(const QString& unitName) {
 }
 
 void Transaction::addWriteCredentials(const QString& shareId, const QString& username, const QString& password,
-                                      const QString& domain) {
+                                      const QString& domain, bool encrypted) {
     m_ops.append(QJsonObject{
         {QStringLiteral("op"), QStringLiteral("write_credentials")},
         {QStringLiteral("shareId"), shareId},
         {QStringLiteral("username"), username},
         {QStringLiteral("password"), password},
         {QStringLiteral("domain"), domain},
+        {QStringLiteral("encrypted"), encrypted},
     });
 }
 

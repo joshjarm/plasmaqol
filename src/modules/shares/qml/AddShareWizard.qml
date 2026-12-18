@@ -33,6 +33,7 @@ Controls.Dialog {
     property string domain: ""
     property bool showPassword: false
     property bool updateCredentials: true
+    property bool encryptCredentials: true
     property var testResult: null // { ok, dialect, signingOn, signingKnown, visibleShareCount, shares, errorMessage, ntStatusCode }
 
     // Step 3: Shares (live enumeration + multi-select + manual fallback)
@@ -124,6 +125,7 @@ Controls.Dialog {
         domain = ""
         showPassword = false
         updateCredentials = true
+        encryptCredentials = controller ? controller.systemdCredsAvailable : false
         testResult = null
         discoveredShares = []
         selectedShareNames = []
@@ -154,6 +156,7 @@ Controls.Dialog {
         domain = shareMap.domain || ""
         showPassword = false
         updateCredentials = false
+        encryptCredentials = !!shareMap.encryptCredentials
         testResult = null
         discoveredShares = []
         selectedShareNames = [shareMap.shareName || ""]
@@ -203,6 +206,7 @@ Controls.Dialog {
                 shareName: (d.shareName || "").trim(),
                 mountPoint: (d.mountPoint || "").trim(),
                 authKind: authKind,
+                encryptCredentials: authKind === "password" && encryptCredentials,
                 username: username.trim(),
                 domain: domain.trim(),
                 mode: d.mode || "automount",
@@ -1020,34 +1024,46 @@ Controls.Dialog {
                         Rectangle {
                             visible: root.authKind === "password"
                             Layout.fillWidth: true
-                            implicitHeight: lockNoteRow.implicitHeight + 20
-                            radius: 7
-                            color: Qt.rgba(Kirigami.Theme.highlightColor.r,
-                                           Kirigami.Theme.highlightColor.g,
-                                           Kirigami.Theme.highlightColor.b, 0.11)
+                            implicitHeight: lockNoteCol.implicitHeight + 24
+                            radius: 8
+                            color: Kirigami.Theme.alternateBackgroundColor
                             border.width: 1
-                            border.color: Qt.rgba(Kirigami.Theme.highlightColor.r,
-                                                  Kirigami.Theme.highlightColor.g,
-                                                  Kirigami.Theme.highlightColor.b, 0.35)
+                            border.color: root.encryptCredentials
+                                ? Qt.rgba(Kirigami.Theme.positiveTextColor.r,
+                                          Kirigami.Theme.positiveTextColor.g,
+                                          Kirigami.Theme.positiveTextColor.b, 0.45)
+                                : Qt.rgba(Kirigami.Theme.highlightColor.r,
+                                          Kirigami.Theme.highlightColor.g,
+                                          Kirigami.Theme.highlightColor.b, 0.35)
 
-                            RowLayout {
-                                id: lockNoteRow
+                            ColumnLayout {
+                                id: lockNoteCol
                                 anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 10
+                                anchors.margins: 12
+                                spacing: 8
 
-                                Kirigami.Icon {
-                                    source: "object-locked"
-                                    implicitWidth: 18
-                                    implicitHeight: 18
-                                    color: Kirigami.Theme.highlightColor
-                                }
-
-                                Controls.Label {
+                                OptionHelpRow {
                                     Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    font.pixelSize: 12
-                                    text: i18n("The password is saved in /etc/plasmaqol/credentials/ (mode 0600, readable only by root). That lets shares mount at startup or on first open — before your desktop wallet is unlocked. PlasmaQoL never reads it back.")
+                                    label: i18n("Encrypt credentials on disk (AES-256-GCM)")
+                                    summary: {
+                                        if (!root.controller || !root.controller.systemdCredsAvailable) {
+                                            return i18n("systemd-creds is unavailable on this system; credentials will be stored in a root-only 0600 file.")
+                                        }
+                                        if (root.encryptCredentials) {
+                                            return root.controller.tpm2Available
+                                                ? i18n("Encrypted with AES-256-GCM bound to your TPM2 chip + host key. Plaintext never touches disk and still works at startup and automount.")
+                                                : i18n("Encrypted with AES-256-GCM bound to this PC's systemd host key. Plaintext never touches disk and still works at startup and automount.")
+                                        }
+                                        return i18n("Stored in a standard root-only 0600 file under /etc/plasmaqol/credentials/. Readable only by root.")
+                                    }
+                                    technicalName: root.encryptCredentials ? "systemd-creds · AES-256-GCM" : "mode 0600"
+                                    detailedHelp: i18n("When enabled, plasmaqol-helper pipes your credentials directly into systemd-creds encrypt (AES-256-GCM) so plaintext never writes to disk. Systemd decrypts them on demand into an unswappable RAM-only /run/credentials/ mount strictly while mounting. Note: resetting your motherboard TPM or moving the disk to another PC requires re-entering the share password.")
+
+                                    Controls.Switch {
+                                        enabled: root.controller && root.controller.systemdCredsAvailable
+                                        checked: root.encryptCredentials
+                                        onToggled: root.encryptCredentials = checked
+                                    }
                                 }
                             }
                         }

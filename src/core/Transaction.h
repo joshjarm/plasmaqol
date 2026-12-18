@@ -20,7 +20,7 @@ class Transaction {
     void addWriteUnit(const QString& unitName, const QString& content);
     void addRemoveUnit(const QString& unitName);
     void addWriteCredentials(const QString& shareId, const QString& username, const QString& password,
-                             const QString& domain);
+                             const QString& domain, bool encrypted = false);
     void addRemoveCredentials(const QString& shareId);
     void addEnsureMountDir(const QString& mountPoint, int uid, int gid);
     void addRemoveMountDirIfEmpty(const QString& mountPoint);

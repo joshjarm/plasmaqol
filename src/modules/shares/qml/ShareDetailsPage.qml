@@ -559,6 +559,15 @@ Item {
                                     font.pixelSize: 12
                                 }
 
+                                Controls.Label { text: i18n("Credentials"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
+                                Controls.Label {
+                                    text: root.details.credentialStorageLabel || i18n("—")
+                                    font.pixelSize: 12
+                                    color: root.details.encryptCredentials ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.textColor
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+
                                 Controls.Label { text: i18n("SMB version"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
                                 Controls.Label { text: root.details.negotiatedDialect || root.details.vers || "Auto"; font.pixelSize: 12 }
 

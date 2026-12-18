@@ -45,6 +45,8 @@ class SharesModule : public QObject {
                    activeDetailsShareIdChanged)
     Q_PROPERTY(int currentUid READ currentUid CONSTANT)
     Q_PROPERTY(int currentGid READ currentGid CONSTANT)
+    Q_PROPERTY(bool systemdCredsAvailable READ systemdCredsAvailable CONSTANT)
+    Q_PROPERTY(bool tpm2Available READ tpm2Available CONSTANT)
     Q_PROPERTY(QVariantList networkProfiles READ networkProfiles NOTIFY networksChanged)
     Q_PROPERTY(QString activeNetworkSummary READ activeNetworkSummary NOTIFY networksChanged)
 
@@ -69,6 +71,8 @@ class SharesModule : public QObject {
 
     int currentUid() const;
     int currentGid() const;
+    bool systemdCredsAvailable() const;
+    bool tpm2Available() const;
     QVariantList networkProfiles() const;
     QString activeNetworkSummary() const;
 

@@ -161,7 +161,20 @@ QString UnitGenerator::generateMountUnit(const Share& share) {
     out += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiers(share.uncPath()));
     out += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiers(share.mountPoint));
     out += QStringLiteral("Type=cifs\n");
-    out += QStringLiteral("Options=%1\n").arg(systemdEscapeSpecifiers(share.toMountOptionsString(true)));
+    if (share.auth.kind == ShareAuth::Kind::Password && share.auth.encryptCredentials) {
+        const QString encPath = share.auth.credentialFile.isEmpty()
+                                    ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
+                                    : share.auth.credentialFile;
+        out += QStringLiteral("LoadCredentialEncrypted=smb:%1\n").arg(systemdEscapeSpecifiers(encPath));
+    }
+
+    // Escape literal '%' in mount options EXCEPT systemd's own %d specifier for encrypted credentials.
+    const QString rawOpts = share.toMountOptionsString(true);
+    QString escapedOpts = systemdEscapeSpecifiers(rawOpts);
+    if (share.auth.kind == ShareAuth::Kind::Password && share.auth.encryptCredentials) {
+        escapedOpts.replace(QStringLiteral("credentials=%%d/smb"), QStringLiteral("credentials=%d/smb"));
+    }
+    out += QStringLiteral("Options=%1\n").arg(escapedOpts);
     out += QStringLiteral("TimeoutSec=%1\n").arg(share.options.mountTimeoutSec);
 
     if (share.mode == MountMode::Boot) {
@@ -212,13 +225,20 @@ QVector<GeneratedFilePreview> UnitGenerator::buildReviewPreview(const QVector<Sh
         }
 
         if (includeCredentialFiles && share.auth.kind == ShareAuth::Kind::Password) {
-            const QString credPath = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            const QString credPath = share.auth.encryptCredentials
+                                         ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
+                                         : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
             files.push_back(GeneratedFilePreview{
                 .displayPath = credPath,
                 .fullPath = credPath,
-                .content = i18n("# %1\n# Root-only file (mode 0600, directory 0700).\n"
-                                "# Username: %2\n# Password: •••••••••••• (hidden for security)\n",
-                                credPath, share.auth.username),
+                .content = share.auth.encryptCredentials
+                               ? i18n("# %1\n# AES-256-GCM encrypted via systemd-creds (TPM2 + host key, mode 0600).\n"
+                                      "# Decrypted on demand into RAM-only /run/credentials/ while mounting.\n"
+                                      "# Username: %2\n# Password: •••••••••••• (hidden for security)\n",
+                                      credPath, share.auth.username)
+                               : i18n("# %1\n# Root-only file (mode 0600, directory 0700).\n"
+                                      "# Username: %2\n# Password: •••••••••••• (hidden for security)\n",
+                                      credPath, share.auth.username),
                 .isSecret = true,
             });
         }
@@ -254,9 +274,12 @@ Transaction UnitGenerator::buildCreateOrUpdateTransaction(const QVector<Share>& 
 
     for (Share share : shares) {
         if (share.auth.kind == ShareAuth::Kind::Password) {
-            share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            share.auth.credentialFile = share.auth.encryptCredentials
+                                            ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
+                                            : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
             if (updateCredentials) {
-                tx.addWriteCredentials(share.id, share.auth.username, password, share.auth.domain);
+                tx.addWriteCredentials(share.id, share.auth.username, password, share.auth.domain,
+                                       share.auth.encryptCredentials);
             }
         } else {
             share.auth.credentialFile.clear();

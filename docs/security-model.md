@@ -19,8 +19,9 @@
   - Mount points must be canonical absolute paths outside system roots (`/`, `/etc`, `/usr`, `/var`, `/var/mnt`, `/mnt`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/root`).
   - Extra `mount.cifs` options are checked against an explicit allowlist and strict value regex (blocking `credentials=`, `password=`, `username=`, commas, spaces, or newlines).
   - `remove_mount_dir_if_empty` uses `rmdir()` only — **never** `rm -rf`.
-- **Secret isolation:**
-  - Each password-authenticated share gets its own root-only `0600` file at `/etc/plasmaqol/credentials/<share-id>.cred` inside a `0700` directory.
+- **Secret isolation & AES-256-GCM encryption:**
+  - By default when `systemd-creds` is available, `plasmaqol-helper` pipes credentials strictly over `stdin` into `systemd-creds encrypt --name=smb --with-key=auto - -` (**AES-256-GCM** authenticated encryption bound to TPM2 + host key) and writes the ciphertext to `/etc/plasmaqol/credentials/<share-id>.cred.enc` (`0600` inside `0700` dir). Plaintext never touches disk; systemd decrypts on demand via `LoadCredentialEncrypted=smb:...` into an unswappable RAM-only `/run/credentials/<unit>/smb` (`credentials=%d/smb`) strictly while mounting.
+  - Users can alternatively opt into a classic root-only `0600` file (`/etc/plasmaqol/credentials/<share-id>.cred`) in the wizard.
   - The helper rejects `write_share_meta` if any `password` key is present, and rejects control characters or newlines in credential values.
   - Connection tests (`SmbClientProbe`) pass credentials to `smbclient` via an owner-only `0600` temporary file (deleted immediately on process exit) — never on CLI arguments (`argv`).
   - Backup directories use `0755` for metadata (`manifest.json`, containing no secrets) and strictly `0700` for `files/` (containing backed-up file copies including any `.cred` files).

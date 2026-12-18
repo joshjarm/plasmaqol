@@ -41,6 +41,9 @@ QString Share::toMountOptionsString(bool includeNofailForBoot) const {
 
     if (auth.kind == ShareAuth::Kind::Guest) {
         opts.append(QStringLiteral("guest"));
+    } else if (auth.encryptCredentials) {
+        // Resolved at mount time by systemd LoadCredentialEncrypted=smb:... into RAM-only /run/credentials/<unit>/smb.
+        opts.append(QStringLiteral("credentials=%d/smb"));
     } else if (!auth.credentialFile.isEmpty()) {
         opts.append(QStringLiteral("credentials=%1").arg(auth.credentialFile));
     }
@@ -94,6 +97,13 @@ QString Share::toMountOptionsString(bool includeNofailForBoot) const {
 
 QString Share::toFstabLine() const {
     QStringList opts = toMountOptionsString(false).split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (auth.kind == ShareAuth::Kind::Password && auth.encryptCredentials) {
+        for (QString& opt : opts) {
+            if (opt == QLatin1StringView("credentials=%d/smb")) {
+                opt = QStringLiteral("credentials=/etc/plasmaqol/credentials/%1.cred").arg(id);
+            }
+        }
+    }
     if (mode == MountMode::Automount) {
         opts.append(QStringLiteral("x-systemd.automount"));
         if (idleTimeoutSec.has_value() && *idleTimeoutSec > 0) {
@@ -130,6 +140,9 @@ QJsonObject Share::toJson() const {
     }
     if (!auth.credentialFile.isEmpty()) {
         authObj.insert(QStringLiteral("credentialFile"), auth.credentialFile);
+    }
+    if (auth.kind == ShareAuth::Kind::Password && auth.encryptCredentials) {
+        authObj.insert(QStringLiteral("encrypted"), true);
     }
 
     QJsonArray extraArr;
@@ -214,6 +227,7 @@ std::optional<Share> Share::fromJson(const QJsonObject& obj) {
     share.auth.username = authObj.value(QStringLiteral("username")).toString();
     share.auth.domain = authObj.value(QStringLiteral("domain")).toString();
     share.auth.credentialFile = authObj.value(QStringLiteral("credentialFile")).toString();
+    share.auth.encryptCredentials = authObj.value(QStringLiteral("encrypted")).toBool(false);
 
     share.mode = modeFromString(obj.value(QStringLiteral("mode")).toString());
     const QJsonValue idleVal = obj.value(QStringLiteral("idleTimeoutSec"));

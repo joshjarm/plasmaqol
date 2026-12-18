@@ -198,6 +198,47 @@ class TestHelperTransactions : public QObject {
             QVERIFY(restored.contains(fstabLine));
         }
     }
+
+    void writesEncryptedCredentialsRemovesStalePlaintextAndCleansUp() {
+        QTemporaryDir fakeRoot;
+        QVERIFY(fakeRoot.isValid());
+        PlasmaQoL::Helper::HelperEngine engine(fakeRoot.path());
+
+        // 1. Write plaintext credential first
+        PlasmaQoL::Transaction txPlain(QStringLiteral("Plain cred"));
+        txPlain.addWriteCredentials(QStringLiteral("enc-share"), QStringLiteral("alice"), QStringLiteral("topsecret!"),
+                                    QString(), false);
+        QVERIFY(engine.executeTransaction(txPlain.toJsonBytes()).ok);
+
+        const QString plainPath = fakeRoot.filePath(QStringLiteral("etc/plasmaqol/credentials/enc-share.cred"));
+        const QString encPath = fakeRoot.filePath(QStringLiteral("etc/plasmaqol/credentials/enc-share.cred.enc"));
+        QVERIFY(QFileInfo::exists(plainPath));
+        QVERIFY(!QFileInfo::exists(encPath));
+
+        // 2. Switch to encrypted credential -> writes .cred.enc (0600, no raw plaintext) and removes stale .cred
+        PlasmaQoL::Transaction txEnc(QStringLiteral("Encrypted cred"));
+        txEnc.addWriteCredentials(QStringLiteral("enc-share"), QStringLiteral("alice"), QStringLiteral("topsecret!"),
+                                  QString(), true);
+        const auto encRes = engine.executeTransaction(txEnc.toJsonBytes());
+        QVERIFY2(encRes.ok, qPrintable(encRes.payload.value(QStringLiteral("error")).toString()));
+
+        QVERIFY(!QFileInfo::exists(plainPath));
+        QVERIFY(QFileInfo::exists(encPath));
+        struct stat st{};
+        QCOMPARE(::stat(QFile::encodeName(encPath).constData(), &st), 0);
+        QCOMPARE(static_cast<unsigned int>(st.st_mode & 0777), 0600U);
+
+        QFile encFile(encPath);
+        QVERIFY(encFile.open(QIODevice::ReadOnly));
+        const QByteArray cipherBytes = encFile.readAll();
+        QVERIFY(!cipherBytes.contains("topsecret!"));
+
+        // 3. remove_credentials removes .cred.enc cleanly
+        PlasmaQoL::Transaction txRem(QStringLiteral("Remove encrypted cred"));
+        txRem.addRemoveCredentials(QStringLiteral("enc-share"));
+        QVERIFY(engine.executeTransaction(txRem.toJsonBytes()).ok);
+        QVERIFY(!QFileInfo::exists(encPath));
+    }
 };
 
 QTEST_MAIN(TestHelperTransactions)

@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QUuid>
 
@@ -142,6 +143,14 @@ int SharesModule::currentUid() const {
 
 int SharesModule::currentGid() const {
     return static_cast<int>(::getgid());
+}
+
+bool SharesModule::systemdCredsAvailable() const {
+    return !QStandardPaths::findExecutable(QStringLiteral("systemd-creds")).isEmpty();
+}
+
+bool SharesModule::tpm2Available() const {
+    return QFileInfo::exists(QStringLiteral("/dev/tpmrm0")) || QFileInfo::exists(QStringLiteral("/dev/tpm0"));
 }
 
 QVariantList SharesModule::networkProfiles() const {
@@ -313,8 +322,11 @@ Share SharesModule::shareFromVariantMap(const QVariantMap& map) const {
     s.auth.kind = (authKind == QLatin1StringView("password")) ? ShareAuth::Kind::Password : ShareAuth::Kind::Guest;
     s.auth.username = map.value(QStringLiteral("username")).toString().trimmed();
     s.auth.domain = map.value(QStringLiteral("domain")).toString().trimmed();
+    s.auth.encryptCredentials = map.value(QStringLiteral("encryptCredentials"), false).toBool();
     if (s.auth.kind == ShareAuth::Kind::Password) {
-        s.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(s.id);
+        s.auth.credentialFile = s.auth.encryptCredentials
+                                    ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(s.id)
+                                    : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(s.id);
     }
 
     s.mode = Share::modeFromString(map.value(QStringLiteral("mode"), QStringLiteral("automount")).toString());
@@ -701,6 +713,7 @@ QVariantMap SharesModule::previewImportProfile(const QString& filePathOrUrl) con
              s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
             {QStringLiteral("username"), s.auth.username},
             {QStringLiteral("domain"), s.auth.domain},
+            {QStringLiteral("encryptCredentials"), s.auth.encryptCredentials && systemdCredsAvailable()},
             {QStringLiteral("password"), QString()},
             {QStringLiteral("mode"), Share::modeToString(s.mode)},
             {QStringLiteral("modeLabel"), Share::modeDisplayLabel(s.mode)},
@@ -756,8 +769,11 @@ void SharesModule::applyImportedShares(const QVariantList& importItems) {
                     true);
                 return;
             }
-            share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
-            tx.addWriteCredentials(share.id, share.auth.username, pass, share.auth.domain);
+            share.auth.credentialFile = share.auth.encryptCredentials
+                                            ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
+                                            : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            tx.addWriteCredentials(share.id, share.auth.username, pass, share.auth.domain,
+                                   share.auth.encryptCredentials);
         } else {
             share.auth.credentialFile.clear();
         }
@@ -846,6 +862,13 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
                          MountMonitor::formatByteSize(entry->bytesTotal));
     }
 
+    QString credStorageLabel = i18n("Root-only file (0600)");
+    if (s.auth.kind == ShareAuth::Kind::Guest) {
+        credStorageLabel = i18n("Guest (no credentials)");
+    } else if (s.auth.encryptCredentials) {
+        credStorageLabel = i18n("Encrypted (AES-256-GCM)");
+    }
+
     return {
         {QStringLiteral("id"), s.id},
         {QStringLiteral("displayName"), s.displayName},
@@ -864,6 +887,8 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
         {QStringLiteral("modeLabel"), Share::modeDisplayLabel(s.mode)},
         {QStringLiteral("authKind"),
          s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
+        {QStringLiteral("encryptCredentials"), s.auth.encryptCredentials},
+        {QStringLiteral("credentialStorageLabel"), credStorageLabel},
         {QStringLiteral("username"), s.auth.username},
         {QStringLiteral("domain"), s.auth.domain},
         {QStringLiteral("vers"), s.options.vers == QLatin1StringView("auto") ? i18n("Auto") : s.options.vers},
@@ -913,7 +938,7 @@ void SharesModule::updateSharePassword(const QString& shareId, const QString& ne
     }
     const Share& s = entry->share;
     Transaction tx(i18n("Update password for %1", s.displayName));
-    tx.addWriteCredentials(s.id, s.auth.username, newPassword, s.auth.domain);
+    tx.addWriteCredentials(s.id, s.auth.username, newPassword, s.auth.domain, s.auth.encryptCredentials);
     tx.addStartUnit(s.mountUnitName());
 
     m_pendingKind = PendingActionKind::AddOrEdit;
@@ -986,7 +1011,10 @@ QVariantMap SharesModule::takeOverPreview(const QString& externalShareId) const 
     adopted.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (entry->externalInlineCreds) {
         adopted.auth.kind = ShareAuth::Kind::Password;
-        adopted.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
+        adopted.auth.encryptCredentials = systemdCredsAvailable();
+        adopted.auth.credentialFile = adopted.auth.encryptCredentials
+                                          ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(adopted.id)
+                                          : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
     }
 
     const QString dateStr = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd"));
@@ -1027,7 +1055,10 @@ void SharesModule::takeOverExternalShare(const QString& externalShareId, const Q
     const bool writeNewCreds = !newPassword.isEmpty() && !adopted.auth.username.isEmpty();
     if (writeNewCreds) {
         adopted.auth.kind = ShareAuth::Kind::Password;
-        adopted.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
+        adopted.auth.encryptCredentials = systemdCredsAvailable();
+        adopted.auth.credentialFile = adopted.auth.encryptCredentials
+                                          ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(adopted.id)
+                                          : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(adopted.id);
     } else if (entry->externalInlineCreds && adopted.auth.credentialFile.isEmpty()) {
         Q_EMIT applyFinished(false, i18n("Enter the password to migrate inline /etc/fstab credentials into a protected "
                                          "root-only credentials file."));
@@ -1045,7 +1076,8 @@ void SharesModule::takeOverExternalShare(const QString& externalShareId, const Q
                                QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd")));
     }
     if (writeNewCreds) {
-        tx.addWriteCredentials(adopted.id, adopted.auth.username, newPassword, adopted.auth.domain);
+        tx.addWriteCredentials(adopted.id, adopted.auth.username, newPassword, adopted.auth.domain,
+                               adopted.auth.encryptCredentials);
     }
 
     tx.addEnsureMountDir(adopted.mountPoint, adopted.options.uid, adopted.options.gid);
@@ -1184,6 +1216,7 @@ QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
         {QStringLiteral("mountPoint"), s.mountPoint},
         {QStringLiteral("authKind"),
          s.auth.kind == ShareAuth::Kind::Password ? QStringLiteral("password") : QStringLiteral("guest")},
+        {QStringLiteral("encryptCredentials"), s.auth.encryptCredentials},
         {QStringLiteral("username"), s.auth.username},
         {QStringLiteral("domain"), s.auth.domain},
         {QStringLiteral("mode"), Share::modeToString(s.mode)},
