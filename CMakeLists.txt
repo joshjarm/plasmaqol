@@ -31,7 +31,9 @@ set(KF6_MIN_VERSION "6.0.0")
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core
+    DBus
     Gui
+    Network
     Qml
     Quick
     QuickControls2
@@ -45,6 +47,7 @@ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
     DBusAddons
     I18n
     IconThemes
+    KIO
     Kirigami
 )
 
