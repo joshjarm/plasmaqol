@@ -42,8 +42,8 @@ QString sanitizeFolderLeaf(const QString& rawName) {
 SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, MountMonitorConfig monitorConfig,
                            QObject* parent)
     : QObject(parent), m_registry(registry), m_settings(settings), m_monitor(std::move(monitorConfig), this),
-      m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this), m_places(this),
-      m_managedModel(true, this), m_externalModel(false, this) {
+      m_discovery(this), m_probe(this), m_broker(QString::fromLatin1(PrivilegedBroker::kDefaultHelperPath), true, this),
+      m_places(this), m_managedModel(true, this), m_externalModel(false, this) {
     connect(&m_monitor, &MountMonitor::entriesUpdated, this, &SharesModule::onEntriesUpdated);
     connect(&m_monitor, &MountMonitor::passwordlessRuleChanged, this, [this](bool present) {
         if (m_passwordlessEnabled != present) {
@@ -52,6 +52,31 @@ SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, Mo
         }
     });
     connect(&m_broker, &PrivilegedBroker::transactionFinished, this, &SharesModule::onBrokerFinished);
+    connect(&m_probe, &SmbClientProbe::busyChanged, this, &SharesModule::probeBusyChanged);
+    connect(&m_probe, &SmbClientProbe::probeFinished, this, [this](const SmbProbeResult& res) {
+        QVariantList shareList;
+        int visibleCount = 0;
+        for (const DiscoveredShareItem& item : res.shares) {
+            if (!item.isHidden) {
+                ++visibleCount;
+            }
+            shareList.append(QVariantMap{
+                {QStringLiteral("name"), item.name},
+                {QStringLiteral("comment"), item.comment},
+                {QStringLiteral("isHidden"), item.isHidden},
+            });
+        }
+        Q_EMIT connectionTestFinished(QVariantMap{
+            {QStringLiteral("ok"), res.ok},
+            {QStringLiteral("dialect"), res.dialect},
+            {QStringLiteral("signingOn"), res.signingOn},
+            {QStringLiteral("signingKnown"), res.signingKnown},
+            {QStringLiteral("visibleShareCount"), visibleCount},
+            {QStringLiteral("shares"), shareList},
+            {QStringLiteral("errorMessage"), res.errorMessage},
+            {QStringLiteral("ntStatusCode"), res.ntStatusCode},
+        });
+    });
 
     if (m_settings != nullptr) {
         connect(m_settings, &SettingsStore::activeFilterChanged, this, &SharesModule::onFilterChanged);
@@ -332,6 +357,19 @@ QString SharesModule::allFilesTextForDrafts(const QVariantList& drafts, bool upd
         blocks.append(QStringLiteral("=== %1 ===\n%2").arg(fp.fullPath, fp.content));
     }
     return blocks.join(QStringLiteral("\n\n"));
+}
+
+void SharesModule::startDiscovery() {
+    m_discovery.startDiscovery();
+}
+
+void SharesModule::stopDiscovery() {
+    m_discovery.stopDiscovery();
+}
+
+void SharesModule::testConnection(const QString& server, bool guest, const QString& username, const QString& password,
+                                  const QString& domain) {
+    m_probe.probeAsync(server, guest, username, password, domain);
 }
 
 void SharesModule::applyDraftShares(const QVariantList& drafts, const QString& password, bool updateCredentials,

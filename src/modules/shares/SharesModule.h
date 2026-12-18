@@ -9,9 +9,11 @@
 #include <QVariantMap>
 
 #include "MountMonitor.h"
+#include "NetworkDiscovery.h"
 #include "PlacesManager.h"
 #include "PrivilegedBroker.h"
 #include "SharesListModel.h"
+#include "SmbClientProbe.h"
 
 namespace PlasmaQoL {
 
@@ -23,6 +25,8 @@ class SharesModule : public QObject {
 
     Q_PROPERTY(QObject* managedModel READ managedModel CONSTANT)
     Q_PROPERTY(QObject* externalModel READ externalModel CONSTANT)
+    Q_PROPERTY(QObject* discoveryModel READ discoveryModel CONSTANT)
+    Q_PROPERTY(bool probeBusy READ probeBusy NOTIFY probeBusyChanged)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
     Q_PROPERTY(int mountedCount READ mountedCount NOTIFY countsChanged)
     Q_PROPERTY(int problemCount READ problemCount NOTIFY countsChanged)
@@ -42,6 +46,8 @@ class SharesModule : public QObject {
 
     QObject* managedModel() { return &m_managedModel; }
     QObject* externalModel() { return &m_externalModel; }
+    QObject* discoveryModel() { return &m_discovery; }
+    bool probeBusy() const { return m_probe.busy(); }
 
     int totalCount() const;
     int mountedCount() const;
@@ -75,6 +81,11 @@ class SharesModule : public QObject {
     Q_INVOKABLE QString fstabLinesForDrafts(const QVariantList& drafts) const;
     Q_INVOKABLE QString allFilesTextForDrafts(const QVariantList& drafts, bool updateCredentials) const;
 
+    Q_INVOKABLE void startDiscovery();
+    Q_INVOKABLE void stopDiscovery();
+    Q_INVOKABLE void testConnection(const QString& server, bool guest, const QString& username, const QString& password,
+                                    const QString& domain = QString());
+
     Q_INVOKABLE void applyDraftShares(const QVariantList& drafts, const QString& password, bool updateCredentials,
                                       const QString& editingShareId = QString());
     Q_INVOKABLE void removeShare(const QString& shareId, bool removeEmptyDir = true);
@@ -87,10 +98,12 @@ class SharesModule : public QObject {
     void countsChanged();
     void passwordlessEnabledChanged();
     void busyChanged();
+    void probeBusyChanged();
     void lastCheckedChanged();
     void selectedShareIdChanged();
     void statusBannerRequested(const QString& message, bool isError);
     void applyFinished(bool ok, const QString& errorMessage);
+    void connectionTestFinished(const QVariantMap& result);
 
   private Q_SLOTS:
     void onEntriesUpdated(const QVector<PlasmaQoL::ShareEntry>& entries);
@@ -116,6 +129,8 @@ class SharesModule : public QObject {
     ModuleRegistry* m_registry = nullptr;
     SettingsStore* m_settings = nullptr;
     MountMonitor m_monitor;
+    NetworkDiscovery m_discovery;
+    SmbClientProbe m_probe;
     PrivilegedBroker m_broker;
     PlacesManager m_places;
     SharesListModel m_managedModel;
