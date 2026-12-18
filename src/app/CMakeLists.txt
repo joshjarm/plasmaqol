@@ -1,0 +1,57 @@
+qt_add_executable(plasmaqol
+    main.cpp
+)
+
+set_source_files_properties(
+    qml/Main.qml
+    qml/Sidebar.qml
+    qml/ComingSoonPage.qml
+    qml/SettingsPage.qml
+    qml/AboutPage.qml
+    PROPERTIES QT_RESOURCE_ALIAS ""
+)
+
+set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(qml/Sidebar.qml PROPERTIES QT_RESOURCE_ALIAS Sidebar.qml)
+set_source_files_properties(qml/ComingSoonPage.qml PROPERTIES QT_RESOURCE_ALIAS ComingSoonPage.qml)
+set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
+set_source_files_properties(qml/AboutPage.qml PROPERTIES QT_RESOURCE_ALIAS AboutPage.qml)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/data/icons/io.github.joshjarm.plasmaqol.svg
+    PROPERTIES QT_RESOURCE_ALIAS icons/io.github.joshjarm.plasmaqol.svg
+)
+
+qt_add_qml_module(plasmaqol
+    URI io.github.joshjarm.plasmaqol
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    QML_FILES
+        qml/Main.qml
+        qml/Sidebar.qml
+        qml/ComingSoonPage.qml
+        qml/SettingsPage.qml
+        qml/AboutPage.qml
+    RESOURCES
+        ${CMAKE_SOURCE_DIR}/data/icons/io.github.joshjarm.plasmaqol.svg
+)
+
+target_link_libraries(plasmaqol
+    PRIVATE
+        plasmaqol_core
+        plasmaqol_shares
+        plasmaqol_sharesplugin
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::Widgets
+        Qt6::Svg
+        KF6::CoreAddons
+        KF6::DBusAddons
+        KF6::I18n
+        KF6::I18nQml
+        KF6::IconThemes
+        KF6::Kirigami
+)
+
+install(TARGETS plasmaqol ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

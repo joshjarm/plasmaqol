@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import io.github.joshjarm.plasmaqol.shares as Shares
+
+Kirigami.ApplicationWindow {
+    id: root
+
+    width: settingsStore.windowWidth
+    height: settingsStore.windowHeight
+    minimumWidth: 680
+    minimumHeight: 500
+    visible: true
+
+    property string currentSection: initialSection || "shares"
+
+    readonly property bool compactSidebar: width < 760
+    readonly property var currentModuleData: moduleRegistry.moduleById(currentSection)
+
+    title: {
+        if (currentSection === "settings") {
+            return i18n("Settings — PlasmaQoL")
+        }
+        if (currentSection === "about") {
+            return i18n("About — PlasmaQoL")
+        }
+        if (currentModuleData && currentModuleData.name) {
+            return i18n("%1 — PlasmaQoL", currentModuleData.name)
+        }
+        return i18n("PlasmaQoL")
+    }
+
+    onClosing: {
+        settingsStore.windowWidth = Math.round(width)
+        settingsStore.windowHeight = Math.round(height)
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Quit]
+        onActivated: Qt.quit()
+    }
+
+    // Use a clean single custom shell layout matching the suite mockups
+    pageStack.initialPage: Kirigami.Page {
+        padding: 0
+        leftPadding: 0
+        rightPadding: 0
+        topPadding: 0
+        bottomPadding: 0
+        titleDelegate: Item {}
+        globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+        RowLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            Sidebar {
+                id: sidebar
+                Layout.fillHeight: true
+                Layout.preferredWidth: root.compactSidebar ? 64 : 236
+                compact: root.compactSidebar
+                currentSection: root.currentSection
+                registryModel: moduleRegistry
+                onSectionSelected: function(sectionId) {
+                    root.currentSection = sectionId
+                }
+
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
+            }
+
+            Rectangle {
+                Layout.fillHeight: true
+                width: 1
+                color: Qt.rgba(Kirigami.Theme.textColor.r,
+                               Kirigami.Theme.textColor.g,
+                               Kirigami.Theme.textColor.b, 0.1)
+            }
+
+            Loader {
+                id: contentLoader
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+
+                sourceComponent: {
+                    if (root.currentSection === "shares") {
+                        return sharesPageComponent
+                    }
+                    if (root.currentSection === "settings") {
+                        return settingsPageComponent
+                    }
+                    if (root.currentSection === "about") {
+                        return aboutPageComponent
+                    }
+                    return comingSoonPageComponent
+                }
+            }
+        }
+    }
+
+    Component {
+        id: sharesPageComponent
+        Shares.SharesOverviewPage {
+            controller: sharesModule
+            settings: settingsStore
+        }
+    }
+
+    Component {
+        id: comingSoonPageComponent
+        ComingSoonPage {
+            moduleData: root.currentModuleData
+            onBackToShares: root.currentSection = "shares"
+        }
+    }
+
+    Component {
+        id: settingsPageComponent
+        SettingsPage {
+            settings: settingsStore
+        }
+    }
+
+    Component {
+        id: aboutPageComponent
+        AboutPage {
+            info: aboutInfo
+        }
+    }
+}

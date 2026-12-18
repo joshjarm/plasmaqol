@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=PlasmaQoL
+GenericName=Plasma Quality-of-Life Suite
+Comment=Manage SMB network shares and desktop quality-of-life settings on KDE Plasma 6
+Exec=plasmaqol
+Icon=io.github.joshjarm.plasmaqol
+Type=Application
+Categories=Qt;KDE;System;Settings;Network;
+Keywords=smb;cifs;nas;network;shares;mount;plasma;bazzite;
+StartupNotify=true
+SingleMainWindow=true
