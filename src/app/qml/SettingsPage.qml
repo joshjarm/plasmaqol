@@ -80,7 +80,7 @@ Controls.ScrollView {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: Kirigami.Theme.disabledTextColor
-                            text: i18n("Show a Plasma system tray entry for quick mount/unmount actions and failure notifications (enabled in Milestone M4).")
+                            text: i18n("Show a Plasma system tray entry for quick mount/unmount actions and keep monitoring for share alerts when the window is closed.")
                         }
                     }
 

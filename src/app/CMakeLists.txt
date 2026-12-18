@@ -1,4 +1,8 @@
 qt_add_executable(plasmaqol
+    AutostartManager.h
+    AutostartManager.cpp
+    TrayManager.h
+    TrayManager.cpp
     main.cpp
 )
 
@@ -52,6 +56,7 @@ target_link_libraries(plasmaqol
         KF6::I18nQml
         KF6::IconThemes
         KF6::Kirigami
+        KF6::StatusNotifierItem
 )
 
 if(PLASMAQOL_ENABLE_FAKE_ROOT)

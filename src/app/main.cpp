@@ -23,9 +23,11 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 
+#include "AutostartManager.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
+#include "TrayManager.h"
 
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_sharesPlugin)
 
@@ -59,14 +61,18 @@ int main(int argc, char* argv[]) {
     const QCommandLineOption screenshotOpt(QStringLiteral("screenshot"),
                                            i18n("Render the window, save a PNG screenshot to PATH, and exit."),
                                            QStringLiteral("path"));
+    const QCommandLineOption minimizedOpt(QStringLiteral("minimized"),
+                                          i18n("Start minimized to the system tray without showing the main window."));
     parser.addOption(sectionOpt);
     parser.addOption(screenshotOpt);
+    parser.addOption(minimizedOpt);
     aboutData.setupCommandLine(&parser);
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
     const QString initialSection = parser.value(sectionOpt);
     const QString screenshotPath = parser.value(screenshotOpt);
+    const bool startMinimized = parser.isSet(minimizedOpt) && screenshotPath.isEmpty();
 
     std::unique_ptr<KDBusService> service;
     if (screenshotPath.isEmpty()) {
@@ -96,6 +102,20 @@ int main(int argc, char* argv[]) {
 
     PlasmaQoL::SharesModule sharesModule(&moduleRegistry, &settingsStore, monitorConfig);
 
+    // Sync ~/.config/autostart desktop entry only when user toggles Start at login.
+    QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::startAtLoginChanged, &app, [&settingsStore] {
+        PlasmaQoL::AutostartManager::syncStartAtLogin(settingsStore.startAtLogin(),
+                                                      QCoreApplication::applicationFilePath());
+    });
+
+    std::unique_ptr<PlasmaQoL::TrayManager> trayManager;
+    if (screenshotPath.isEmpty()) {
+        trayManager = std::make_unique<PlasmaQoL::TrayManager>(&sharesModule, &settingsStore);
+        QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled());
+        QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::trayEnabledChanged, &app,
+                         [&settingsStore] { QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled()); });
+    }
+
     const QVariantMap aboutInfo{
         {QStringLiteral("name"), aboutData.displayName()},
         {QStringLiteral("version"), aboutData.version()},
@@ -115,6 +135,8 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("sharesModule"), &sharesModule);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
+    engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);
+    engine.rootContext()->setContextProperty(QStringLiteral("screenshotMode"), !screenshotPath.isEmpty());
 
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(EXIT_FAILURE); },
@@ -124,12 +146,30 @@ int main(int argc, char* argv[]) {
 
     if (!engine.rootObjects().isEmpty()) {
         if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst())) {
+            auto revealWindow = [window] {
+                window->show();
+                window->raise();
+                window->requestActivate();
+            };
+
             if (service) {
-                QObject::connect(service.get(), &KDBusService::activateRequested, window, [window] {
-                    window->show();
-                    window->raise();
-                    window->requestActivate();
-                });
+                QObject::connect(service.get(), &KDBusService::activateRequested, window, revealWindow);
+            }
+            QObject::connect(&sharesModule, &PlasmaQoL::SharesModule::openShareDetailsRequested, window,
+                             [window, revealWindow](const QString& /*shareId*/) {
+                                 window->setProperty("currentSection", QStringLiteral("shares"));
+                                 revealWindow();
+                             });
+            if (trayManager) {
+                QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openWindowRequested, window, revealWindow);
+                QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openShareDetailsRequested, window,
+                                 [window, &sharesModule, revealWindow](const QString& shareId) {
+                                     window->setProperty("currentSection", QStringLiteral("shares"));
+                                     sharesModule.setActiveDetailsShareId(shareId);
+                                     revealWindow();
+                                 });
+                QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::quitRequested, &app,
+                                 &QCoreApplication::quit);
             }
 
             if (!screenshotPath.isEmpty()) {

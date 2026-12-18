@@ -13,7 +13,7 @@ Kirigami.ApplicationWindow {
     height: settingsStore.windowHeight
     minimumWidth: 680
     minimumHeight: 500
-    visible: true
+    visible: !startMinimized
 
     property string currentSection: initialSection || "shares"
 
@@ -33,9 +33,13 @@ Kirigami.ApplicationWindow {
         return i18n("PlasmaQoL")
     }
 
-    onClosing: {
+    onClosing: function(close) {
         settingsStore.windowWidth = Math.round(width)
         settingsStore.windowHeight = Math.round(height)
+        if (!screenshotMode && settingsStore.trayEnabled) {
+            close.accepted = false
+            root.hide()
+        }
     }
 
     Shortcut {
