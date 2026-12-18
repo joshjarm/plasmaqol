@@ -18,8 +18,8 @@ Module #1 is **Network Shares**, a graphical SMB/CIFS mount manager that turns p
 | **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | **Complete** |
 | **M3 — Discovery & sign-in** | Live mDNS (`KDNSSD`) + WS-Discovery (`KDSoap`) discovery, `smbclient` connection test & share listing | **Complete** |
 | **M4 — Diagnostics & tray** | `mount.cifs` + kernel CIFS error decoder, Logs tab, `KNotification` alerts, `KStatusNotifierItem` tray | **Complete** |
-| **M5 — Take over & restore** | Adopt `/etc/fstab` entries, backup restore UI, opt-in scoped passwordless polkit rule | Next |
-| **M6 — Packaging & docs** | Install/uninstall scripts, RPM spec, GIF walkthroughs, final docs & screenshots | Planned |
+| **M5 — Take over & restore** | Adopt `/etc/fstab` entries, backup restore UI, opt-in scoped passwordless polkit rule | **Complete** |
+| **M6 — Packaging & docs** | Install/uninstall scripts, RPM spec, GIF walkthroughs, final docs & screenshots | Next |
 
 ## Architecture & Docs
 
