@@ -7,10 +7,12 @@ endfunction()
 plasmaqol_add_test(TestModuleRegistry TestModuleRegistry.cpp plasmaqol_core)
 plasmaqol_add_test(TestSettingsStore TestSettingsStore.cpp plasmaqol_core)
 plasmaqol_add_test(TestHelperSmoke TestHelperSmoke.cpp plasmaqol_helper_core)
+plasmaqol_add_test(TestHelperTransactions TestHelperTransactions.cpp plasmaqol_core plasmaqol_helper_core)
 plasmaqol_add_test(TestSystemdEscape TestSystemdEscape.cpp plasmaqol_shares)
 plasmaqol_add_test(TestFstabParser TestFstabParser.cpp plasmaqol_shares)
 plasmaqol_add_test(TestMountInfoReader TestMountInfoReader.cpp plasmaqol_shares)
 plasmaqol_add_test(TestMountMonitor TestMountMonitor.cpp plasmaqol_shares)
+plasmaqol_add_test(TestUnitGenerator TestUnitGenerator.cpp plasmaqol_shares)
 
 target_compile_definitions(TestHelperSmoke
     PRIVATE

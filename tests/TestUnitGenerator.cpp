@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <QFile>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <KLocalizedString>
+
+#include "UnitGenerator.h"
+
+class TestUnitGenerator : public QObject {
+    Q_OBJECT
+
+  private Q_SLOTS:
+    void initTestCase() { KLocalizedString::setApplicationDomain(QByteArrayLiteral("plasmaqol")); }
+
+    void generatesAutomountAndBootUnitsCleanly() {
+        PlasmaQoL::Share share;
+        share.id = QStringLiteral("7f3c2a10");
+        share.displayName = QStringLiteral("Media");
+        share.server = QStringLiteral("truenas.local");
+        share.shareName = QStringLiteral("media");
+        share.mountPoint = QStringLiteral("/var/mnt/media");
+        share.auth.kind = PlasmaQoL::ShareAuth::Kind::Password;
+        share.auth.username = QStringLiteral("media-user");
+        share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/7f3c2a10.cred");
+        share.mode = PlasmaQoL::MountMode::Automount;
+        share.idleTimeoutSec = 600;
+
+        const QString mountUnit = PlasmaQoL::UnitGenerator::generateMountUnit(share);
+        QVERIFY(mountUnit.contains(QStringLiteral("X-PlasmaQoL-Id=7f3c2a10")));
+        QVERIFY(mountUnit.contains(QStringLiteral("What=//truenas.local/media")));
+        QVERIFY(mountUnit.contains(QStringLiteral("Where=/var/mnt/media")));
+        QVERIFY(mountUnit.contains(QStringLiteral("Type=cifs")));
+        QVERIFY(mountUnit.contains(QStringLiteral("credentials=/etc/plasmaqol/credentials/7f3c2a10.cred")));
+        QVERIFY(!mountUnit.contains(QStringLiteral("[Install]")));
+
+        const QString autoUnit = PlasmaQoL::UnitGenerator::generateAutomountUnit(share);
+        QVERIFY(autoUnit.contains(QStringLiteral("X-PlasmaQoL-Id=7f3c2a10")));
+        QVERIFY(autoUnit.contains(QStringLiteral("Where=/var/mnt/media")));
+        QVERIFY(autoUnit.contains(QStringLiteral("TimeoutIdleSec=600")));
+        QVERIFY(autoUnit.contains(QStringLiteral("WantedBy=remote-fs.target")));
+
+        // Boot mode must include nofail so offline servers never stall boot
+        share.mode = PlasmaQoL::MountMode::Boot;
+        const QString bootUnit = PlasmaQoL::UnitGenerator::generateMountUnit(share);
+        QVERIFY(bootUnit.contains(QStringLiteral("nofail")));
+        QVERIFY(bootUnit.contains(QStringLiteral("[Install]\nWantedBy=remote-fs.target")));
+    }
+
+    void rejectsUnsafeOptionsAndInvalidMountPoints() {
+        PlasmaQoL::Share share;
+        share.id = QStringLiteral("valid-id");
+        share.displayName = QStringLiteral("Media");
+        share.server = QStringLiteral("truenas.local");
+        share.shareName = QStringLiteral("media");
+        share.mountPoint = QStringLiteral("/mnt/media"); // symlink on Atomic — must reject
+
+        auto res = PlasmaQoL::UnitGenerator::validateShare(share);
+        QVERIFY(!res.valid);
+
+        share.mountPoint = QStringLiteral("/var/mnt/media");
+        share.options.extra = {QStringLiteral("credentials=/etc/shadow")};
+        res = PlasmaQoL::UnitGenerator::validateShare(share);
+        QVERIFY(!res.valid);
+
+        share.options.extra = {QStringLiteral("soft"), QStringLiteral("actimeo=30")};
+        res = PlasmaQoL::UnitGenerator::validateShare(share);
+        QVERIFY(res.valid);
+    }
+
+    void generatedUnitsPassSystemdAnalyzeVerify() {
+        const QString bin = QStandardPaths::findExecutable(QStringLiteral("systemd-analyze"));
+        if (bin.isEmpty()) {
+            QSKIP("systemd-analyze not available");
+        }
+
+        PlasmaQoL::Share share;
+        share.id = QStringLiteral("verify-123");
+        share.displayName = QStringLiteral("100% Media");
+        share.server = QStringLiteral("truenas.local");
+        share.shareName = QStringLiteral("100%_media");
+        share.mountPoint = QStringLiteral("/var/mnt/media");
+        share.auth.kind = PlasmaQoL::ShareAuth::Kind::Guest;
+        share.mode = PlasmaQoL::MountMode::Automount;
+        share.idleTimeoutSec = 600;
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString mountFile = dir.filePath(share.mountUnitName());
+        const QString autoFile = dir.filePath(share.automountUnitName());
+
+        {
+            QFile f(mountFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(PlasmaQoL::UnitGenerator::generateMountUnit(share).toUtf8());
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                             QFileDevice::ReadOther);
+        }
+        {
+            QFile f(autoFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(PlasmaQoL::UnitGenerator::generateAutomountUnit(share).toUtf8());
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                             QFileDevice::ReadOther);
+        }
+
+        QProcess proc;
+        proc.start(bin, {QStringLiteral("verify"), mountFile, autoFile});
+        QVERIFY(proc.waitForFinished(5000));
+        QCOMPARE(proc.exitCode(), 0);
+    }
+};
+
+QTEST_MAIN(TestUnitGenerator)
+#include "TestUnitGenerator.moc"

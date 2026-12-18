@@ -15,8 +15,8 @@ Module #1 is **Network Shares**, a graphical SMB/CIFS mount manager that turns p
 |---|---|---|
 | **M0 — Skeleton** | Repo, Fedora 45 distrobox dev workflow, Kirigami suite shell, stub helper, unit tests, CI | **Complete** |
 | **M1 — Read-only overview** | Live systemd CIFS units + `/etc/fstab` + `/proc/self/mountinfo`, live status, Open in Dolphin | **Complete** |
-| **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | Next |
-| **M3 — Discovery & sign-in** | Live mDNS (`KDNSSD`) + WS-Discovery (`KDSoap`) discovery, `smbclient` connection test & share listing | Planned |
+| **M2 — Add & apply (manual)** | Wizard (manual entry), unit generator, transactional `plasmaqol-helper`, backups & rollback | **Complete** |
+| **M3 — Discovery & sign-in** | Live mDNS (`KDNSSD`) + WS-Discovery (`KDSoap`) discovery, `smbclient` connection test & share listing | Next |
 | **M4 — Diagnostics & tray** | `mount.cifs` + kernel CIFS error decoder, Logs tab, `KNotification` alerts, `KStatusNotifierItem` tray | Planned |
 | **M5 — Take over & restore** | Adopt `/etc/fstab` entries, backup restore UI, opt-in scoped passwordless polkit rule | Planned |
 | **M6 — Packaging & docs** | Install/uninstall scripts, RPM spec, GIF walkthroughs, final docs & screenshots | Planned |
