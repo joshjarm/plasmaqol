@@ -5,6 +5,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 
 namespace PlasmaQoL::Helper {
 
@@ -26,8 +27,17 @@ class HelperEngine {
     static QString resolveRootFromEnvironment();
     static bool fakeRootSupportEnabled();
 
+    // Validation helpers exposed for unit testing
+    static bool isValidShareId(const QString& shareId);
+    static bool isValidUnitName(const QString& unitName);
+    static bool isValidMountPoint(const QString& mountPoint);
+    static bool isValidBackupId(const QString& backupId);
+    static QString generatePolkitRuleContent(const QStringList& validatedUnits);
+
   private:
     static QJsonObject makeError(const QString& message);
+    QString joinRoot(const QString& absoluteSystemPath) const;
+    bool isRealRoot() const;
 
     QString m_rootDir;
 };
