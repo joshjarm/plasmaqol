@@ -62,6 +62,7 @@ Item {
 
         property string sourcePath: ""
         property var items: []
+        property var passwordsByIndex: ({})
         property string errorText: ""
 
         title: i18n("Import Network Shares")
@@ -70,6 +71,9 @@ Item {
         width: Math.min(Controls.Overlay.overlay ? Controls.Overlay.overlay.width - 48 : 640, 640)
         height: Math.min(Controls.Overlay.overlay ? Controls.Overlay.overlay.height - 48 : 540, 540)
         standardButtons: Controls.Dialog.NoButton
+
+        onOpened: passwordsByIndex = ({})
+        onClosed: passwordsByIndex = ({})
 
         function updateItemField(idx, field, val) {
             var copy = items.slice()
@@ -83,7 +87,11 @@ Item {
             var chosen = []
             for (var i = 0; i < items.length; ++i) {
                 if (items[i].selected) {
-                    chosen.push(items[i])
+                    var itemCopy = Object.assign({}, items[i])
+                    if (passwordsByIndex[i] !== undefined) {
+                        itemCopy.password = passwordsByIndex[i]
+                    }
+                    chosen.push(itemCopy)
                 }
             }
             return chosen
@@ -212,8 +220,10 @@ Item {
                                         Layout.fillWidth: true
                                         echoMode: TextInput.Password
                                         placeholderText: i18n("Enter password to save in root-only .cred file")
-                                        text: modelData.password || ""
-                                        onTextEdited: importDialog.updateItemField(index, "password", text)
+                                        text: importDialog.passwordsByIndex[index] !== undefined
+                                              ? importDialog.passwordsByIndex[index]
+                                              : (modelData.password || "")
+                                        onTextEdited: importDialog.passwordsByIndex[index] = text
                                     }
                                 }
                             }

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -20,7 +21,6 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
-#include <QStandardPaths>
 #include <QVector>
 
 namespace PlasmaQoL::Helper {
@@ -38,8 +38,104 @@ struct RollbackEntry {
     bool wasDirectory = false;
 };
 
+void secureZeroBytes(QByteArray& buf) {
+    if (!buf.isEmpty()) {
+        ::explicit_bzero(buf.data(), static_cast<std::size_t>(buf.size()));
+    }
+    buf.clear();
+}
+
+void secureZeroString(QString& str) {
+    if (!str.isEmpty()) {
+        ::explicit_bzero(str.data(), static_cast<std::size_t>(str.size()) * sizeof(QChar));
+    }
+    str.clear();
+}
+
 bool containsControlOrNewline(const QString& value) {
     return std::ranges::any_of(value, [](const QChar ch) { return ch.unicode() < 0x20 || ch.unicode() == 0x7F; });
+}
+
+QString findTrustedSystemBinary(const QString& name) {
+    QString usrBin = QStringLiteral("/usr/bin/") + name;
+    if (QFileInfo(usrBin).isExecutable()) {
+        return usrBin;
+    }
+    QString bin = QStringLiteral("/bin/") + name;
+    if (QFileInfo(bin).isExecutable()) {
+        return bin;
+    }
+    return {};
+}
+
+bool isUnescapedUnitChar(unsigned char ch) {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == ':' ||
+           ch == '.';
+}
+
+void appendHexEscaped(QString& out, unsigned char byte) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    const auto val = static_cast<unsigned int>(byte);
+    out.append(QStringLiteral("\\x"));
+    out.append(QLatin1Char(kHex[(val >> 4U) & 0x0FU]));
+    out.append(QLatin1Char(kHex[val & 0x0FU]));
+}
+
+QString systemdEscapePathHelper(const QString& path) {
+    QString cleaned = QDir::cleanPath(path.trimmed());
+    while (cleaned.startsWith(QLatin1Char('/'))) {
+        cleaned.remove(0, 1);
+    }
+    while (cleaned.endsWith(QLatin1Char('/'))) {
+        cleaned.chop(1);
+    }
+    if (cleaned.isEmpty()) {
+        return QStringLiteral("-");
+    }
+
+    const QByteArray utf8 = cleaned.toUtf8();
+    QString result;
+    result.reserve(utf8.size() * 2);
+    for (qsizetype i = 0; i < utf8.size(); ++i) {
+        const auto ch = static_cast<unsigned char>(utf8.at(i));
+        if (ch == '/') {
+            result.append(QLatin1Char('-'));
+        } else if (i == 0 && ch == '.') {
+            appendHexEscaped(result, ch);
+        } else if (isUnescapedUnitChar(ch)) {
+            result.append(QLatin1Char(static_cast<char>(ch)));
+        } else {
+            appendHexEscaped(result, ch);
+        }
+    }
+    return result;
+}
+
+QString systemdEscapeSpecifiersHelper(const QString& value) {
+    QString escaped = value;
+    escaped.replace(QLatin1Char('%'), QStringLiteral("%%"));
+    return escaped;
+}
+
+const QSet<QString>& allowedExtraOptionKeys() {
+    static const QSet<QString> kAllowed = {
+        QStringLiteral("actimeo"),      QStringLiteral("acdirmax"),      QStringLiteral("acregmax"),
+        QStringLiteral("bsize"),        QStringLiteral("closetimeo"),    QStringLiteral("cifsacl"),
+        QStringLiteral("dynperm"),      QStringLiteral("echo_interval"), QStringLiteral("forcegid"),
+        QStringLiteral("forceuid"),     QStringLiteral("fsc"),           QStringLiteral("handlecache"),
+        QStringLiteral("hard"),         QStringLiteral("idsfromsid"),    QStringLiteral("mapchars"),
+        QStringLiteral("mfsymlinks"),   QStringLiteral("multichannel"),  QStringLiteral("max_channels"),
+        QStringLiteral("netbiosname"),  QStringLiteral("noautotune"),    QStringLiteral("nobrl"),
+        QStringLiteral("nocase"),       QStringLiteral("nohandlecache"), QStringLiteral("nolease"),
+        QStringLiteral("nolock"),       QStringLiteral("nomapchars"),    QStringLiteral("noperm"),
+        QStringLiteral("noposix"),      QStringLiteral("noserverino"),   QStringLiteral("nosharesock"),
+        QStringLiteral("nostrictsync"), QStringLiteral("nouser_xattr"),  QStringLiteral("port"),
+        QStringLiteral("posix"),        QStringLiteral("rsize"),         QStringLiteral("sec"),
+        QStringLiteral("serverino"),    QStringLiteral("sfu"),           QStringLiteral("sign"),
+        QStringLiteral("soft"),         QStringLiteral("strictsync"),    QStringLiteral("unix"),
+        QStringLiteral("wsize"),
+    };
+    return kAllowed;
 }
 
 bool encryptCredentialsWithSystemdCreds(const QByteArray& plaintext, bool realRoot, QByteArray& encryptedOut,
@@ -56,7 +152,7 @@ bool encryptCredentialsWithSystemdCreds(const QByteArray& plaintext, bool realRo
 #endif
     }
 
-    const QString bin = QStandardPaths::findExecutable(QStringLiteral("systemd-creds"));
+    const QString bin = findTrustedSystemBinary(QStringLiteral("systemd-creds"));
     if (bin.isEmpty()) {
         errorOut = QStringLiteral("systemd-creds is not available on this system; disable credential encryption or "
                                   "install systemd >= 250");
@@ -114,6 +210,74 @@ bool ensureDirWithMode(const QString& path, mode_t mode, QString& errorOut) {
                        .arg(path, QString::fromLocal8Bit(std::strerror(errno)));
         return false;
     }
+    return true;
+}
+
+// Symlink-safe directory creation under rootDir: traverses every path component with
+// O_DIRECTORY | O_NOFOLLOW so an unprivileged user cannot redirect root mkdir/chown via symlinks.
+bool ensureMountDirNoFollow(const QString& rootDir, const QString& sysPath, int uid, int gid, bool realRoot,
+                            QStringList& createdDirsOut, QString& errorOut) {
+    const QByteArray rootBytes = QFile::encodeName(rootDir);
+    int dirFd = ::open(rootBytes.constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (dirFd < 0) {
+        errorOut = QStringLiteral("Failed to open root directory %1: %2")
+                       .arg(rootDir, QString::fromLocal8Bit(std::strerror(errno)));
+        return false;
+    }
+
+    const QStringList parts = sysPath.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QString currentFull = rootDir;
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        const QString& part = parts.at(i);
+        const QByteArray partBytes = QFile::encodeName(part);
+        currentFull = QDir(currentFull).filePath(part);
+
+        int nextFd = ::openat(dirFd, partBytes.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (nextFd < 0) {
+            if (errno == ELOOP || errno == ENOTDIR) {
+                ::close(dirFd);
+                errorOut =
+                    QStringLiteral("Refusing to follow symlink or non-directory in mount point path: %1").arg(sysPath);
+                return false;
+            }
+            if (errno != ENOENT) {
+                const int savedErr = errno;
+                ::close(dirFd);
+                errorOut = QStringLiteral("Failed to inspect %1: %2")
+                               .arg(sysPath, QString::fromLocal8Bit(std::strerror(savedErr)));
+                return false;
+            }
+            if (::mkdirat(dirFd, partBytes.constData(), 0755) != 0) {
+                const int savedErr = errno;
+                ::close(dirFd);
+                errorOut = QStringLiteral("Failed to create mount point %1: %2")
+                               .arg(sysPath, QString::fromLocal8Bit(std::strerror(savedErr)));
+                return false;
+            }
+            nextFd = ::openat(dirFd, partBytes.constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (nextFd < 0) {
+                const int savedErr = errno;
+                ::close(dirFd);
+                errorOut = QStringLiteral("Failed to open newly created mount point %1: %2")
+                               .arg(sysPath, QString::fromLocal8Bit(std::strerror(savedErr)));
+                return false;
+            }
+            createdDirsOut.append(currentFull);
+            if (realRoot && i == parts.size() - 1 && uid >= 0 && gid >= 0 &&
+                ::fchown(nextFd, static_cast<uid_t>(uid), static_cast<gid_t>(gid)) != 0) {
+                const int savedErr = errno;
+                ::close(nextFd);
+                ::close(dirFd);
+                errorOut = QStringLiteral("Failed to set ownership on %1: %2")
+                               .arg(sysPath, QString::fromLocal8Bit(std::strerror(savedErr)));
+                return false;
+            }
+        }
+        ::close(dirFd);
+        dirFd = nextFd;
+    }
+
+    ::close(dirFd);
     return true;
 }
 
@@ -203,9 +367,9 @@ mode_t readFileMode(const QString& fullPath, mode_t fallback) {
 }
 
 bool runSystemctl(const QStringList& args, QString& errorOut) {
-    const QString bin = QStandardPaths::findExecutable(QStringLiteral("systemctl"));
+    const QString bin = findTrustedSystemBinary(QStringLiteral("systemctl"));
     if (bin.isEmpty()) {
-        errorOut = QStringLiteral("systemctl binary not found");
+        errorOut = QStringLiteral("systemctl binary not found in /usr/bin or /bin");
         return false;
     }
     QProcess proc;
@@ -221,6 +385,78 @@ bool runSystemctl(const QStringList& args, QString& errorOut) {
                        .arg(args.join(QLatin1Char(' ')))
                        .arg(proc.exitCode())
                        .arg(err);
+        return false;
+    }
+    return true;
+}
+
+QString unescapeMountInfoField(const QString& raw) {
+    QString out;
+    out.reserve(raw.size());
+    for (qsizetype i = 0; i < raw.size(); ++i) {
+        if (raw.at(i) == QLatin1Char('\\') && i + 3 < raw.size()) {
+            bool ok = false;
+            const int code = raw.mid(i + 1, 3).toInt(&ok, 8);
+            if (ok) {
+                out.append(QLatin1Char(static_cast<char>(code)));
+                i += 3;
+                continue;
+            }
+        }
+        out.append(raw.at(i));
+    }
+    return out;
+}
+
+bool isCifsMountedAt(const QString& mountPoint) {
+    QFile f(QStringLiteral("/proc/self/mountinfo"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QString normalizedTarget = QDir::cleanPath(mountPoint);
+    const QString canonicalTarget = QFileInfo(normalizedTarget).canonicalFilePath();
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        const qsizetype sep = line.indexOf(QLatin1StringView(" - "));
+        if (sep < 0) {
+            continue;
+        }
+        const QStringList left = line.left(sep).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        const QStringList right = line.mid(sep + 3).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (left.size() < 5 || right.isEmpty()) {
+            continue;
+        }
+        const QString& fsType = right.at(0);
+        if (fsType != QLatin1StringView("cifs") && fsType != QLatin1StringView("smb3")) {
+            continue;
+        }
+        const QString mp = QDir::cleanPath(unescapeMountInfoField(left.at(4)));
+        if (mp == normalizedTarget || (!canonicalTarget.isEmpty() && mp == canonicalTarget)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool runUmountIfCifsMounted(const QString& mountPoint, QString& errorOut) {
+    if (!isCifsMountedAt(mountPoint)) {
+        return true;
+    }
+    const QString bin = findTrustedSystemBinary(QStringLiteral("umount"));
+    if (bin.isEmpty()) {
+        errorOut = QStringLiteral("umount binary not found in /usr/bin or /bin");
+        return false;
+    }
+    QProcess proc;
+    proc.start(bin, {QStringLiteral("--"), mountPoint});
+    if (!proc.waitForFinished(15000)) {
+        proc.kill();
+        errorOut = QStringLiteral("umount %1 timed out").arg(mountPoint);
+        return false;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        const QString err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        errorOut = QStringLiteral("umount %1 failed (exit %2): %3").arg(mountPoint).arg(proc.exitCode()).arg(err);
         return false;
     }
     return true;
@@ -274,27 +510,331 @@ bool HelperEngine::isValidMountPoint(const QString& mountPoint) {
         return false;
     }
 
-    static const QSet<QString> kForbidden = {
-        QStringLiteral("/"),     QStringLiteral("/bin"),     QStringLiteral("/boot"), QStringLiteral("/dev"),
-        QStringLiteral("/etc"),  QStringLiteral("/home"),    QStringLiteral("/lib"),  QStringLiteral("/lib64"),
-        QStringLiteral("/mnt"),  QStringLiteral("/proc"),    QStringLiteral("/root"), QStringLiteral("/run"),
-        QStringLiteral("/sbin"), QStringLiteral("/sys"),     QStringLiteral("/tmp"),  QStringLiteral("/usr"),
-        QStringLiteral("/var"),  QStringLiteral("/var/mnt"),
+    static const QSet<QString> kForbiddenExact = {
+        QStringLiteral("/"),          QStringLiteral("/bin"),       QStringLiteral("/boot"),
+        QStringLiteral("/dev"),       QStringLiteral("/etc"),       QStringLiteral("/home"),
+        QStringLiteral("/lib"),       QStringLiteral("/lib64"),     QStringLiteral("/mnt"),
+        QStringLiteral("/proc"),      QStringLiteral("/root"),      QStringLiteral("/run"),
+        QStringLiteral("/sbin"),      QStringLiteral("/sys"),       QStringLiteral("/tmp"),
+        QStringLiteral("/usr"),       QStringLiteral("/var"),       QStringLiteral("/var/home"),
+        QStringLiteral("/var/mnt"),   QStringLiteral("/var/lib"),   QStringLiteral("/var/log"),
+        QStringLiteral("/var/cache"), QStringLiteral("/var/spool"), QStringLiteral("/var/roothome"),
+        QStringLiteral("/var/run"),   QStringLiteral("/var/tmp"),   QStringLiteral("/var/lock"),
     };
-    if (kForbidden.contains(cleaned)) {
+    if (kForbiddenExact.contains(cleaned)) {
         return false;
     }
-    if (cleaned.startsWith(QLatin1StringView("/etc/")) || cleaned.startsWith(QLatin1StringView("/usr/")) ||
-        cleaned.startsWith(QLatin1StringView("/proc/")) || cleaned.startsWith(QLatin1StringView("/sys/")) ||
-        cleaned.startsWith(QLatin1StringView("/dev/")) || cleaned.startsWith(QLatin1StringView("/boot/"))) {
-        return false;
-    }
-    return true;
+
+    static const QStringList kForbiddenPrefixes = {
+        QStringLiteral("/bin/"),      QStringLiteral("/boot/"),      QStringLiteral("/dev/"),
+        QStringLiteral("/etc/"),      QStringLiteral("/lib/"),       QStringLiteral("/lib64/"),
+        QStringLiteral("/proc/"),     QStringLiteral("/root/"),      QStringLiteral("/run/"),
+        QStringLiteral("/sbin/"),     QStringLiteral("/sys/"),       QStringLiteral("/tmp/"),
+        QStringLiteral("/usr/"),      QStringLiteral("/var/cache/"), QStringLiteral("/var/lib/"),
+        QStringLiteral("/var/lock/"), QStringLiteral("/var/log/"),   QStringLiteral("/var/roothome/"),
+        QStringLiteral("/var/run/"),  QStringLiteral("/var/spool/"), QStringLiteral("/var/tmp/"),
+    };
+    return std::ranges::none_of(kForbiddenPrefixes,
+                                [&cleaned](const QString& prefix) { return cleaned.startsWith(prefix); });
 }
 
 bool HelperEngine::isValidBackupId(const QString& backupId) {
     static const QRegularExpression kPattern(QStringLiteral("^[0-9]{8}T[0-9]{6}Z(-[0-9a-zA-Z]{1,12})?$"));
     return kPattern.match(backupId).hasMatch();
+}
+
+bool HelperEngine::isValidMarkerDate(const QString& markerDate) {
+    static const QRegularExpression kPattern(QStringLiteral("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"));
+    return kPattern.match(markerDate).hasMatch();
+}
+
+bool HelperEngine::isValidExtraOption(const QString& option) {
+    const QString trimmed = option.trimmed();
+    if (trimmed.isEmpty() || containsControlOrNewline(trimmed) || trimmed.contains(QLatin1Char(',')) ||
+        trimmed.contains(QLatin1Char(' ')) || trimmed.contains(QLatin1Char(';'))) {
+        return false;
+    }
+    const qsizetype eqIdx = trimmed.indexOf(QLatin1Char('='));
+    const QString key = (eqIdx >= 0) ? trimmed.left(eqIdx) : trimmed;
+    const QString val = (eqIdx >= 0) ? trimmed.mid(eqIdx + 1) : QString();
+    if (!allowedExtraOptionKeys().contains(key)) {
+        return false;
+    }
+    if (eqIdx >= 0) {
+        static const QRegularExpression kValPattern(QStringLiteral("^[A-Za-z0-9_.:+-]{1,64}$"));
+        return kValPattern.match(val).hasMatch();
+    }
+    return true;
+}
+
+SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj) {
+    SynthesizedUnits out;
+
+    const QString id = shareObj.value(QStringLiteral("id")).toString();
+    if (!isValidShareId(id)) {
+        out.error = QStringLiteral("Invalid share id in write_share_units");
+        return out;
+    }
+
+    const QString protocol = shareObj.value(QStringLiteral("protocol")).toString(QStringLiteral("cifs"));
+    if (protocol != QLatin1StringView("cifs")) {
+        out.error = QStringLiteral("Unsupported share protocol: %1").arg(protocol);
+        return out;
+    }
+
+    const QString displayName = shareObj.value(QStringLiteral("displayName")).toString().trimmed();
+    if (displayName.isEmpty() || displayName.size() > 128 || containsControlOrNewline(displayName)) {
+        out.error = QStringLiteral("Invalid displayName in write_share_units");
+        return out;
+    }
+
+    const QString server = shareObj.value(QStringLiteral("server")).toString().trimmed();
+    if (server.isEmpty() || server.size() > 255 || containsControlOrNewline(server) ||
+        server.contains(QLatin1Char('/')) || server.contains(QLatin1Char('\\')) || server.contains(QLatin1Char(' '))) {
+        out.error = QStringLiteral("Invalid server address in write_share_units");
+        return out;
+    }
+
+    const QString shareName = shareObj.value(QStringLiteral("shareName")).toString().trimmed();
+    if (shareName.isEmpty() || shareName.size() > 255 || containsControlOrNewline(shareName) ||
+        shareName.contains(QLatin1StringView("..")) || shareName.contains(QLatin1Char('\\'))) {
+        out.error = QStringLiteral("Invalid shareName in write_share_units");
+        return out;
+    }
+
+    const QString mountPoint = shareObj.value(QStringLiteral("mountPoint")).toString();
+    if (!isValidMountPoint(mountPoint) || mountPoint.startsWith(QLatin1StringView("/mnt/"))) {
+        out.error = QStringLiteral("Invalid or forbidden mountPoint in write_share_units: %1").arg(mountPoint);
+        return out;
+    }
+
+    const QString mode = shareObj.value(QStringLiteral("mode")).toString(QStringLiteral("automount"));
+    if (mode != QLatin1StringView("automount") && mode != QLatin1StringView("boot") &&
+        mode != QLatin1StringView("manual")) {
+        out.error = QStringLiteral("Unsupported mount mode: %1").arg(mode);
+        return out;
+    }
+
+    int idleTimeoutSec = 0;
+    if (shareObj.contains(QStringLiteral("idleTimeoutSec")) &&
+        !shareObj.value(QStringLiteral("idleTimeoutSec")).isNull()) {
+        idleTimeoutSec = shareObj.value(QStringLiteral("idleTimeoutSec")).toInt(-1);
+        if (idleTimeoutSec < 0 || idleTimeoutSec > 86400) {
+            out.error = QStringLiteral("Invalid idleTimeoutSec in write_share_units");
+            return out;
+        }
+    }
+
+    const QJsonObject authObj = shareObj.value(QStringLiteral("auth")).toObject();
+    const QString authKind = authObj.value(QStringLiteral("kind")).toString(QStringLiteral("guest"));
+    if (authKind != QLatin1StringView("guest") && authKind != QLatin1StringView("password")) {
+        out.error = QStringLiteral("Unsupported auth.kind: %1").arg(authKind);
+        return out;
+    }
+    const bool encryptCredentials =
+        (authKind == QLatin1StringView("password")) && authObj.value(QStringLiteral("encrypted")).toBool(false);
+    QString credentialFile = authObj.value(QStringLiteral("credentialFile")).toString();
+    if (authKind == QLatin1StringView("password")) {
+        if (encryptCredentials) {
+            const QString expectedEnc = QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(id);
+            if (credentialFile.isEmpty()) {
+                credentialFile = expectedEnc;
+            } else if (credentialFile != expectedEnc) {
+                out.error =
+                    QStringLiteral("Encrypted credentialFile must match /etc/plasmaqol/credentials/<id>.cred.enc");
+                return out;
+            }
+        } else if (!credentialFile.isEmpty() &&
+                   (!credentialFile.startsWith(QLatin1Char('/')) || containsControlOrNewline(credentialFile) ||
+                    credentialFile.contains(QLatin1StringView("..")) || credentialFile.contains(QLatin1Char(',')) ||
+                    credentialFile.contains(QLatin1Char(' ')) || QDir::cleanPath(credentialFile) != credentialFile)) {
+            out.error = QStringLiteral("Invalid credentialFile path in write_share_units");
+            return out;
+        }
+    }
+
+    const QJsonObject optsObj = shareObj.value(QStringLiteral("options")).toObject();
+    const QString vers = optsObj.value(QStringLiteral("vers")).toString(QStringLiteral("auto"));
+    static const QSet<QString> kValidVers = {
+        QStringLiteral("auto"), QStringLiteral("3.1.1"), QStringLiteral("3.0"),
+        QStringLiteral("2.1"),  QStringLiteral("1.0"),
+    };
+    if (!kValidVers.contains(vers)) {
+        out.error = QStringLiteral("Unsupported SMB version: %1").arg(vers);
+        return out;
+    }
+
+    const QString cache = optsObj.value(QStringLiteral("cache")).toString(QStringLiteral("strict"));
+    static const QSet<QString> kValidCache = {
+        QStringLiteral("strict"),
+        QStringLiteral("loose"),
+        QStringLiteral("none"),
+    };
+    if (!kValidCache.contains(cache)) {
+        out.error = QStringLiteral("Unsupported cache mode: %1").arg(cache);
+        return out;
+    }
+
+    static const QRegularExpression kOctal(QStringLiteral("^0?[0-7]{3,4}$"));
+    const QString fileMode = optsObj.value(QStringLiteral("fileMode")).toString();
+    const QString dirMode = optsObj.value(QStringLiteral("dirMode")).toString();
+    if (!fileMode.isEmpty() && !kOctal.match(fileMode).hasMatch()) {
+        out.error = QStringLiteral("Invalid fileMode in write_share_units");
+        return out;
+    }
+    if (!dirMode.isEmpty() && !kOctal.match(dirMode).hasMatch()) {
+        out.error = QStringLiteral("Invalid dirMode in write_share_units");
+        return out;
+    }
+
+    const int uid = optsObj.value(QStringLiteral("uid")).toInt(1000);
+    const int gid = optsObj.value(QStringLiteral("gid")).toInt(1000);
+    if (uid < 0 || uid > 65534 || gid < 0 || gid > 65534) {
+        out.error = QStringLiteral("Invalid uid/gid in write_share_units");
+        return out;
+    }
+
+    const int mountTimeoutSec = optsObj.value(QStringLiteral("mountTimeoutSec")).toInt(30);
+    if (mountTimeoutSec < 5 || mountTimeoutSec > 300) {
+        out.error = QStringLiteral("Invalid mountTimeoutSec in write_share_units");
+        return out;
+    }
+
+    QStringList extraOpts;
+    for (const auto& item : optsObj.value(QStringLiteral("extra")).toArray()) {
+        if (!item.isString()) {
+            out.error = QStringLiteral("Non-string extra mount option");
+            return out;
+        }
+        const QString trimmed = item.toString().trimmed();
+        if (trimmed.isEmpty()) {
+            continue;
+        }
+        if (!isValidExtraOption(trimmed)) {
+            out.error = QStringLiteral("Unsupported or unsafe extra mount option: %1").arg(trimmed);
+            return out;
+        }
+        extraOpts.append(trimmed);
+    }
+
+    const QString escapedUnitPrefix = systemdEscapePathHelper(mountPoint);
+    const QString mountUnitName = escapedUnitPrefix + QStringLiteral(".mount");
+    if (!isValidUnitName(mountUnitName)) {
+        out.error = QStringLiteral("Derived mount unit name is invalid");
+        return out;
+    }
+
+    const QString uncPath = QStringLiteral("//%1/%2").arg(server, shareName);
+
+    QStringList mountOpts;
+    if (authKind == QLatin1StringView("guest")) {
+        mountOpts.append(QStringLiteral("guest"));
+    } else if (encryptCredentials) {
+        mountOpts.append(QStringLiteral("credentials=%d/smb"));
+    } else if (!credentialFile.isEmpty()) {
+        mountOpts.append(QStringLiteral("credentials=%1").arg(credentialFile));
+    }
+    mountOpts.append(QStringLiteral("uid=%1").arg(uid));
+    mountOpts.append(QStringLiteral("gid=%1").arg(gid));
+    mountOpts.append(QStringLiteral("iocharset=utf8"));
+    if (vers != QLatin1StringView("auto")) {
+        mountOpts.append(QStringLiteral("vers=%1").arg(vers));
+    }
+    if (optsObj.value(QStringLiteral("seal")).toBool(false)) {
+        mountOpts.append(QStringLiteral("seal"));
+    }
+    if (cache != QLatin1StringView("strict")) {
+        mountOpts.append(QStringLiteral("cache=%1").arg(cache));
+    }
+    if (optsObj.value(QStringLiteral("readOnly")).toBool(false)) {
+        mountOpts.append(QStringLiteral("ro"));
+    }
+    if (optsObj.value(QStringLiteral("nobrl")).toBool(false)) {
+        mountOpts.append(QStringLiteral("nobrl"));
+    }
+    if (optsObj.value(QStringLiteral("noserverino")).toBool(false)) {
+        mountOpts.append(QStringLiteral("noserverino"));
+    }
+    if (optsObj.value(QStringLiteral("mfsymlinks")).toBool(false)) {
+        mountOpts.append(QStringLiteral("mfsymlinks"));
+    }
+    if (!fileMode.isEmpty()) {
+        mountOpts.append(QStringLiteral("file_mode=%1").arg(fileMode));
+    }
+    if (!dirMode.isEmpty()) {
+        mountOpts.append(QStringLiteral("dir_mode=%1").arg(dirMode));
+    }
+    mountOpts.append(QStringLiteral("_netdev"));
+    if (mode == QLatin1StringView("boot")) {
+        mountOpts.append(QStringLiteral("nofail"));
+    }
+    for (const QString& extra : extraOpts) {
+        mountOpts.append(extra);
+    }
+
+    QString escapedOpts = systemdEscapeSpecifiersHelper(mountOpts.join(QLatin1Char(',')));
+    if (encryptCredentials) {
+        escapedOpts.replace(QStringLiteral("credentials=%%d/smb"), QStringLiteral("credentials=%d/smb"));
+    }
+
+    QString mountText;
+    mountText += QStringLiteral("# /etc/systemd/system/%1\n").arg(mountUnitName);
+    mountText += QStringLiteral("# Managed by PlasmaQoL. Edit in the app; manual edits may be overwritten.\n");
+    mountText += QStringLiteral("[Unit]\n");
+    mountText += QStringLiteral("Description=PlasmaQoL share: %1 (%2)\n")
+                     .arg(systemdEscapeSpecifiersHelper(displayName), systemdEscapeSpecifiersHelper(uncPath));
+    mountText += QStringLiteral("Wants=network-online.target\n");
+    mountText += QStringLiteral("After=network-online.target\n");
+    mountText += QStringLiteral("X-PlasmaQoL-Id=%1\n\n").arg(id);
+
+    mountText += QStringLiteral("[Mount]\n");
+    mountText += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiersHelper(uncPath));
+    mountText += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiersHelper(mountPoint));
+    mountText += QStringLiteral("Type=cifs\n");
+    if (encryptCredentials) {
+        mountText +=
+            QStringLiteral("LoadCredentialEncrypted=smb:%1\n").arg(systemdEscapeSpecifiersHelper(credentialFile));
+    }
+    mountText += QStringLiteral("Options=%1\n").arg(escapedOpts);
+    mountText += QStringLiteral("TimeoutSec=%1\n").arg(mountTimeoutSec);
+
+    if (mode == QLatin1StringView("boot")) {
+        mountText += QStringLiteral("\n[Install]\n");
+        mountText += QStringLiteral("WantedBy=remote-fs.target\n");
+    }
+
+    out.mountUnitName = mountUnitName;
+    out.mountUnitContent = std::move(mountText);
+
+    if (mode == QLatin1StringView("automount")) {
+        const QString autoUnitName = escapedUnitPrefix + QStringLiteral(".automount");
+        if (!isValidUnitName(autoUnitName)) {
+            out.error = QStringLiteral("Derived automount unit name is invalid");
+            return out;
+        }
+        QString autoText;
+        autoText += QStringLiteral("# /etc/systemd/system/%1\n").arg(autoUnitName);
+        autoText += QStringLiteral("# Managed by PlasmaQoL. Edit in the app; manual edits may be overwritten.\n");
+        autoText += QStringLiteral("[Unit]\n");
+        autoText +=
+            QStringLiteral("Description=PlasmaQoL automount: %1\n").arg(systemdEscapeSpecifiersHelper(displayName));
+        autoText += QStringLiteral("X-PlasmaQoL-Id=%1\n\n").arg(id);
+
+        autoText += QStringLiteral("[Automount]\n");
+        autoText += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiersHelper(mountPoint));
+        if (idleTimeoutSec > 0) {
+            autoText += QStringLiteral("TimeoutIdleSec=%1\n").arg(idleTimeoutSec);
+        }
+
+        autoText += QStringLiteral("\n[Install]\n");
+        autoText += QStringLiteral("WantedBy=remote-fs.target\n");
+
+        out.automountUnitName = autoUnitName;
+        out.automountUnitContent = std::move(autoText);
+    }
+
+    out.ok = true;
+    return out;
 }
 
 QString HelperEngine::generatePolkitRuleContent(const QStringList& validatedUnits) {
@@ -391,6 +931,18 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
 
     // Phase 1: Independently validate EVERY operation before mutating any state.
     bool mutatesFiles = false;
+    QSet<QString> unitsCreatedInTx;
+    QVector<SynthesizedUnits> synthesizedPerOp(ops.size());
+
+    auto isManagedUnitOnDisk = [this](const QString& unitName) -> bool {
+        const QString unitFullPath = joinRoot(QStringLiteral("/etc/systemd/system/%1").arg(unitName));
+        if (!QFileInfo::exists(unitFullPath)) {
+            return false;
+        }
+        QByteArray existing;
+        return readFileContents(unitFullPath, existing) && existing.contains(kPlasmaQoLMarker);
+    };
+
     for (int i = 0; i < ops.size(); ++i) {
         if (!ops.at(i).isObject()) {
             return {.ok = false, .payload = makeError(QStringLiteral("Operation %1 is not a JSON object").arg(i))};
@@ -429,25 +981,41 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                 containsControlOrNewline(password) || containsControlOrNewline(domain)) {
                 return {.ok = false, .payload = makeError(QStringLiteral("Invalid credentials payload"))};
             }
-        } else if (opName == QLatin1StringView("write_unit")) {
+        } else if (opName == QLatin1StringView("write_share_units")) {
             mutatesFiles = true;
-            const QString unit = opObj.value(QStringLiteral("unit")).toString();
-            const QString content = opObj.value(QStringLiteral("content")).toString();
-            if (!isValidUnitName(unit) || !content.contains(QLatin1StringView("[Unit]")) ||
-                !content.contains(QLatin1StringView(kPlasmaQoLMarker))) {
+            if (!opObj.value(QStringLiteral("share")).isObject()) {
                 return {.ok = false,
-                        .payload =
-                            makeError(QStringLiteral("Invalid unit name or missing PlasmaQoL ownership marker"))};
+                        .payload = makeError(QStringLiteral("write_share_units requires a 'share' object"))};
             }
-            const QString unitFullPath = joinRoot(QStringLiteral("/etc/systemd/system/%1").arg(unit));
-            if (QFileInfo::exists(unitFullPath)) {
-                QByteArray existing;
-                if (!readFileContents(unitFullPath, existing) || !existing.contains(kPlasmaQoLMarker)) {
-                    return {.ok = false,
-                            .payload =
-                                makeError(QStringLiteral("Refusing to overwrite non-PlasmaQoL unit: %1").arg(unit))};
+            const SynthesizedUnits synth = synthesizeShareUnits(opObj.value(QStringLiteral("share")).toObject());
+            if (!synth.ok) {
+                return {.ok = false, .payload = makeError(synth.error)};
+            }
+            const auto checkNotForeign = [&](const QString& unit) -> bool {
+                const QString unitFullPath = joinRoot(QStringLiteral("/etc/systemd/system/%1").arg(unit));
+                if (QFileInfo::exists(unitFullPath)) {
+                    QByteArray existing;
+                    if (!readFileContents(unitFullPath, existing) || !existing.contains(kPlasmaQoLMarker)) {
+                        return false;
+                    }
                 }
+                return true;
+            };
+            if (!checkNotForeign(synth.mountUnitName)) {
+                return {.ok = false,
+                        .payload = makeError(
+                            QStringLiteral("Refusing to overwrite non-PlasmaQoL unit: %1").arg(synth.mountUnitName))};
             }
+            unitsCreatedInTx.insert(synth.mountUnitName);
+            if (!synth.automountUnitName.isEmpty()) {
+                if (!checkNotForeign(synth.automountUnitName)) {
+                    return {.ok = false,
+                            .payload = makeError(QStringLiteral("Refusing to overwrite non-PlasmaQoL unit: %1")
+                                                     .arg(synth.automountUnitName))};
+                }
+                unitsCreatedInTx.insert(synth.automountUnitName);
+            }
+            synthesizedPerOp[i] = synth;
         } else if (opName == QLatin1StringView("remove_unit")) {
             mutatesFiles = true;
             const QString unit = opObj.value(QStringLiteral("unit")).toString();
@@ -464,11 +1032,19 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                 }
             }
         } else if (opName == QLatin1StringView("ensure_mount_dir") ||
-                   opName == QLatin1StringView("remove_mount_dir_if_empty")) {
+                   opName == QLatin1StringView("remove_mount_dir_if_empty") ||
+                   opName == QLatin1StringView("unmount_if_mounted")) {
             const QString path = opObj.value(QStringLiteral("path")).toString();
             if (!isValidMountPoint(path)) {
                 return {.ok = false,
                         .payload = makeError(QStringLiteral("Invalid or forbidden mount point: %1").arg(path))};
+            }
+            if (opName == QLatin1StringView("ensure_mount_dir")) {
+                const int uid = opObj.value(QStringLiteral("uid")).toInt(-1);
+                const int gid = opObj.value(QStringLiteral("gid")).toInt(-1);
+                if ((uid != -1 && (uid < 0 || uid > 65534)) || (gid != -1 && (gid < 0 || gid > 65534))) {
+                    return {.ok = false, .payload = makeError(QStringLiteral("Invalid uid/gid in ensure_mount_dir"))};
+                }
             }
         } else if (opName == QLatin1StringView("daemon_reload")) {
             continue;
@@ -485,6 +1061,13 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
             if (lineNo <= 0 || expected.isEmpty() || containsControlOrNewline(expected)) {
                 return {.ok = false, .payload = makeError(QStringLiteral("Invalid comment_fstab_line parameters"))};
             }
+            if (opObj.contains(QStringLiteral("markerDate"))) {
+                const QString dateStr = opObj.value(QStringLiteral("markerDate")).toString();
+                if (!dateStr.isEmpty() && !isValidMarkerDate(dateStr)) {
+                    return {.ok = false,
+                            .payload = makeError(QStringLiteral("Invalid markerDate in comment_fstab_line"))};
+                }
+            }
         } else if (opName == QLatin1StringView("write_polkit_rule")) {
             mutatesFiles = true;
             if (!opObj.value(QStringLiteral("units")).isArray()) {
@@ -495,6 +1078,13 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
             for (const auto& u : units) {
                 if (!u.isString() || !isValidUnitName(u.toString())) {
                     return {.ok = false, .payload = makeError(QStringLiteral("Invalid unit in write_polkit_rule"))};
+                }
+                const QString unitName = u.toString();
+                if (!unitsCreatedInTx.contains(unitName) && !isManagedUnitOnDisk(unitName)) {
+                    return {
+                        .ok = false,
+                        .payload = makeError(
+                            QStringLiteral("Refusing to grant polkit rule for non-PlasmaQoL unit: %1").arg(unitName))};
                 }
             }
         } else if (opName == QLatin1StringView("remove_polkit_rule")) {
@@ -543,6 +1133,7 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
 
     QVector<RollbackEntry> rollbackLog;
     QSet<QString> alreadyTracked;
+    QStringList enabledUnitsInTx;
 
     auto recordBeforeMutation = [&](const QString& systemPath, QString& errOut) -> bool {
         if (alreadyTracked.contains(systemPath)) {
@@ -577,11 +1168,18 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
     };
 
     auto performRollback = [&] {
+        if (isRealRoot()) {
+            for (qsizetype i = enabledUnitsInTx.size() - 1; i >= 0; --i) {
+                QString ignored;
+                runSystemctl({QStringLiteral("disable"), enabledUnitsInTx.at(i)}, ignored);
+            }
+        }
         for (int i = static_cast<int>(rollbackLog.size()) - 1; i >= 0; --i) {
             const RollbackEntry& entry = rollbackLog.at(i);
             if (entry.wasDirectory) {
                 if (!entry.existedBefore) {
-                    QDir().rmdir(entry.fullPath);
+                    const QByteArray encoded = QFile::encodeName(entry.fullPath);
+                    ::rmdir(encoded.constData());
                 }
                 continue;
             }
@@ -595,6 +1193,9 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                 QFile::remove(entry.fullPath);
             }
         }
+        if (!backupDir.isEmpty()) {
+            QDir(backupDir).removeRecursively();
+        }
         if (isRealRoot()) {
             QString ignored;
             runSystemctl({QStringLiteral("daemon-reload")}, ignored);
@@ -603,8 +1204,8 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
 
     // Phase 2: Execute validated operations with automatic rollback on any failure.
     QJsonArray results;
-    for (const auto& opVal : ops) {
-        const QJsonObject opObj = opVal.toObject();
+    for (int opIndex = 0; opIndex < ops.size(); ++opIndex) {
+        const QJsonObject opObj = ops.at(opIndex).toObject();
         const QString opName = opObj.value(QStringLiteral("op")).toString();
         QString opErr;
 
@@ -668,16 +1269,22 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
             }
 
             QByteArray payload = credText.toUtf8();
+            secureZeroString(credText);
+
             if (encrypted) {
                 QByteArray cipherBytes;
-                if (!encryptCredentialsWithSystemdCreds(payload, isRealRoot(), cipherBytes, opErr)) {
+                const bool ok = encryptCredentialsWithSystemdCreds(payload, isRealRoot(), cipherBytes, opErr);
+                secureZeroBytes(payload);
+                if (!ok) {
                     performRollback();
                     return {.ok = false, .payload = makeError(opErr)};
                 }
                 payload = std::move(cipherBytes);
             }
 
-            if (!atomicWriteFile(joinRoot(targetSysPath), payload, 0600, opErr)) {
+            const bool wrote = atomicWriteFile(joinRoot(targetSysPath), payload, 0600, opErr);
+            secureZeroBytes(payload);
+            if (!wrote) {
                 performRollback();
                 return {.ok = false, .payload = makeError(opErr)};
             }
@@ -711,17 +1318,31 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
             }
             results.append(
                 QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
-        } else if (opName == QLatin1StringView("write_unit")) {
-            const QString unit = opObj.value(QStringLiteral("unit")).toString();
-            const QString sysPath = QStringLiteral("/etc/systemd/system/%1").arg(unit);
-            if (!recordBeforeMutation(sysPath, opErr) ||
-                !atomicWriteFile(joinRoot(sysPath), opObj.value(QStringLiteral("content")).toString().toUtf8(), 0644,
-                                 opErr)) {
+        } else if (opName == QLatin1StringView("write_share_units")) {
+            const SynthesizedUnits& synth = synthesizedPerOp.at(opIndex);
+            const QString mountSysPath = QStringLiteral("/etc/systemd/system/%1").arg(synth.mountUnitName);
+            if (!recordBeforeMutation(mountSysPath, opErr) ||
+                !atomicWriteFile(joinRoot(mountSysPath), synth.mountUnitContent.toUtf8(), 0644, opErr)) {
                 performRollback();
                 return {.ok = false, .payload = makeError(opErr)};
             }
-            results.append(
-                QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
+            if (!synth.automountUnitName.isEmpty()) {
+                const QString autoSysPath = QStringLiteral("/etc/systemd/system/%1").arg(synth.automountUnitName);
+                if (!recordBeforeMutation(autoSysPath, opErr) ||
+                    !atomicWriteFile(joinRoot(autoSysPath), synth.automountUnitContent.toUtf8(), 0644, opErr)) {
+                    performRollback();
+                    return {.ok = false, .payload = makeError(opErr)};
+                }
+            }
+            QJsonObject opResult{
+                {QStringLiteral("op"), opName},
+                {QStringLiteral("status"), QStringLiteral("ok")},
+                {QStringLiteral("mountUnit"), synth.mountUnitName},
+            };
+            if (!synth.automountUnitName.isEmpty()) {
+                opResult.insert(QStringLiteral("automountUnit"), synth.automountUnitName);
+            }
+            results.append(opResult);
         } else if (opName == QLatin1StringView("remove_unit")) {
             const QString unit = opObj.value(QStringLiteral("unit")).toString();
             const QString sysPath = QStringLiteral("/etc/systemd/system/%1").arg(unit);
@@ -738,17 +1359,17 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                 QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
         } else if (opName == QLatin1StringView("ensure_mount_dir")) {
             const QString sysPath = opObj.value(QStringLiteral("path")).toString();
-            const QString fullPath = joinRoot(sysPath);
-            const bool existed = QFileInfo::exists(fullPath);
-            if (!existed) {
-                if (!QDir().mkpath(fullPath)) {
-                    performRollback();
-                    return {.ok = false,
-                            .payload = makeError(QStringLiteral("Failed to create mount point: %1").arg(sysPath))};
-                }
+            const int uid = opObj.value(QStringLiteral("uid")).toInt(-1);
+            const int gid = opObj.value(QStringLiteral("gid")).toInt(-1);
+            QStringList createdDirs;
+            if (!ensureMountDirNoFollow(m_rootDir, sysPath, uid, gid, isRealRoot(), createdDirs, opErr)) {
+                performRollback();
+                return {.ok = false, .payload = makeError(opErr)};
+            }
+            for (const QString& dirFull : createdDirs) {
                 rollbackLog.push_back(RollbackEntry{
                     .systemPath = sysPath,
-                    .fullPath = fullPath,
+                    .fullPath = dirFull,
                     .existedBefore = false,
                     .backupCopyPath = {},
                     .originalMode = 0755,
@@ -760,12 +1381,27 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
         } else if (opName == QLatin1StringView("remove_mount_dir_if_empty")) {
             const QString sysPath = opObj.value(QStringLiteral("path")).toString();
             const QString fullPath = joinRoot(sysPath);
-            // Safe by design: ONLY removes directory if completely empty (never rm -rf).
-            if (QFileInfo(fullPath).isDir()) {
-                QDir().rmdir(fullPath);
+            // Safe by design: ONLY removes a real non-symlink directory if completely empty (never rm -rf).
+            struct stat st{};
+            const QByteArray encoded = QFile::encodeName(fullPath);
+            if (::lstat(encoded.constData(), &st) == 0 && S_ISDIR(st.st_mode) && !S_ISLNK(st.st_mode)) {
+                ::rmdir(encoded.constData());
             }
             results.append(
                 QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
+        } else if (opName == QLatin1StringView("unmount_if_mounted")) {
+            const QString sysPath = opObj.value(QStringLiteral("path")).toString();
+            if (!isRealRoot()) {
+                results.append(QJsonObject{{QStringLiteral("op"), opName},
+                                           {QStringLiteral("status"), QStringLiteral("simulated")}});
+            } else {
+                if (!runUmountIfCifsMounted(sysPath, opErr)) {
+                    performRollback();
+                    return {.ok = false, .payload = makeError(opErr)};
+                }
+                results.append(
+                    QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});
+            }
         } else if (opName == QLatin1StringView("comment_fstab_line")) {
             const QString sysPath = QStringLiteral("/etc/fstab");
             const QString fullPath = joinRoot(sysPath);
@@ -783,9 +1419,10 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                         .payload = makeError(
                             QStringLiteral("/etc/fstab line %1 no longer matches expected entry").arg(idx + 1))};
             }
-            const QString dateStr =
-                opObj.value(QStringLiteral("markerDate"))
-                    .toString(QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd")));
+            QString dateStr = opObj.value(QStringLiteral("markerDate")).toString();
+            if (dateStr.isEmpty()) {
+                dateStr = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd"));
+            }
             lines[idx] = QStringLiteral("# moved to PlasmaQoL %1\n# %2").arg(dateStr, lines.at(idx));
             if (!recordBeforeMutation(sysPath, opErr) ||
                 !atomicWriteFile(fullPath, lines.join(QLatin1Char('\n')).toUtf8(), 0644, opErr)) {
@@ -872,14 +1509,18 @@ ExecutionResult HelperEngine::executeTransaction(const QByteArray& rawJson) cons
                                            {QStringLiteral("status"), QStringLiteral("simulated")}});
             } else {
                 QStringList args;
+                const QString unit = opObj.value(QStringLiteral("unit")).toString();
                 if (opName == QLatin1StringView("daemon_reload")) {
                     args = {QStringLiteral("daemon-reload")};
                 } else {
-                    args = {opName, opObj.value(QStringLiteral("unit")).toString()};
+                    args = {opName, unit};
                 }
                 if (!runSystemctl(args, opErr)) {
                     performRollback();
                     return {.ok = false, .payload = makeError(opErr)};
+                }
+                if (opName == QLatin1StringView("enable")) {
+                    enabledUnitsInTx.append(unit);
                 }
                 results.append(
                     QJsonObject{{QStringLiteral("op"), opName}, {QStringLiteral("status"), QStringLiteral("ok")}});

@@ -17,13 +17,14 @@ class Transaction {
 
     void addWriteShareMeta(const QString& shareId, const QJsonObject& shareJson);
     void addRemoveShareMeta(const QString& shareId);
-    void addWriteUnit(const QString& unitName, const QString& content);
+    void addWriteShareUnits(const QJsonObject& shareJson);
     void addRemoveUnit(const QString& unitName);
     void addWriteCredentials(const QString& shareId, const QString& username, const QString& password,
                              const QString& domain, bool encrypted = false);
     void addRemoveCredentials(const QString& shareId);
     void addEnsureMountDir(const QString& mountPoint, int uid, int gid);
     void addRemoveMountDirIfEmpty(const QString& mountPoint);
+    void addUnmountIfMounted(const QString& mountPoint);
     void addDaemonReload();
     void addEnableUnit(const QString& unitName);
     void addDisableUnit(const QString& unitName);

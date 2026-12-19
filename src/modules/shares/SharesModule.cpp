@@ -452,23 +452,35 @@ void SharesModule::applyDraftShares(const QVariantList& drafts, const QString& p
         return;
     }
 
+    QVector<Share> replaced;
+    const ShareEntry* existingEntry = nullptr;
+    if (!editingShareId.isEmpty()) {
+        if (const ShareEntry* existing = findEntryById(editingShareId); existing != nullptr && existing->managed) {
+            existingEntry = existing;
+            replaced.push_back(existing->share);
+        }
+    }
+
     QVector<Share> shares;
     shares.reserve(drafts.size());
     for (const QVariant& item : drafts) {
         Share s = shareFromVariantMap(item.toMap());
+        if (existingEntry != nullptr && !updateCredentials && s.auth.kind == ShareAuth::Kind::Password) {
+            if (s.auth.encryptCredentials != existingEntry->share.auth.encryptCredentials) {
+                Q_EMIT applyFinished(
+                    false, i18n("Re-enter the share password when changing the credential encryption setting."));
+                return;
+            }
+            if (!existingEntry->share.auth.credentialFile.isEmpty()) {
+                s.auth.credentialFile = existingEntry->share.auth.credentialFile;
+            }
+        }
         const ShareValidationResult vr = UnitGenerator::validateShare(s);
         if (!vr.valid) {
             Q_EMIT applyFinished(false, vr.errors.join(QStringLiteral(" ")));
             return;
         }
         shares.push_back(std::move(s));
-    }
-
-    QVector<Share> replaced;
-    if (!editingShareId.isEmpty()) {
-        if (const ShareEntry* existing = findEntryById(editingShareId); existing != nullptr && existing->managed) {
-            replaced.push_back(existing->share);
-        }
     }
 
     Transaction tx = UnitGenerator::buildCreateOrUpdateTransaction(
@@ -778,12 +790,10 @@ void SharesModule::applyImportedShares(const QVariantList& importItems) {
             share.auth.credentialFile.clear();
         }
 
+        const QJsonObject shareJson = share.toJson();
         tx.addEnsureMountDir(share.mountPoint, share.options.uid, share.options.gid);
-        tx.addWriteShareMeta(share.id, share.toJson());
-        tx.addWriteUnit(share.mountUnitName(), UnitGenerator::generateMountUnit(share));
-        if (share.mode == MountMode::Automount) {
-            tx.addWriteUnit(share.automountUnitName(), UnitGenerator::generateAutomountUnit(share));
-        }
+        tx.addWriteShareMeta(share.id, shareJson);
+        tx.addWriteShareUnits(shareJson);
         imported.push_back(share);
     }
 
@@ -1051,6 +1061,7 @@ void SharesModule::takeOverExternalShare(const QString& externalShareId, const Q
 
     Share adopted = entry->share;
     adopted.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    adopted.mountPoint = SettingsStore::normalizeMountBase(adopted.mountPoint);
 
     const bool writeNewCreds = !newPassword.isEmpty() && !adopted.auth.username.isEmpty();
     if (writeNewCreds) {
@@ -1067,9 +1078,9 @@ void SharesModule::takeOverExternalShare(const QString& externalShareId, const Q
 
     Transaction tx(i18n("Take over /etc/fstab share %1", adopted.displayName));
 
-    // Unmount existing mount first before installing managed units.
+    // Unmount existing live CIFS mount (if active) before installing managed units.
     if (entry->inMountInfo) {
-        tx.addStopUnit(adopted.mountUnitName());
+        tx.addUnmountIfMounted(entry->share.mountPoint);
     }
     if (entry->fstabLineNumber > 0) {
         tx.addCommentFstabLine(entry->fstabLineNumber, entry->fstabRawLine,
@@ -1080,12 +1091,10 @@ void SharesModule::takeOverExternalShare(const QString& externalShareId, const Q
                                adopted.auth.encryptCredentials);
     }
 
+    const QJsonObject adoptedJson = adopted.toJson();
     tx.addEnsureMountDir(adopted.mountPoint, adopted.options.uid, adopted.options.gid);
-    tx.addWriteShareMeta(adopted.id, adopted.toJson());
-    tx.addWriteUnit(adopted.mountUnitName(), UnitGenerator::generateMountUnit(adopted));
-    if (adopted.mode == MountMode::Automount) {
-        tx.addWriteUnit(adopted.automountUnitName(), UnitGenerator::generateAutomountUnit(adopted));
-    }
+    tx.addWriteShareMeta(adopted.id, adoptedJson);
+    tx.addWriteShareUnits(adoptedJson);
     tx.addDaemonReload();
 
     if (adopted.mode == MountMode::Automount) {

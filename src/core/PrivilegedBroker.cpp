@@ -11,6 +11,18 @@
 
 namespace PlasmaQoL {
 
+QString PrivilegedBroker::resolveDefaultHelperPath() {
+    QString localPath = QString::fromLatin1(kDefaultHelperPath);
+    if (QFileInfo(localPath).isExecutable()) {
+        return localPath;
+    }
+    QString systemPath = QString::fromLatin1(kSystemHelperPath);
+    if (QFileInfo(systemPath).isExecutable()) {
+        return systemPath;
+    }
+    return localPath;
+}
+
 PrivilegedBroker::PrivilegedBroker(QString helperPath, bool usePkexec, QObject* parent)
     : QObject(parent), m_helperPath(std::move(helperPath)), m_usePkexec(usePkexec) {}
 
@@ -93,6 +105,13 @@ void PrivilegedBroker::executeAsync(const Transaction& transaction) {
         }
     });
 
+    QByteArray txBytes = transaction.toJsonBytes();
+    connect(proc, &QProcess::started, this, [proc, payload = std::move(txBytes)]() mutable {
+        proc->write(payload);
+        payload.fill('\0');
+        proc->closeWriteChannel();
+    });
+
     if (m_usePkexec) {
         const QString pkexec = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
         if (pkexec.isEmpty()) {
@@ -109,11 +128,6 @@ void PrivilegedBroker::executeAsync(const Transaction& transaction) {
         proc->start(pkexec, {m_helperPath});
     } else {
         proc->start(m_helperPath, {});
-    }
-
-    if (proc->waitForStarted(3000)) {
-        proc->write(transaction.toJsonBytes());
-        proc->closeWriteChannel();
     }
 }
 

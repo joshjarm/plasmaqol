@@ -5,6 +5,7 @@
 #include <memory>
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 class KStatusNotifierItem;
@@ -37,7 +38,7 @@ class TrayManager : public QObject {
     SharesModule* m_shares = nullptr;
     SettingsStore* m_settings = nullptr;
     std::unique_ptr<KStatusNotifierItem> m_sni;
-    std::unique_ptr<QMenu> m_menu;
+    QPointer<QMenu> m_menu;
 };
 
 } // namespace PlasmaQoL

@@ -14,9 +14,18 @@ struct ExecutionResult {
     QJsonObject payload;
 };
 
+struct SynthesizedUnits {
+    bool ok = false;
+    QString error;
+    QString mountUnitName;
+    QString mountUnitContent;
+    QString automountUnitName;
+    QString automountUnitContent;
+};
+
 class HelperEngine {
   public:
-    static constexpr int kProtocolVersion = 1;
+    static constexpr int kProtocolVersion = 2;
 
     explicit HelperEngine(const QString& rootDir = QStringLiteral("/"));
 
@@ -27,11 +36,14 @@ class HelperEngine {
     static QString resolveRootFromEnvironment();
     static bool fakeRootSupportEnabled();
 
-    // Validation helpers exposed for unit testing
+    // Validation & unit synthesis helpers exposed for unit testing
     static bool isValidShareId(const QString& shareId);
     static bool isValidUnitName(const QString& unitName);
     static bool isValidMountPoint(const QString& mountPoint);
     static bool isValidBackupId(const QString& backupId);
+    static bool isValidMarkerDate(const QString& markerDate);
+    static bool isValidExtraOption(const QString& option);
+    static SynthesizedUnits synthesizeShareUnits(const QJsonObject& shareObj);
     static QString generatePolkitRuleContent(const QStringList& validatedUnits);
 
   private:

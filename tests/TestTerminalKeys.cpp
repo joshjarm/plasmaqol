@@ -154,6 +154,24 @@ class TestTerminalKeys : public QObject {
         const PlasmaQoL::TerminalImportResult bad =
             PlasmaQoL::TerminalConfigIO::parseImportJson(QByteArrayLiteral(R"({"format":"bad","version":1})"));
         QVERIFY(!bad.ok);
+
+        // Orphan start marker must NOT delete user lines below it on subsequent writes
+        const QString orphanRc = root.filePath(QStringLiteral(".orphan_inputrc"));
+        {
+            QFile f(orphanRc);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("# >>> PlasmaQoL managed block — do not edit manually\n# user custom line must survive\n");
+        }
+        PlasmaQoL::ShellKeybindOptions oneOpt;
+        oneOpt.disableBell = true;
+        QVERIFY(PlasmaQoL::TerminalConfigIO::writeShellKeybinds(orphanRc, bashRc, oneOpt));
+        QVERIFY(PlasmaQoL::TerminalConfigIO::writeShellKeybinds(orphanRc, bashRc, PlasmaQoL::ShellKeybindOptions{}));
+        QVERIFY(readText(orphanRc).contains(QLatin1StringView("# user custom line must survive")));
+
+        // sanitizeProfileFileName("...") must never contain ".."
+        const QString sanitizedDots = PlasmaQoL::TerminalConfigIO::sanitizeProfileFileName(QStringLiteral("..."));
+        QVERIFY(!sanitizedDots.contains(QLatin1StringView("..")));
+        QVERIFY(sanitizedDots.endsWith(QLatin1StringView(".profile")));
     }
 };
 

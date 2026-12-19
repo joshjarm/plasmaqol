@@ -129,7 +129,7 @@ PlasmoidItem {
                 width: ListView.view.width
                 text: modelData.name
                 icon.name: modelData.mounted ? "folder-remote" : "network-server-symbolic"
-                onClicked: execSource.connectSource("xdg-open " + JSON.stringify(modelData.mountPoint))
+                onClicked: Qt.openUrlExternally("file://" + modelData.mountPoint)
             }
 
             PlasmaExtras.PlaceholderMessage {

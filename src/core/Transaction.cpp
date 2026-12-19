@@ -23,11 +23,10 @@ void Transaction::addRemoveShareMeta(const QString& shareId) {
     });
 }
 
-void Transaction::addWriteUnit(const QString& unitName, const QString& content) {
+void Transaction::addWriteShareUnits(const QJsonObject& shareJson) {
     m_ops.append(QJsonObject{
-        {QStringLiteral("op"), QStringLiteral("write_unit")},
-        {QStringLiteral("unit"), unitName},
-        {QStringLiteral("content"), content},
+        {QStringLiteral("op"), QStringLiteral("write_share_units")},
+        {QStringLiteral("share"), shareJson},
     });
 }
 
@@ -69,6 +68,13 @@ void Transaction::addEnsureMountDir(const QString& mountPoint, int uid, int gid)
 void Transaction::addRemoveMountDirIfEmpty(const QString& mountPoint) {
     m_ops.append(QJsonObject{
         {QStringLiteral("op"), QStringLiteral("remove_mount_dir_if_empty")},
+        {QStringLiteral("path"), mountPoint},
+    });
+}
+
+void Transaction::addUnmountIfMounted(const QString& mountPoint) {
+    m_ops.append(QJsonObject{
+        {QStringLiteral("op"), QStringLiteral("unmount_if_mounted")},
         {QStringLiteral("path"), mountPoint},
     });
 }
@@ -142,7 +148,7 @@ void Transaction::addRestoreBackup(const QString& backupId) {
 
 QJsonObject Transaction::toJson() const {
     return {
-        {QStringLiteral("version"), 1},
+        {QStringLiteral("version"), 2},
         {QStringLiteral("description"), m_description},
         {QStringLiteral("ops"), m_ops},
     };
