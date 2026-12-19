@@ -23,8 +23,10 @@ class PrivilegedBroker : public QObject {
 
   public:
     static constexpr auto kDefaultHelperPath = "/usr/local/libexec/plasmaqol/plasmaqol-helper";
+    static constexpr auto kSystemHelperPath = "/usr/libexec/plasmaqol/plasmaqol-helper";
+    static QString resolveDefaultHelperPath();
 
-    explicit PrivilegedBroker(QString helperPath = QString::fromLatin1(kDefaultHelperPath), bool usePkexec = true,
+    explicit PrivilegedBroker(QString helperPath = resolveDefaultHelperPath(), bool usePkexec = true,
                               QObject* parent = nullptr);
 
     bool isHelperInstalled() const;

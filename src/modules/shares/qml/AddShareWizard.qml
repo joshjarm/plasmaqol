@@ -303,6 +303,13 @@ Controls.Dialog {
             return
         }
         if (step === 1) {
+            if (editMode) {
+                if (password.length > 0) {
+                    updateCredentials = true
+                }
+                step = 3
+                return
+            }
             step = 2
             // Auto-enumerate shares if not already fetched by Test connection
             if (discoveredShares.length === 0 && !controller.probeBusy) {
@@ -359,7 +366,7 @@ Controls.Dialog {
     function goBack() {
         errorText = ""
         if (editMode && step === 3) {
-            close()
+            step = 1
             return
         }
         if (step > 0) {
@@ -371,6 +378,8 @@ Controls.Dialog {
     }
 
     onClosed: {
+        password = ""
+        showPassword = false
         controller.stopDiscovery()
     }
 
@@ -2194,7 +2203,7 @@ Controls.Dialog {
 
                 Controls.Button {
                     text: i18n("Back")
-                    enabled: !root.controller.busy && (root.step > 0 && !(root.editMode && root.step === 3))
+                    enabled: !root.controller.busy && root.step > 0
                     onClicked: root.goBack()
                 }
 

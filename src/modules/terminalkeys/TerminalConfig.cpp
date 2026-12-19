@@ -106,7 +106,7 @@ bool upsertManagedBlock(const QString& filePath, const QString& innerSnippet, QS
         existing = QString::fromUtf8(in.readAll());
     }
 
-    // Strip any existing managed block cleanly.
+    // Strip any existing managed block cleanly (handling orphaned start markers without deleting user content).
     QString stripped = existing;
     const qsizetype startIdx = stripped.indexOf(startTag);
     if (startIdx >= 0) {
@@ -121,6 +121,14 @@ bool upsertManagedBlock(const QString& filePath, const QString& innerSnippet, QS
                 ++cutEnd;
             }
             stripped.remove(cutStart, cutEnd - cutStart);
+        } else {
+            qsizetype lineEnd = stripped.indexOf(QLatin1Char('\n'), startIdx);
+            if (lineEnd < 0) {
+                lineEnd = stripped.size();
+            } else {
+                ++lineEnd;
+            }
+            stripped.remove(startIdx, lineEnd - startIdx);
         }
     }
 
@@ -175,7 +183,12 @@ QString TerminalConfigIO::sanitizeProfileFileName(const QString& name) {
     QString clean = name.trimmed();
     clean.replace(QLatin1Char('/'), QLatin1Char('-'));
     clean.replace(QLatin1Char('\\'), QLatin1Char('-'));
-    clean.replace(QStringLiteral(".."), QStringLiteral("_"));
+    while (clean.contains(QLatin1StringView(".."))) {
+        clean.replace(QStringLiteral(".."), QStringLiteral("_"));
+    }
+    while (clean.endsWith(QLatin1Char('.'))) {
+        clean.chop(1);
+    }
     if (clean.isEmpty()) {
         clean = QStringLiteral("Profile");
     }

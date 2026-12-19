@@ -28,15 +28,21 @@ bool AutostartManager::syncStartAtLogin(bool enabled, const QString& execPath) {
         return false;
     }
 
+    QString escapedExec = execPath;
+    escapedExec.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    escapedExec.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    escapedExec.replace(QLatin1Char('$'), QStringLiteral("\\$"));
+    escapedExec.replace(QLatin1Char('`'), QStringLiteral("\\`"));
+
     const QString content = QStringLiteral("[Desktop Entry]\n"
                                            "Type=Application\n"
                                            "Name=PlasmaQoL\n"
                                            "Comment=Monitor KDE Plasma network shares in the system tray\n"
-                                           "Exec=%1 --minimized\n"
+                                           "Exec=\"%1\" --minimized\n"
                                            "Icon=io.github.joshjarm.plasmaqol\n"
                                            "X-KDE-autostart-condition=plasmaqolrc:General:StartAtLogin:false\n"
                                            "Terminal=false\n")
-                                .arg(execPath);
+                                .arg(escapedExec);
     file.write(content.toUtf8());
     return true;
 }

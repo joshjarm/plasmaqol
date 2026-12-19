@@ -69,6 +69,18 @@ class TestUnitGenerator : public QObject {
         share.options.extra = {QStringLiteral("soft"), QStringLiteral("actimeo=30")};
         res = PlasmaQoL::UnitGenerator::validateShare(share);
         QVERIFY(res.valid);
+
+        // Reject newline/control injection in displayName, username, and credentialFile
+        share.displayName = QStringLiteral("Media\nOnFailure=evil.service");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(share).valid);
+        share.displayName = QStringLiteral("Media");
+
+        share.auth.username = QStringLiteral("alice\npassword=hack");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(share).valid);
+        share.auth.username = QStringLiteral("alice");
+
+        share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/x.cred,uid=0");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(share).valid);
     }
 
     void generatedUnitsPassSystemdAnalyzeVerify() {

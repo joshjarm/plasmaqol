@@ -35,6 +35,8 @@ Item {
     Shortcut {
         sequences: [StandardKey.Delete]
         enabled: root.controller && root.controller.selectedShareId.length > 0
+                 && root.controller.activeDetailsShareId.length === 0
+                 && !wizard.visible && !removeDialog.visible && !takeOverDialog.visible
         onActivated: {
             var info = root.controller.shareForEdit(root.controller.selectedShareId)
             if (info && info.id) {
@@ -48,6 +50,8 @@ Item {
     Shortcut {
         sequences: [Qt.Key_Return, Qt.Key_Enter]
         enabled: root.controller && root.controller.selectedShareId.length > 0
+                 && root.controller.activeDetailsShareId.length === 0
+                 && !wizard.visible && !removeDialog.visible && !takeOverDialog.visible
         onActivated: root.controller.openSelectedShare()
     }
 

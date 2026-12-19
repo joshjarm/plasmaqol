@@ -73,6 +73,11 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
         res.errors.append(i18n("Share ID is invalid."));
     }
 
+    if (share.displayName.trimmed().isEmpty() || share.displayName.size() > 128 ||
+        containsControlChars(share.displayName)) {
+        res.errors.append(i18n("Display name cannot be empty or contain control characters."));
+    }
+
     if (share.server.trimmed().isEmpty() || containsControlChars(share.server) ||
         share.server.contains(QLatin1Char('/')) || share.server.contains(QLatin1Char('\\')) ||
         share.server.contains(QLatin1Char(' '))) {
@@ -80,8 +85,19 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
     }
 
     if (share.shareName.trimmed().isEmpty() || containsControlChars(share.shareName) ||
-        share.shareName.contains(QLatin1StringView(".."))) {
+        share.shareName.contains(QLatin1StringView("..")) || share.shareName.contains(QLatin1Char('\\'))) {
         res.errors.append(i18n("Share name cannot be empty or contain '..'."));
+    }
+
+    if (containsControlChars(share.auth.username) || containsControlChars(share.auth.domain)) {
+        res.errors.append(i18n("Username and domain cannot contain control characters."));
+    }
+    if (!share.auth.credentialFile.isEmpty() &&
+        (!share.auth.credentialFile.startsWith(QLatin1Char('/')) || containsControlChars(share.auth.credentialFile) ||
+         share.auth.credentialFile.contains(QLatin1StringView("..")) ||
+         share.auth.credentialFile.contains(QLatin1Char(',')) || share.auth.credentialFile.contains(QLatin1Char(' ')) ||
+         QDir::cleanPath(share.auth.credentialFile) != share.auth.credentialFile)) {
+        res.errors.append(i18n("Credential file path is invalid."));
     }
 
     const QString mp = share.mountPoint;
@@ -274,9 +290,11 @@ Transaction UnitGenerator::buildCreateOrUpdateTransaction(const QVector<Share>& 
 
     for (Share share : shares) {
         if (share.auth.kind == ShareAuth::Kind::Password) {
-            share.auth.credentialFile = share.auth.encryptCredentials
-                                            ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
-                                            : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            if (updateCredentials || share.auth.credentialFile.isEmpty()) {
+                share.auth.credentialFile = share.auth.encryptCredentials
+                                                ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
+                                                : QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(share.id);
+            }
             if (updateCredentials) {
                 tx.addWriteCredentials(share.id, share.auth.username, password, share.auth.domain,
                                        share.auth.encryptCredentials);
@@ -288,13 +306,10 @@ Transaction UnitGenerator::buildCreateOrUpdateTransaction(const QVector<Share>& 
             }
         }
 
+        const QJsonObject shareJson = share.toJson();
         tx.addEnsureMountDir(share.mountPoint, share.options.uid, share.options.gid);
-        tx.addWriteShareMeta(share.id, share.toJson());
-        tx.addWriteUnit(share.mountUnitName(), generateMountUnit(share));
-
-        if (share.mode == MountMode::Automount) {
-            tx.addWriteUnit(share.automountUnitName(), generateAutomountUnit(share));
-        }
+        tx.addWriteShareMeta(share.id, shareJson);
+        tx.addWriteShareUnits(shareJson);
     }
 
     tx.addDaemonReload();

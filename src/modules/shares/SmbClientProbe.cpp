@@ -213,13 +213,24 @@ void SmbClientProbe::probeAsync(const QString& server, bool guest, const QString
             });
             return;
         }
+        const auto stripNewlines = [](QString s) {
+            s.remove(QLatin1Char('\r'));
+            s.remove(QLatin1Char('\n'));
+            return s;
+        };
+        const QString safeUser = stripNewlines(username);
+        const QString safePass = stripNewlines(password);
+        const QString safeDomain = stripNewlines(domain.trimmed());
         tempAuth->setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-        QString content = QStringLiteral("username = %1\npassword = %2\n").arg(username, password);
-        if (!domain.trimmed().isEmpty()) {
-            content.append(QStringLiteral("domain = %1\n").arg(domain.trimmed()));
+        QString content = QStringLiteral("username = %1\npassword = %2\n").arg(safeUser, safePass);
+        if (!safeDomain.isEmpty()) {
+            content.append(QStringLiteral("domain = %1\n").arg(safeDomain));
         }
-        tempAuth->write(content.toUtf8());
+        QByteArray contentBytes = content.toUtf8();
+        tempAuth->write(contentBytes);
         tempAuth->flush();
+        contentBytes.fill('\0');
+        content.fill(QLatin1Char('\0'));
         args.append({QStringLiteral("-A"), tempAuth->fileName()});
     }
 

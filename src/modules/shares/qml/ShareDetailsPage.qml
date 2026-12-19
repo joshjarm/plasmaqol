@@ -334,12 +334,17 @@ Item {
                                                 } else if (act === "retry") {
                                                     root.controller.toggleMount(root.shareId, false)
                                                 } else if (act === "test_connection") {
-                                                    root.controller.testConnection(
-                                                        root.details.server || "",
-                                                        root.details.authKind !== "password",
-                                                        root.details.username || "",
-                                                        "",
-                                                        root.details.domain || "")
+                                                    if (root.details.authKind === "password") {
+                                                        // Test using the stored root-only/encrypted credential file via systemd.
+                                                        root.controller.toggleMount(root.shareId, false)
+                                                    } else {
+                                                        root.controller.testConnection(
+                                                            root.details.server || "",
+                                                            true,
+                                                            "",
+                                                            "",
+                                                            "")
+                                                    }
                                                 } else {
                                                     root.controller.applyQuickFix(root.shareId, act)
                                                 }

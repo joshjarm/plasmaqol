@@ -229,7 +229,11 @@ Controls.ScrollView {
                         checked: root.controller ? !!root.controller.passwordlessEnabled : false
                         onToggled: {
                             if (root.controller) {
-                                root.controller.setPasswordlessMountEnabled(checked)
+                                var desired = checked
+                                checked = Qt.binding(function() {
+                                    return root.controller ? !!root.controller.passwordlessEnabled : false
+                                })
+                                root.controller.setPasswordlessMountEnabled(desired)
                             }
                         }
                     }

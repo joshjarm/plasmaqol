@@ -56,10 +56,18 @@ QStringList splitKConfigTriple(const QString& value) {
     QStringList parts;
     QString current;
     for (qsizetype i = 0; i < value.size(); ++i) {
-        if (value.at(i) == QLatin1Char('\\') && i + 1 < value.size() && value.at(i + 1) == QLatin1Char(',')) {
-            current.append(QLatin1Char(','));
-            ++i;
-            continue;
+        if (value.at(i) == QLatin1Char('\\') && i + 1 < value.size()) {
+            const QChar next = value.at(i + 1);
+            if (next == QLatin1Char('\\')) {
+                current.append(QStringLiteral("\\\\"));
+                ++i;
+                continue;
+            }
+            if (next == QLatin1Char(',')) {
+                current.append(QLatin1Char(','));
+                ++i;
+                continue;
+            }
         }
         if (value.at(i) == QLatin1Char(',') && parts.size() < 2) {
             parts.append(current);

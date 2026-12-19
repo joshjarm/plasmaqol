@@ -228,16 +228,30 @@ bool DesktopEntryIO::writeUserOverride(const QString& userAppsDir, const Desktop
     if (!QFileInfo::exists(destPath)) {
         const QString copySrc =
             !baseEntry.systemBasePath.isEmpty() ? baseEntry.systemBasePath : baseEntry.effectivePath;
-        if (!copySrc.isEmpty() && QFileInfo::exists(copySrc) && !QFile::copy(copySrc, destPath)) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not create local override for %1.", baseEntry.desktopId);
+        if (!copySrc.isEmpty() && QFileInfo::exists(copySrc)) {
+            if (!QFile::copy(copySrc, destPath)) {
+                if (errorOut != nullptr) {
+                    *errorOut = i18n("Could not create local override for %1.", baseEntry.desktopId);
+                }
+                return false;
             }
-            return false;
+            // Copied ostree/Flatpak .desktop files can preserve 0444 read-only mode; ensure writable.
+            QFile::setPermissions(destPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                                                QFileDevice::ReadOther);
         }
     }
 
     KConfig cfg(destPath, KConfig::SimpleConfig);
     KConfigGroup grp = cfg.group(QStringLiteral("Desktop Entry"));
+
+    // Remove localized Name[xx]/Comment[xx] keys copied from system defaults so user edits take effect on all locales.
+    const QStringList existingKeys = grp.keyList();
+    for (const QString& key : existingKeys) {
+        if (key.startsWith(QLatin1StringView("Name[")) || key.startsWith(QLatin1StringView("Comment["))) {
+            grp.deleteEntry(key);
+        }
+    }
+
     grp.writeEntry(QStringLiteral("Type"), QStringLiteral("Application"));
     grp.writeEntry(QStringLiteral("Name"), newName.trimmed());
     if (newComment.trimmed().isEmpty()) {
@@ -245,18 +259,22 @@ bool DesktopEntryIO::writeUserOverride(const QString& userAppsDir, const Desktop
     } else {
         grp.writeEntry(QStringLiteral("Comment"), newComment.trimmed());
     }
-    if (!newIcon.trimmed().isEmpty()) {
+    if (newIcon.trimmed().isEmpty()) {
+        grp.deleteEntry(QStringLiteral("Icon"));
+    } else {
         grp.writeEntry(QStringLiteral("Icon"), newIcon.trimmed());
     }
-    if (!newCategories.isEmpty()) {
-        QStringList cleanCats;
-        for (const QString& c : newCategories) {
-            const QString trimmed = c.trimmed();
-            if (!trimmed.isEmpty()) {
-                cleanCats.append(trimmed);
-            }
+    QStringList cleanCats;
+    for (const QString& c : newCategories) {
+        const QString trimmed = c.trimmed();
+        if (!trimmed.isEmpty()) {
+            cleanCats.append(trimmed);
         }
-        cleanCats.removeDuplicates();
+    }
+    cleanCats.removeDuplicates();
+    if (cleanCats.isEmpty()) {
+        grp.deleteEntry(QStringLiteral("Categories"));
+    } else {
         const QString catsStr = cleanCats.join(QLatin1Char(';')) + QLatin1Char(';');
         grp.writeEntry(QStringLiteral("Categories"), catsStr);
     }
@@ -301,7 +319,7 @@ bool DesktopEntryIO::revertUserOverride(const QString& userAppsDir, const Deskto
 QByteArray DesktopEntryIO::exportOverridesToJson(const QVector<DesktopAppEntry>& entries) {
     QJsonArray arr;
     for (const DesktopAppEntry& e : entries) {
-        if (!e.hasOverride && !e.hidden) {
+        if (!e.hasOverride) {
             continue;
         }
         QJsonArray cats;

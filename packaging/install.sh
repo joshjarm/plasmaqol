@@ -59,16 +59,26 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     run update-desktop-database "${HOME}/.local/share/applications" || true
 fi
 
-echo "==> Installing hardened privileged helper & polkit policy (requires sudo)"
+echo "==> Installing hardened privileged helper (requires sudo)"
 run sudo install -d -o root -g root -m 0755 /usr/local/libexec/plasmaqol
 run sudo install -o root -g root -m 0755 "${HELPER_BIN}" /usr/local/libexec/plasmaqol/plasmaqol-helper
-run sudo install -d -o root -g root -m 0755 /etc/polkit-1/actions
-run sudo install -o root -g root -m 0644 "${ROOT_DIR}/packaging/io.github.joshjarm.plasmaqol.policy" \
-    /etc/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+
+POLICY_INSTALLED=0
+if [ -w /usr/share/polkit-1/actions ] 2>/dev/null || [ ! -f /run/ostree-booted ]; then
+    if run sudo install -o root -g root -m 0644 "${ROOT_DIR}/packaging/io.github.joshjarm.plasmaqol.policy" \
+        /usr/share/polkit-1/actions/io.github.joshjarm.plasmaqol.policy 2>/dev/null; then
+        POLICY_INSTALLED=1
+    fi
+fi
+if [ "${POLICY_INSTALLED}" -eq 0 ]; then
+    echo "    (Read-only /usr detected: skipping /usr/share/polkit-1/actions; pkexec will use its standard admin prompt.)"
+fi
 
 if command -v restorecon >/dev/null 2>&1; then
-    run sudo restorecon -v /usr/local/libexec/plasmaqol/plasmaqol-helper \
-        /etc/polkit-1/actions/io.github.joshjarm.plasmaqol.policy || true
+    run sudo restorecon -v /usr/local/libexec/plasmaqol/plasmaqol-helper || true
+    if [ "${POLICY_INSTALLED}" -eq 1 ]; then
+        run sudo restorecon -v /usr/share/polkit-1/actions/io.github.joshjarm.plasmaqol.policy || true
+    fi
 fi
 
 echo "Done! Launch PlasmaQoL from your application menu or run: plasmaqol"

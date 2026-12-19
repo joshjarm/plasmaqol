@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <QDir>
 #include <QFile>
@@ -12,6 +13,37 @@
 #include "HelperEngine.h"
 #include "Transaction.h"
 
+namespace {
+
+QJsonObject makeValidShareJson(const QString& id, const QString& mountPoint,
+                               const QString& mode = QStringLiteral("automount")) {
+    return QJsonObject{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("displayName"), QStringLiteral("Media")},
+        {QStringLiteral("server"), QStringLiteral("nas.local")},
+        {QStringLiteral("shareName"), QStringLiteral("media")},
+        {QStringLiteral("mountPoint"), mountPoint},
+        {QStringLiteral("mode"), mode},
+        {QStringLiteral("idleTimeoutSec"), 600},
+        {QStringLiteral("auth"),
+         QJsonObject{
+             {QStringLiteral("kind"), QStringLiteral("password")},
+             {QStringLiteral("username"), QStringLiteral("alice")},
+             {QStringLiteral("credentialFile"), QStringLiteral("/etc/plasmaqol/credentials/%1.cred").arg(id)},
+         }},
+        {QStringLiteral("options"),
+         QJsonObject{
+             {QStringLiteral("vers"), QStringLiteral("auto")},
+             {QStringLiteral("cache"), QStringLiteral("strict")},
+             {QStringLiteral("uid"), 1000},
+             {QStringLiteral("gid"), 1000},
+             {QStringLiteral("mountTimeoutSec"), 30},
+         }},
+    };
+}
+
+} // namespace
+
 class TestHelperTransactions : public QObject {
     Q_OBJECT
 
@@ -20,18 +52,16 @@ class TestHelperTransactions : public QObject {
         QTemporaryDir fakeRoot;
         QVERIFY(fakeRoot.isValid());
 
+        const QJsonObject shareJson = makeValidShareJson(QStringLiteral("share-1"), QStringLiteral("/var/mnt/media"));
+
         PlasmaQoL::Transaction tx(QStringLiteral("Add Media share"));
         tx.addEnsureMountDir(QStringLiteral("/var/mnt/media"), 1000, 1000);
         tx.addWriteCredentials(QStringLiteral("share-1"), QStringLiteral("alice"), QStringLiteral("s3cr3t"),
                                QStringLiteral("HOME"));
-        tx.addWriteShareMeta(QStringLiteral("share-1"),
-                             QJsonObject{{QStringLiteral("id"), QStringLiteral("share-1")},
-                                         {QStringLiteral("displayName"), QStringLiteral("Media")}});
-        tx.addWriteUnit(
-            QStringLiteral("var-mnt-media.mount"),
-            QStringLiteral("[Unit]\nX-PlasmaQoL-Id=share-1\n[Mount]\nWhat=//nas/media\nWhere=/var/mnt/media\n"));
+        tx.addWriteShareMeta(QStringLiteral("share-1"), shareJson);
+        tx.addWriteShareUnits(shareJson);
         tx.addDaemonReload();
-        tx.addEnableUnit(QStringLiteral("var-mnt-media.mount"));
+        tx.addEnableUnit(QStringLiteral("var-mnt-media.automount"));
 
         const PlasmaQoL::Helper::HelperEngine engine(fakeRoot.path());
         const auto res = engine.executeTransaction(tx.toJsonBytes());
@@ -39,6 +69,20 @@ class TestHelperTransactions : public QObject {
 
         const QString backupId = res.payload.value(QStringLiteral("backupId")).toString();
         QVERIFY(PlasmaQoL::Helper::HelperEngine::isValidBackupId(backupId));
+
+        // Verify synthesized mount and automount units exist with strict Type=cifs and X-PlasmaQoL-Id
+        const QString mountUnitPath = fakeRoot.filePath(QStringLiteral("etc/systemd/system/var-mnt-media.mount"));
+        const QString autoUnitPath = fakeRoot.filePath(QStringLiteral("etc/systemd/system/var-mnt-media.automount"));
+        QVERIFY(QFileInfo::exists(mountUnitPath));
+        QVERIFY(QFileInfo::exists(autoUnitPath));
+        {
+            QFile f(mountUnitPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString content = QString::fromUtf8(f.readAll());
+            QVERIFY(content.contains(QStringLiteral("X-PlasmaQoL-Id=share-1")));
+            QVERIFY(content.contains(QStringLiteral("Type=cifs\n")));
+            QVERIFY(content.contains(QStringLiteral("Where=/var/mnt/media\n")));
+        }
 
         // Verify credential directory is 0700 and credential file is 0600
         struct stat dirSt{};
@@ -62,7 +106,7 @@ class TestHelperTransactions : public QObject {
         QCOMPARE(static_cast<unsigned int>(backupFilesSt.st_mode & 0777U), 0700U);
     }
 
-    void refusesToOverwriteOrRemoveForeignUnitAndRejectsTraversal() {
+    void refusesToOverwriteOrRemoveForeignUnitAndRejectsInjectionsAndSymlinks() {
         QTemporaryDir fakeRoot;
         QVERIFY(fakeRoot.isValid());
 
@@ -77,15 +121,54 @@ class TestHelperTransactions : public QObject {
 
         const PlasmaQoL::Helper::HelperEngine engine(fakeRoot.path());
 
+        // Cannot overwrite foreign unit via write_share_units
         PlasmaQoL::Transaction overwriteTx(QStringLiteral("Attempt overwrite"));
-        overwriteTx.addWriteUnit(QStringLiteral("var-mnt-foreign.mount"),
-                                 QStringLiteral("[Unit]\nX-PlasmaQoL-Id=evil\n"));
+        overwriteTx.addWriteShareUnits(
+            makeValidShareJson(QStringLiteral("evil"), QStringLiteral("/var/mnt/foreign"), QStringLiteral("manual")));
         QVERIFY(!engine.executeTransaction(overwriteTx.toJsonBytes()).ok);
 
+        // Cannot remove foreign unit
         PlasmaQoL::Transaction deleteTx(QStringLiteral("Attempt remove"));
         deleteTx.addRemoveUnit(QStringLiteral("var-mnt-foreign.mount"));
         QVERIFY(!engine.executeTransaction(deleteTx.toJsonBytes()).ok);
 
+        // Rejects directive injection via newline in displayName
+        QJsonObject injectedShare = makeValidShareJson(QStringLiteral("inj-1"), QStringLiteral("/var/mnt/inj"));
+        injectedShare.insert(QStringLiteral("displayName"), QStringLiteral("Media\nOnFailure=evil.service"));
+        PlasmaQoL::Transaction injectTx(QStringLiteral("Directive injection"));
+        injectTx.addWriteShareUnits(injectedShare);
+        QVERIFY(!engine.executeTransaction(injectTx.toJsonBytes()).ok);
+
+        // Rejects fstab markerDate newline injection (S2)
+        PlasmaQoL::Transaction fstabInjTx(QStringLiteral("fstab markerDate injection"));
+        fstabInjTx.addCommentFstabLine(1, QStringLiteral("//nas/a /var/mnt/a cifs guest 0 0"),
+                                       QStringLiteral("2026-12-19\n//evil/root /etc cifs guest 0 0"));
+        QVERIFY(!engine.executeTransaction(fstabInjTx.toJsonBytes()).ok);
+
+        // Rejects forbidden system prefixes (S3)
+        QVERIFY(!PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/root/.ssh")));
+        QVERIFY(!PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/run/systemd/test")));
+        QVERIFY(!PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/tmp/evil")));
+        QVERIFY(!PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/var/lib/evil")));
+        QVERIFY(!PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/var/roothome/evil")));
+        QVERIFY(PlasmaQoL::Helper::HelperEngine::isValidMountPoint(QStringLiteral("/var/mnt/media")));
+
+        // Rejects symlink traversal in ensure_mount_dir (S3)
+        QVERIFY(QDir().mkpath(fakeRoot.filePath(QStringLiteral("var/mnt"))));
+        const QString targetDir = fakeRoot.filePath(QStringLiteral("etc"));
+        QVERIFY(QDir().mkpath(targetDir));
+        const QString symlinkPath = fakeRoot.filePath(QStringLiteral("var/mnt/linkdir"));
+        QCOMPARE(::symlink(QFile::encodeName(targetDir).constData(), QFile::encodeName(symlinkPath).constData()), 0);
+        PlasmaQoL::Transaction symlinkTx(QStringLiteral("Symlink escape"));
+        symlinkTx.addEnsureMountDir(QStringLiteral("/var/mnt/linkdir/pwn"), 1000, 1000);
+        QVERIFY(!engine.executeTransaction(symlinkTx.toJsonBytes()).ok);
+
+        // Rejects foreign units in write_polkit_rule (S4)
+        PlasmaQoL::Transaction polkitTx(QStringLiteral("Foreign polkit unit"));
+        polkitTx.addWritePolkitRule({QStringLiteral("var-mnt-foreign.mount")});
+        QVERIFY(!engine.executeTransaction(polkitTx.toJsonBytes()).ok);
+
+        // Rejects path traversal and newline credential injection
         PlasmaQoL::Transaction traversalTx(QStringLiteral("Path traversal"));
         traversalTx.addEnsureMountDir(QStringLiteral("/var/mnt/../../etc/pwn"), 1000, 1000);
         QVERIFY(!engine.executeTransaction(traversalTx.toJsonBytes()).ok);
@@ -96,11 +179,10 @@ class TestHelperTransactions : public QObject {
         QVERIFY(!engine.executeTransaction(newlineCredTx.toJsonBytes()).ok);
     }
 
-    void rollsBackAllChangesWhenLaterOperationFails() {
+    void rollsBackAllChangesAndCleansBackupDirWhenLaterOperationFails() {
         QTemporaryDir fakeRoot;
         QVERIFY(fakeRoot.isValid());
 
-        // Pre-populate an existing fstab so comment_fstab_line fails on mismatch AFTER writing a unit
         const QString etcDir = fakeRoot.filePath(QStringLiteral("etc"));
         QVERIFY(QDir().mkpath(etcDir));
         {
@@ -110,8 +192,8 @@ class TestHelperTransactions : public QObject {
         }
 
         PlasmaQoL::Transaction tx(QStringLiteral("Failing tx"));
-        tx.addWriteUnit(QStringLiteral("var-mnt-rollback.mount"),
-                        QStringLiteral("[Unit]\nX-PlasmaQoL-Id=rb-1\n[Mount]\n"));
+        tx.addWriteShareUnits(
+            makeValidShareJson(QStringLiteral("rb-1"), QStringLiteral("/var/mnt/rollback"), QStringLiteral("manual")));
         tx.addWriteCredentials(QStringLiteral("rb-1"), QStringLiteral("bob"), QStringLiteral("pw"), QString());
         // This op will fail at runtime because line 1 does not match expectedLine:
         tx.addCommentFstabLine(1, QStringLiteral("//wrong/line /var/mnt/x cifs guest 0 0"),
@@ -121,9 +203,11 @@ class TestHelperTransactions : public QObject {
         const auto res = engine.executeTransaction(tx.toJsonBytes());
         QVERIFY(!res.ok);
 
-        // Both newly created files must have been rolled back!
+        // Both newly created files AND the partial backup directory must have been cleaned up!
         QVERIFY(!QFileInfo::exists(fakeRoot.filePath(QStringLiteral("etc/systemd/system/var-mnt-rollback.mount"))));
         QVERIFY(!QFileInfo::exists(fakeRoot.filePath(QStringLiteral("etc/plasmaqol/credentials/rb-1.cred"))));
+        const QDir backupsDir(fakeRoot.filePath(QStringLiteral("etc/plasmaqol/backups")));
+        QVERIFY(backupsDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty());
     }
 
     void removesOnlyEmptyMountDirAndSupportsFstabCommentPolkitAndRestore() {
@@ -152,7 +236,9 @@ class TestHelperTransactions : public QObject {
         const PlasmaQoL::Helper::HelperEngine engine(fakeRoot.path());
 
         PlasmaQoL::Transaction tx(QStringLiteral("Take over + polkit"));
+        tx.addUnmountIfMounted(QStringLiteral("/var/mnt/nas"));
         tx.addCommentFstabLine(2, fstabLine, QStringLiteral("2026-12-18"));
+        tx.addWriteShareUnits(makeValidShareJson(QStringLiteral("nas-1"), QStringLiteral("/var/mnt/nas")));
         tx.addWritePolkitRule({QStringLiteral("var-mnt-nas.mount"), QStringLiteral("var-mnt-nas.automount")});
         tx.addRemoveMountDirIfEmpty(QStringLiteral("/var/mnt/keepme"));
         const auto res = engine.executeTransaction(tx.toJsonBytes());

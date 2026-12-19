@@ -33,8 +33,8 @@ void TrayManager::setEnabled(bool enabled) {
     }
 
     if (!enabled) {
+        // KStatusNotifierItem owns the context QMenu and deletes it on destruction.
         m_sni.reset();
-        m_menu.reset();
         return;
     }
 
@@ -48,8 +48,9 @@ void TrayManager::setEnabled(bool enabled) {
     connect(m_sni.get(), &KStatusNotifierItem::activateRequested, this,
             [this](bool /*active*/, const QPoint& /*pos*/) { Q_EMIT openWindowRequested(); });
 
-    m_menu = std::make_unique<QMenu>();
-    m_sni->setContextMenu(m_menu.get());
+    auto* menu = new QMenu();
+    m_menu = menu;
+    m_sni->setContextMenu(menu);
     rebuildMenu();
 }
 
@@ -93,7 +94,9 @@ void TrayManager::rebuildMenu() {
             } else if (isMounted) {
                 dot = QStringLiteral("● ");
             }
-            auto* sub = m_menu->addMenu(dot + i18n("%1 (%2)", name, statusLabel));
+            QString escapedName = name;
+            escapedName.replace(QLatin1Char('&'), QStringLiteral("&&"));
+            auto* sub = m_menu->addMenu(dot + i18n("%1 (%2)", escapedName, statusLabel));
 
             if (isProblem) {
                 auto* fixAct = sub->addAction(QIcon::fromTheme(QStringLiteral("tools-wizard")), i18n("Fix…"));
