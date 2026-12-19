@@ -54,6 +54,6 @@ jobs:
         run: |
           bash -n packaging/install.sh packaging/uninstall.sh
           python3 -c 'import xml.etree.ElementTree as ET; ET.parse("packaging/io.github.joshjarm.plasmaqol.policy")'
-          printf '{"version":1,"ops":[{"op":"ping"}]}\n' \
+          printf '{"version":2,"ops":[{"op":"ping"}]}\n' \
             | PLASMAQOL_ROOT=/tmp ./build/release/bin/plasmaqol-helper \
             | grep -q '"fakeRootEnabled":false'
