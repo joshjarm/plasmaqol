@@ -1,6 +1,6 @@
 # PlasmaQoL
 
-[![CI](https://github.com/joshjarm/plasmaqol-smb-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/joshjarm/plasmaqol-smb-manager/actions/workflows/ci.yml)
+[![CI](https://github.com/joshjarm/plasmaqol/actions/workflows/ci.yml/badge.svg)](https://github.com/joshjarm/plasmaqol/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).

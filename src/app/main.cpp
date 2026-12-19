@@ -44,8 +44,8 @@ int main(int argc, char* argv[]) {
     KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral("0.1.0"),
                          i18n("Quality-of-life suite for KDE Plasma 6"), KAboutLicense::GPL_V3, i18n("© 2026 Joshua J"),
                          i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic). Module #1: Network Shares."),
-                         QStringLiteral("https://github.com/joshjarm/plasmaqol-smb-manager"),
-                         QStringLiteral("https://github.com/joshjarm/plasmaqol-smb-manager/issues"));
+                         QStringLiteral("https://github.com/joshjarm/plasmaqol"),
+                         QStringLiteral("https://github.com/joshjarm/plasmaqol/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("joshjarm.github.io"));
     aboutData.setDesktopFileName(QStringLiteral("io.github.joshjarm.plasmaqol"));
     KAboutData::setApplicationData(aboutData);

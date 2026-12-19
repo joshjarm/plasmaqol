@@ -4,7 +4,7 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <vendor>PlasmaQoL</vendor>
-  <vendor_url>https://github.com/joshjarm/plasmaqol-smb-manager</vendor_url>
+  <vendor_url>https://github.com/joshjarm/plasmaqol</vendor_url>
 
   <action id="io.github.joshjarm.plasmaqol.helper">
     <description>Apply PlasmaQoL Network Share changes</description>

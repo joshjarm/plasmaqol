@@ -4,7 +4,7 @@ Release:        1%{?dist}
 Summary:        Quality-of-life suite for KDE Plasma 6 (Network Shares SMB/CIFS manager)
 
 License:        GPL-3.0-or-later
-URL:            https://github.com/joshjarm/plasmaqol-smb-manager
+URL:            https://github.com/joshjarm/plasmaqol
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires:  cmake >= 3.24
@@ -43,7 +43,7 @@ mount manager powered by systemd mount/automount units and a minimal auditable
 polkit helper.
 
 %prep
-%autosetup -n %{name}-smb-manager-%{version}
+%autosetup -n %{name}-%{version}
 
 %build
 %cmake -GNinja \
