@@ -30,6 +30,8 @@ class DesktopGridModule : public QObject {
     Q_PROPERTY(QVariantList tilingPresets READ tilingPresets CONSTANT)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
     Q_PROPERTY(int profileCount READ profileCount NOTIFY profilesChanged)
+    Q_PROPERTY(QVariantList resizePresets READ resizePresets NOTIFY resizePresetsChanged)
+    Q_PROPERTY(int resizePresetCount READ resizePresetCount NOTIFY resizePresetsChanged)
 
   public:
     explicit DesktopGridModule(ModuleRegistry* registry = nullptr, QString kwinRcPath = QString(),
@@ -47,6 +49,8 @@ class DesktopGridModule : public QObject {
     QVariantList tilingPresets() const;
     QVariantList profiles() const { return m_profilesVariant; }
     int profileCount() const { return static_cast<int>(m_profiles.size()); }
+    QVariantList resizePresets() const { return m_resizePresetsVariant; }
+    int resizePresetCount() const { return static_cast<int>(m_resizePresets.size()); }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool setRows(int rows);
@@ -64,9 +68,15 @@ class DesktopGridModule : public QObject {
     Q_INVOKABLE QVariantMap exportProfilesToFile(const QString& filePathOrUrl) const;
     Q_INVOKABLE QVariantMap importProfilesFromFile(const QString& filePathOrUrl);
 
+    // Easy Window Resize: custom window size presets bound to global hotkeys
+    Q_INVOKABLE bool saveResizePreset(const QVariantMap& presetData);
+    Q_INVOKABLE bool deleteResizePreset(const QString& presetId);
+    Q_INVOKABLE bool applyResizePresetsToKWin();
+
   Q_SIGNALS:
     void stateChanged();
     void profilesChanged();
+    void resizePresetsChanged();
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
@@ -77,10 +87,13 @@ class DesktopGridModule : public QObject {
     bool reconfigureKWin() const;
     void rebuildDesktopVariantList();
     void rebuildProfilesVariantList();
+    void rebuildResizePresetsVariantList();
 
     ModuleRegistry* m_registry = nullptr;
     QString m_kwinRcPath;
     QString m_profilesPath;
+    QString m_resizePresetsPath;
+    QString m_kwinScriptsDir;
     bool m_useDbus = true;
 
     QFileSystemWatcher m_watcher;
@@ -91,6 +104,9 @@ class DesktopGridModule : public QObject {
 
     QVector<DesktopGridProfile> m_profiles;
     QVariantList m_profilesVariant;
+
+    QVector<WindowResizePreset> m_resizePresets;
+    QVariantList m_resizePresetsVariant;
 };
 
 } // namespace PlasmaQoL

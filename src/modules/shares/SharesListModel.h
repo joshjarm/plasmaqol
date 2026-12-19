@@ -47,6 +47,7 @@ class SharesListModel : public QAbstractListModel {
         AllowedNetworksRole,
         NetworkAllowedRole,
         NetworkStatusNoteRole,
+        ReadOnlyRole,
     };
 
     explicit SharesListModel(bool managedOnly, QObject* parent = nullptr);

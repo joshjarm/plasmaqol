@@ -108,6 +108,8 @@ QVariant SharesListModel::data(const QModelIndex& index, int role) const {
         return entry.networkAllowed;
     case NetworkStatusNoteRole:
         return entry.networkStatusNote;
+    case ReadOnlyRole:
+        return entry.share.options.readOnly;
     default:
         return {};
     }
@@ -145,6 +147,7 @@ QHash<int, QByteArray> SharesListModel::roleNames() const {
         {AllowedNetworksRole, QByteArrayLiteral("allowedNetworks")},
         {NetworkAllowedRole, QByteArrayLiteral("networkAllowed")},
         {NetworkStatusNoteRole, QByteArrayLiteral("networkStatusNote")},
+        {ReadOnlyRole, QByteArrayLiteral("readOnly")},
     };
 }
 

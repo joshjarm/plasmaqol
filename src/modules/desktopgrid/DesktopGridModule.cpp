@@ -110,6 +110,15 @@ DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPat
     connectDbusSignals();
     m_profiles = DesktopGridIO::loadProfiles(m_profilesPath);
     rebuildProfilesVariantList();
+
+    const QFileInfo profFi(m_profilesPath);
+    m_resizePresetsPath = profFi.dir().filePath(QStringLiteral("window-resize-presets.json"));
+    const QString dataLoc = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    m_kwinScriptsDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/scripts"))
+                                                       : profFi.dir().filePath(QStringLiteral("kwin-scripts"));
+    m_resizePresets = DesktopGridIO::loadResizePresets(m_resizePresetsPath);
+    rebuildResizePresetsVariantList();
+
     refresh();
 }
 
@@ -764,6 +773,121 @@ QVariantMap DesktopGridModule::importProfilesFromFile(const QString& filePathOrU
         {QStringLiteral("ok"), true},
         {QStringLiteral("imported"), imported},
     };
+}
+
+void DesktopGridModule::rebuildResizePresetsVariantList() {
+    QVariantList list;
+    list.reserve(m_resizePresets.size());
+    for (const WindowResizePreset& p : m_resizePresets) {
+        const QString dimLabel = p.percentage ? QStringLiteral("%1% × %2%").arg(p.width).arg(p.height)
+                                              : QStringLiteral("%1 × %2 px").arg(p.width).arg(p.height);
+        list.append(QVariantMap{
+            {QStringLiteral("id"), p.id},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("width"), p.width},
+            {QStringLiteral("height"), p.height},
+            {QStringLiteral("percentage"), p.percentage},
+            {QStringLiteral("position"), p.position},
+            {QStringLiteral("shortcut"), p.shortcut},
+            {QStringLiteral("dimensionLabel"), dimLabel},
+        });
+    }
+    m_resizePresetsVariant = std::move(list);
+}
+
+bool DesktopGridModule::saveResizePreset(const QVariantMap& presetData) {
+    WindowResizePreset preset;
+    preset.id = presetData.value(QStringLiteral("id")).toString().trimmed();
+    if (preset.id.isEmpty()) {
+        preset.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    preset.name = presetData.value(QStringLiteral("name")).toString().trimmed();
+    if (preset.name.isEmpty()) {
+        Q_EMIT statusBannerRequested(i18n("Preset name cannot be empty."), true);
+        return false;
+    }
+    preset.percentage = presetData.value(QStringLiteral("percentage"), false).toBool();
+    preset.width = preset.percentage ? std::clamp(presetData.value(QStringLiteral("width"), 50).toInt(), 10, 100)
+                                     : std::clamp(presetData.value(QStringLiteral("width"), 1280).toInt(), 200, 7680);
+    preset.height = preset.percentage ? std::clamp(presetData.value(QStringLiteral("height"), 80).toInt(), 10, 100)
+                                      : std::clamp(presetData.value(QStringLiteral("height"), 720).toInt(), 200, 4320);
+    preset.position = presetData.value(QStringLiteral("position"), QStringLiteral("center")).toString().trimmed();
+    if (preset.position.isEmpty()) {
+        preset.position = QStringLiteral("center");
+    }
+    preset.shortcut = presetData.value(QStringLiteral("shortcut")).toString().trimmed();
+
+    bool replaced = false;
+    for (WindowResizePreset& existing : m_resizePresets) {
+        if (existing.id == preset.id) {
+            existing = preset;
+            replaced = true;
+            break;
+        }
+    }
+    if (!replaced) {
+        m_resizePresets.push_back(preset);
+    }
+
+    QString err;
+    if (!DesktopGridIO::saveResizePresets(m_resizePresetsPath, m_resizePresets, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    rebuildResizePresetsVariantList();
+    Q_EMIT resizePresetsChanged();
+    return applyResizePresetsToKWin();
+}
+
+bool DesktopGridModule::deleteResizePreset(const QString& presetId) {
+    const qsizetype removed =
+        m_resizePresets.removeIf([&presetId](const WindowResizePreset& p) { return p.id == presetId; });
+    if (removed == 0) {
+        return false;
+    }
+
+    QString err;
+    if (!DesktopGridIO::saveResizePresets(m_resizePresetsPath, m_resizePresets, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    rebuildResizePresetsVariantList();
+    Q_EMIT resizePresetsChanged();
+    return applyResizePresetsToKWin();
+}
+
+bool DesktopGridModule::applyResizePresetsToKWin() {
+    QString err;
+    if (!DesktopGridIO::installResizeKWinScript(m_kwinScriptsDir, m_kwinRcPath, m_resizePresets, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    if (m_useDbus) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            // Unload existing script instance (if loaded) and restart KWin scripting so updated hotkeys take effect.
+            QDBusMessage unloadMsg = QDBusMessage::createMethodCall(
+                QString::fromLatin1(kKWinService), QStringLiteral("/Scripting"),
+                QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("unloadScript"));
+            unloadMsg << QString::fromLatin1(DesktopGridIO::kResizeScriptPluginId);
+            bus.call(unloadMsg, QDBus::Block, 1500);
+
+            reconfigureKWin();
+
+            QDBusMessage startMsg =
+                QDBusMessage::createMethodCall(QString::fromLatin1(kKWinService), QStringLiteral("/Scripting"),
+                                               QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("start"));
+            bus.asyncCall(startMsg);
+        }
+    }
+
+    Q_EMIT statusBannerRequested(i18np("Applied 1 Easy Window Resize hotkey preset to KWin.",
+                                       "Applied %1 Easy Window Resize hotkey presets to KWin.", m_resizePresets.size()),
+                                 false);
+    return true;
 }
 
 } // namespace PlasmaQoL

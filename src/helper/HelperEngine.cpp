@@ -785,6 +785,8 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
         }
         mountOpts.append(QStringLiteral("uid=%1").arg(uid));
         mountOpts.append(QStringLiteral("gid=%1").arg(gid));
+        mountOpts.append(QStringLiteral("forceuid"));
+        mountOpts.append(QStringLiteral("forcegid"));
         mountOpts.append(QStringLiteral("iocharset=utf8"));
         if (vers != QLatin1StringView("auto")) {
             mountOpts.append(QStringLiteral("vers=%1").arg(vers));

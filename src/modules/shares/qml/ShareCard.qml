@@ -29,6 +29,7 @@ Rectangle {
     required property string wolMac
     required property bool networkAllowed
     required property string networkStatusNote
+    property bool readOnly: false
 
     property bool selected: false
 
@@ -178,6 +179,29 @@ Rectangle {
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     Layout.maximumWidth: 260
+                }
+
+                Rectangle {
+                    visible: root.readOnly
+                    radius: 4
+                    implicitHeight: 19
+                    implicitWidth: roTagLbl.implicitWidth + 10
+                    color: Qt.rgba(Kirigami.Theme.neutralTextColor.r,
+                                   Kirigami.Theme.neutralTextColor.g,
+                                   Kirigami.Theme.neutralTextColor.b, 0.16)
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.neutralTextColor.r,
+                                          Kirigami.Theme.neutralTextColor.g,
+                                          Kirigami.Theme.neutralTextColor.b, 0.4)
+
+                    Controls.Label {
+                        id: roTagLbl
+                        anchors.centerIn: parent
+                        text: i18n("Read-only")
+                        font.pixelSize: 11
+                        font.weight: Font.Medium
+                        color: Kirigami.Theme.neutralTextColor
+                    }
                 }
 
                 Rectangle {

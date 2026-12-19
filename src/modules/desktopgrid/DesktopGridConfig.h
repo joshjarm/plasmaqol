@@ -35,6 +35,16 @@ struct DesktopGridProfile {
     int tilePadding = 4;
 };
 
+struct WindowResizePreset {
+    QString id;
+    QString name;
+    int width = 1280;
+    int height = 720;
+    bool percentage = false;                     // false = px, true = % of monitor work area
+    QString position = QStringLiteral("center"); // "center" | "keep" | "left" | "right" | "top-left" | "top-right"
+    QString shortcut;                            // e.g. "Meta+Alt+1"
+};
+
 struct DesktopGridState {
     int rows = 1;
     bool wrapAround = false;
@@ -86,6 +96,16 @@ class DesktopGridIO {
     /// Portable JSON export/import for saved profiles.
     static QByteArray exportProfilesToJson(const QVector<DesktopGridProfile>& profiles);
     static DesktopGridImportResult parseProfilesJson(const QByteArray& jsonBytes);
+
+    /// Easy Window Resize: custom window size presets bound to KWin 6 global hotkeys.
+    static constexpr const char* kResizeScriptPluginId = "plasmaqol-easy-resize";
+    static QVector<WindowResizePreset> builtInResizePresets();
+    static QVector<WindowResizePreset> loadResizePresets(const QString& presetsPath);
+    static bool saveResizePresets(const QString& presetsPath, const QVector<WindowResizePreset>& presets,
+                                  QString* errorOut = nullptr);
+    static QString generateResizeKWinScript(const QVector<WindowResizePreset>& presets);
+    static bool installResizeKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
+                                        const QVector<WindowResizePreset>& presets, QString* errorOut = nullptr);
 };
 
 } // namespace PlasmaQoL

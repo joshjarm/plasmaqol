@@ -798,6 +798,149 @@ Item {
                         }
                     }
                 }
+
+                // ===== SECTION 4: EASY WINDOW RESIZE (CUSTOM SIZE-TO-HOTKEY PRESETS) =====
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 26
+                    Layout.rightMargin: 26
+                    implicitHeight: resizeCol.implicitHeight + 32
+                    radius: 8
+                    color: Kirigami.Theme.alternateBackgroundColor
+                    border.width: 1
+                    border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                          Kirigami.Theme.textColor.g,
+                                          Kirigami.Theme.textColor.b, 0.12)
+
+                    ColumnLayout {
+                        id: resizeCol
+                        anchors.fill: parent
+                        anchors.margins: 16
+                        spacing: 12
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Controls.Label {
+                                    text: i18n("Easy Window Resize (Size-to-Hotkey Presets)")
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Controls.Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 12
+                                    color: Kirigami.Theme.disabledTextColor
+                                    text: i18n("Configure custom window dimensions (px or %) and bind each size to a global KWin 6 hotkey so pressing a shortcut instantly resizes and aligns the active window.")
+                                }
+                            }
+
+                            Controls.Button {
+                                text: i18n("Add Size Preset")
+                                icon.name: "list-add"
+                                onClicked: {
+                                    resizePresetDialog.presetId = ""
+                                    resizePresetDialog.presetName = ""
+                                    resizePresetDialog.widthVal = 1280
+                                    resizePresetDialog.heightVal = 720
+                                    resizePresetDialog.isPercentage = false
+                                    resizePresetDialog.positionVal = "center"
+                                    resizePresetDialog.shortcutVal = "Meta+Alt+6"
+                                    resizePresetDialog.open()
+                                }
+                            }
+
+                            Controls.Button {
+                                text: i18n("Apply to KWin")
+                                icon.name: "dialog-ok-apply"
+                                onClicked: root.controller.applyResizePresetsToKWin()
+                            }
+                        }
+
+                        Repeater {
+                            model: root.controller.resizePresets
+                            delegate: Rectangle {
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: resizeRow.implicitHeight + 16
+                                radius: 6
+                                color: Kirigami.Theme.backgroundColor
+                                border.width: 1
+                                border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                                      Kirigami.Theme.textColor.g,
+                                                      Kirigami.Theme.textColor.b, 0.1)
+
+                                RowLayout {
+                                    id: resizeRow
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    spacing: 10
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Controls.Label {
+                                            font.weight: Font.Medium
+                                            text: modelData.name
+                                        }
+
+                                        Controls.Label {
+                                            font.pixelSize: 12
+                                            color: Kirigami.Theme.disabledTextColor
+                                            text: i18n("%1 · Align: %2", modelData.dimensionLabel, modelData.position)
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: (modelData.shortcut || "").length > 0
+                                        radius: 4
+                                        implicitHeight: 22
+                                        implicitWidth: keyLbl.implicitWidth + 12
+                                        color: Qt.rgba(Kirigami.Theme.highlightColor.r,
+                                                       Kirigami.Theme.highlightColor.g,
+                                                       Kirigami.Theme.highlightColor.b, 0.16)
+                                        Controls.Label {
+                                            id: keyLbl
+                                            anchors.centerIn: parent
+                                            font.family: "monospace"
+                                            font.pixelSize: 11
+                                            text: modelData.shortcut
+                                        }
+                                    }
+
+                                    Controls.ToolButton {
+                                        icon.name: "document-edit"
+                                        Controls.ToolTip.visible: hovered
+                                        Controls.ToolTip.text: i18n("Edit size preset")
+                                        onClicked: {
+                                            resizePresetDialog.presetId = modelData.id
+                                            resizePresetDialog.presetName = modelData.name
+                                            resizePresetDialog.widthVal = modelData.width
+                                            resizePresetDialog.heightVal = modelData.height
+                                            resizePresetDialog.isPercentage = !!modelData.percentage
+                                            resizePresetDialog.positionVal = modelData.position || "center"
+                                            resizePresetDialog.shortcutVal = modelData.shortcut || ""
+                                            resizePresetDialog.open()
+                                        }
+                                    }
+
+                                    Controls.ToolButton {
+                                        icon.name: "edit-delete"
+                                        Controls.ToolTip.visible: hovered
+                                        Controls.ToolTip.text: i18n("Delete size preset")
+                                        onClicked: root.controller.deleteResizePreset(modelData.id)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -841,6 +984,110 @@ Item {
                     text: i18n("Live sync via org.kde.KWin /VirtualDesktopManager & ~/.config/kwinrc")
                 }
             }
+        }
+    }
+
+    Controls.Dialog {
+        id: resizePresetDialog
+        property string presetId: ""
+        property string presetName: ""
+        property int widthVal: 1280
+        property int heightVal: 720
+        property bool isPercentage: false
+        property string positionVal: "center"
+        property string shortcutVal: "Meta+Alt+1"
+
+        readonly property var positionOptions: ["center", "left", "right", "top-left", "top-right", "keep"]
+
+        title: presetId.length > 0 ? i18n("Edit Window Size Preset") : i18n("Add Window Size Preset")
+        modal: true
+        anchors.centerIn: Controls.Overlay.overlay
+        width: 440
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Ok
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            Controls.Label { text: i18n("Preset name:"); font.weight: Font.Medium }
+            Controls.TextField {
+                Layout.fillWidth: true
+                placeholderText: i18n("e.g. Coding 1440×900")
+                text: resizePresetDialog.presetName
+                onTextEdited: resizePresetDialog.presetName = text
+            }
+
+            Controls.CheckBox {
+                text: i18n("Use percentage of monitor work area (%) instead of pixels")
+                checked: resizePresetDialog.isPercentage
+                onToggled: {
+                    resizePresetDialog.isPercentage = checked
+                    if (checked && resizePresetDialog.widthVal > 100) {
+                        resizePresetDialog.widthVal = 60
+                        resizePresetDialog.heightVal = 90
+                    } else if (!checked && resizePresetDialog.widthVal <= 100) {
+                        resizePresetDialog.widthVal = 1280
+                        resizePresetDialog.heightVal = 720
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label { text: i18n("Width:") }
+                Controls.SpinBox {
+                    from: resizePresetDialog.isPercentage ? 10 : 200
+                    to: resizePresetDialog.isPercentage ? 100 : 7680
+                    stepSize: resizePresetDialog.isPercentage ? 5 : 40
+                    editable: true
+                    value: resizePresetDialog.widthVal
+                    onValueModified: resizePresetDialog.widthVal = value
+                }
+
+                Controls.Label { text: i18n("Height:") }
+                Controls.SpinBox {
+                    from: resizePresetDialog.isPercentage ? 10 : 200
+                    to: resizePresetDialog.isPercentage ? 100 : 4320
+                    stepSize: resizePresetDialog.isPercentage ? 5 : 40
+                    editable: true
+                    value: resizePresetDialog.heightVal
+                    onValueModified: resizePresetDialog.heightVal = value
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                Controls.Label { text: i18n("Alignment:") }
+                Controls.ComboBox {
+                    Layout.fillWidth: true
+                    model: resizePresetDialog.positionOptions
+                    currentIndex: Math.max(0, resizePresetDialog.positionOptions.indexOf(resizePresetDialog.positionVal))
+                    onActivated: function(idx) { resizePresetDialog.positionVal = resizePresetDialog.positionOptions[idx] }
+                }
+            }
+
+            Controls.Label { text: i18n("Global hotkey (KWin shortcut):"); font.weight: Font.Medium }
+            Controls.TextField {
+                Layout.fillWidth: true
+                placeholderText: i18n("e.g. Meta+Alt+1 or Ctrl+Alt+R")
+                text: resizePresetDialog.shortcutVal
+                onTextEdited: resizePresetDialog.shortcutVal = text
+            }
+        }
+
+        onAccepted: {
+            root.controller.saveResizePreset({
+                id: presetId,
+                name: presetName,
+                width: widthVal,
+                height: heightVal,
+                percentage: isPercentage,
+                position: positionVal,
+                shortcut: shortcutVal
+            })
         }
     }
 }

@@ -157,6 +157,46 @@ class TestDesktopGrid : public QObject {
             PlasmaQoL::DesktopGridIO::parseProfilesJson(QByteArrayLiteral(R"({"format":"other","version":1})"));
         QVERIFY(!bad.ok);
     }
+
+    void managesEasyWindowResizePresetsAndGeneratesKWinScript() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        const QString profilesPath = root.filePath(QStringLiteral("profiles.json"));
+
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, profilesPath, false);
+        QCOMPARE(mod.resizePresetCount(), 5); // 5 built-in presets
+
+        QVERIFY(mod.saveResizePreset(QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("custom-stream")},
+            {QStringLiteral("name"), QStringLiteral("Stream 1080p")},
+            {QStringLiteral("width"), 1920},
+            {QStringLiteral("height"), 1080},
+            {QStringLiteral("percentage"), false},
+            {QStringLiteral("position"), QStringLiteral("center")},
+            {QStringLiteral("shortcut"), QStringLiteral("Meta+Alt+9")},
+        }));
+        QCOMPARE(mod.resizePresetCount(), 6);
+
+        // Verify KWin 6 script package and kwinrc [Plugins] enablement were written
+        const QString jsPath =
+            root.filePath(QStringLiteral("kwin-scripts/plasmaqol-easy-resize/contents/code/main.js"));
+        QVERIFY(QFileInfo::exists(jsPath));
+        QFile jsFile(jsPath);
+        QVERIFY(jsFile.open(QIODevice::ReadOnly));
+        const QString jsText = QString::fromUtf8(jsFile.readAll());
+        QVERIFY(jsText.contains(QStringLiteral("registerShortcut(")));
+        QVERIFY(jsText.contains(QStringLiteral("Stream 1080p")));
+        QVERIFY(jsText.contains(QStringLiteral("Meta+Alt+9")));
+
+        const KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        QCOMPARE(cfg.group(QStringLiteral("Plugins")).readEntry(QStringLiteral("plasmaqol-easy-resizeEnabled"), false),
+                 true);
+
+        // Delete custom preset
+        QVERIFY(mod.deleteResizePreset(QStringLiteral("custom-stream")));
+        QCOMPARE(mod.resizePresetCount(), 5);
+    }
 };
 
 QTEST_MAIN(TestDesktopGrid)

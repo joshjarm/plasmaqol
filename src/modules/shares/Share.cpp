@@ -101,6 +101,8 @@ QString Share::toMountOptionsString(bool includeNofailForBoot) const {
 
     opts.append(QStringLiteral("uid=%1").arg(options.uid));
     opts.append(QStringLiteral("gid=%1").arg(options.gid));
+    opts.append(QStringLiteral("forceuid"));
+    opts.append(QStringLiteral("forcegid"));
     opts.append(QStringLiteral("iocharset=utf8"));
 
     if (!options.vers.isEmpty() && options.vers != QLatin1StringView("auto")) {
