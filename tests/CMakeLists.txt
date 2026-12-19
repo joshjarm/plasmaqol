@@ -20,6 +20,7 @@ plasmaqol_add_test(TestShortcuts TestShortcuts.cpp plasmaqol_shortcuts)
 plasmaqol_add_test(TestStartMenu TestStartMenu.cpp plasmaqol_startmenu)
 plasmaqol_add_test(TestTitleBars TestTitleBars.cpp plasmaqol_titlebars)
 plasmaqol_add_test(TestDesktopGrid TestDesktopGrid.cpp plasmaqol_desktopgrid)
+plasmaqol_add_test(TestTerminalKeys TestTerminalKeys.cpp plasmaqol_terminalkeys)
 
 target_compile_definitions(TestHelperSmoke
     PRIVATE

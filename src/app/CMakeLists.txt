@@ -51,6 +51,8 @@ target_link_libraries(plasmaqol
         plasmaqol_startmenuplugin
         plasmaqol_titlebars
         plasmaqol_titlebarsplugin
+        plasmaqol_terminalkeys
+        plasmaqol_terminalkeysplugin
         Qt6::Core
         Qt6::Gui
         Qt6::Qml
