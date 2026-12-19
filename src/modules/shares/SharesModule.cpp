@@ -312,6 +312,7 @@ Share SharesModule::shareFromVariantMap(const QVariantMap& map) const {
     }
     s.server = map.value(QStringLiteral("server")).toString().trimmed();
     s.shareName = map.value(QStringLiteral("shareName")).toString().trimmed();
+    s.protocol = Share::protocolFromString(map.value(QStringLiteral("protocol"), QStringLiteral("cifs")).toString());
     s.displayName = map.value(QStringLiteral("displayName")).toString().trimmed();
     if (s.displayName.isEmpty()) {
         s.displayName = s.shareName;
@@ -881,6 +882,7 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
 
     return {
         {QStringLiteral("id"), s.id},
+        {QStringLiteral("protocol"), Share::protocolToString(s.protocol)},
         {QStringLiteral("displayName"), s.displayName},
         {QStringLiteral("server"), s.server},
         {QStringLiteral("resolvedAddress"), entry->resolvedAddress},
@@ -1219,6 +1221,7 @@ QVariantMap SharesModule::shareForEdit(const QString& shareId) const {
     const Share& s = entry->share;
     return {
         {QStringLiteral("id"), s.id},
+        {QStringLiteral("protocol"), Share::protocolToString(s.protocol)},
         {QStringLiteral("displayName"), s.displayName},
         {QStringLiteral("server"), s.server},
         {QStringLiteral("shareName"), s.shareName},

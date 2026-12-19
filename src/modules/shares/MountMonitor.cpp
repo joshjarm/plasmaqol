@@ -310,7 +310,7 @@ void MountMonitor::refresh() {
     QSet<QString> autofsMountPoints;
     for (const MountInfoEntry& mi : mountInfos) {
         const QString normPath = SettingsStore::normalizeMountBase(mi.mountPoint);
-        if (mi.isCifs()) {
+        if (mi.isNetworkMount()) {
             liveCifsByMountPoint.insert(normPath, mi);
         } else if (mi.isAutofs()) {
             autofsMountPoints.insert(normPath);

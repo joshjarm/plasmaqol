@@ -25,6 +25,15 @@ QString fstabEscapeField(const QString& field) {
 } // namespace
 
 QString Share::uncPath() const {
+    if (protocol == ShareProtocol::Nfs) {
+        const QString exportPath = shareName.startsWith(QLatin1Char('/')) ? shareName : (QLatin1Char('/') + shareName);
+        return QStringLiteral("%1:%2").arg(server, exportPath);
+    }
+    if (protocol == ShareProtocol::Sshfs) {
+        const QString userPrefix =
+            auth.username.trimmed().isEmpty() ? QString() : (auth.username.trimmed() + QLatin1Char('@'));
+        return QStringLiteral("%1%2:%3").arg(userPrefix, server, shareName);
+    }
     return QStringLiteral("//%1/%2").arg(server, shareName);
 }
 
@@ -38,6 +47,48 @@ QString Share::automountUnitName() const {
 
 QString Share::toMountOptionsString(bool includeNofailForBoot) const {
     QStringList opts;
+
+    if (protocol == ShareProtocol::Nfs) {
+        opts.append(QStringLiteral("nfsvers=4"));
+        if (options.readOnly) {
+            opts.append(QStringLiteral("ro"));
+        }
+        opts.append(QStringLiteral("_netdev"));
+        if (includeNofailForBoot && mode == MountMode::Boot) {
+            opts.append(QStringLiteral("nofail"));
+        }
+        for (const QString& extraOpt : options.extra) {
+            const QString trimmed = extraOpt.trimmed();
+            if (!trimmed.isEmpty()) {
+                opts.append(trimmed);
+            }
+        }
+        return opts.join(QLatin1Char(','));
+    }
+
+    if (protocol == ShareProtocol::Sshfs) {
+        opts.append(QStringLiteral("allow_other"));
+        opts.append(QStringLiteral("reconnect"));
+        opts.append(QStringLiteral("ServerAliveInterval=15"));
+        opts.append(QStringLiteral("ServerAliveCountMax=3"));
+        if (!auth.credentialFile.isEmpty()) {
+            opts.append(QStringLiteral("IdentityFile=%1").arg(auth.credentialFile));
+        }
+        if (options.readOnly) {
+            opts.append(QStringLiteral("ro"));
+        }
+        opts.append(QStringLiteral("_netdev"));
+        if (includeNofailForBoot && mode == MountMode::Boot) {
+            opts.append(QStringLiteral("nofail"));
+        }
+        for (const QString& extraOpt : options.extra) {
+            const QString trimmed = extraOpt.trimmed();
+            if (!trimmed.isEmpty()) {
+                opts.append(trimmed);
+            }
+        }
+        return opts.join(QLatin1Char(','));
+    }
 
     if (auth.kind == ShareAuth::Kind::Guest) {
         opts.append(QStringLiteral("guest"));
@@ -174,6 +225,7 @@ QJsonObject Share::toJson() const {
         {QStringLiteral("schemaVersion"), 1},
         {QStringLiteral("id"), id},
         {QStringLiteral("displayName"), displayName},
+        {QStringLiteral("protocol"), protocolToString(protocol)},
         {QStringLiteral("server"), server},
         {QStringLiteral("shareName"), shareName},
         {QStringLiteral("mountPoint"), mountPoint},
@@ -213,6 +265,7 @@ std::optional<Share> Share::fromJson(const QJsonObject& obj) {
 
     Share share;
     share.id = id;
+    share.protocol = protocolFromString(obj.value(QStringLiteral("protocol")).toString(QStringLiteral("cifs")));
     share.displayName = obj.value(QStringLiteral("displayName")).toString().trimmed();
     if (share.displayName.isEmpty()) {
         share.displayName = shareName;
@@ -286,6 +339,41 @@ QString Share::normalizeMacAddress(const QString& raw) {
     QString normalized = cleaned;
     normalized.replace(QLatin1Char('-'), QLatin1Char(':'));
     return normalized;
+}
+
+QString Share::protocolToString(ShareProtocol protocol) {
+    switch (protocol) {
+    case ShareProtocol::Nfs:
+        return QStringLiteral("nfs");
+    case ShareProtocol::Sshfs:
+        return QStringLiteral("sshfs");
+    case ShareProtocol::Cifs:
+    default:
+        return QStringLiteral("cifs");
+    }
+}
+
+ShareProtocol Share::protocolFromString(const QString& value) {
+    const QString lower = value.trimmed().toLower();
+    if (lower == QLatin1StringView("nfs") || lower == QLatin1StringView("nfs4")) {
+        return ShareProtocol::Nfs;
+    }
+    if (lower == QLatin1StringView("sshfs") || lower == QLatin1StringView("sftp")) {
+        return ShareProtocol::Sshfs;
+    }
+    return ShareProtocol::Cifs;
+}
+
+QString Share::protocolDisplayLabel(ShareProtocol protocol) {
+    switch (protocol) {
+    case ShareProtocol::Nfs:
+        return i18n("NFSv4");
+    case ShareProtocol::Sshfs:
+        return i18n("SSHFS / SFTP");
+    case ShareProtocol::Cifs:
+    default:
+        return i18n("SMB / CIFS");
+    }
 }
 
 QString Share::modeToString(MountMode mode) {

@@ -17,6 +17,7 @@ struct MountInfoEntry {
     QStringList superOptions;
 
     bool isCifs() const;
+    bool isNetworkMount() const;
     bool isAutofs() const;
 };
 

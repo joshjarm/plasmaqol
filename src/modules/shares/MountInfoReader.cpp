@@ -12,6 +12,11 @@ bool MountInfoEntry::isCifs() const {
     return fsType == QLatin1StringView("cifs") || fsType == QLatin1StringView("smb3");
 }
 
+bool MountInfoEntry::isNetworkMount() const {
+    return isCifs() || fsType == QLatin1StringView("nfs") || fsType == QLatin1StringView("nfs4") ||
+           fsType == QLatin1StringView("fuse.sshfs");
+}
+
 bool MountInfoEntry::isAutofs() const {
     return fsType == QLatin1StringView("autofs");
 }
@@ -33,7 +38,8 @@ QVector<MountInfoEntry> MountInfoReader::parse(const QString& content) {
 
         const QString fsType = parts.at(sepIdx + 1).toLower();
         if (fsType != QLatin1StringView("cifs") && fsType != QLatin1StringView("smb3") &&
-            fsType != QLatin1StringView("autofs")) {
+            fsType != QLatin1StringView("nfs") && fsType != QLatin1StringView("nfs4") &&
+            fsType != QLatin1StringView("fuse.sshfs") && fsType != QLatin1StringView("autofs")) {
             continue;
         }
 

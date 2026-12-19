@@ -40,6 +40,12 @@ struct ShareOptions {
     QStringList extra;
 };
 
+enum class ShareProtocol {
+    Cifs,
+    Nfs,
+    Sshfs,
+};
+
 enum class MountMode {
     Automount,
     Boot,
@@ -59,6 +65,7 @@ enum class ShareStatus {
 struct Share {
     QString id;
     QString displayName;
+    ShareProtocol protocol = ShareProtocol::Cifs;
     QString server;
     QString shareName;
     QString mountPoint;
@@ -82,6 +89,10 @@ struct Share {
     QJsonObject toJson() const;
     static std::optional<Share> fromJson(const QJsonObject& obj);
     static QString normalizeMacAddress(const QString& raw);
+
+    static QString protocolToString(ShareProtocol protocol);
+    static ShareProtocol protocolFromString(const QString& value);
+    static QString protocolDisplayLabel(ShareProtocol protocol);
 
     static QString modeToString(MountMode mode);
     static MountMode modeFromString(const QString& value);
