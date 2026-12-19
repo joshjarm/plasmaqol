@@ -9,6 +9,7 @@ import io.github.joshjarm.plasmaqol.desktopgrid as DesktopGrid
 import io.github.joshjarm.plasmaqol.shortcuts as Shortcuts
 import io.github.joshjarm.plasmaqol.startmenu as StartMenu
 import io.github.joshjarm.plasmaqol.titlebars as TitleBars
+import io.github.joshjarm.plasmaqol.terminalkeys as TerminalKeys
 
 Kirigami.ApplicationWindow {
     id: root
@@ -110,6 +111,9 @@ Kirigami.ApplicationWindow {
                     if (root.currentSection === "title-bars") {
                         return titleBarsPageComponent
                     }
+                    if (root.currentSection === "terminal-keys") {
+                        return terminalKeysPageComponent
+                    }
                     if (root.currentSection === "settings") {
                         return settingsPageComponent
                     }
@@ -155,6 +159,13 @@ Kirigami.ApplicationWindow {
         id: titleBarsPageComponent
         TitleBars.TitleBarsPage {
             controller: titleBarsModule
+        }
+    }
+
+    Component {
+        id: terminalKeysPageComponent
+        TerminalKeys.TerminalKeysPage {
+            controller: terminalKeysModule
         }
     }
 

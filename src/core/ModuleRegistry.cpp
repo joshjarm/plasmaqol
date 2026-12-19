@@ -133,7 +133,7 @@ void ModuleRegistry::registerDefaultModules() {
         .subtitle = i18n("Konsole profiles and shell keybind helpers"),
         .description = i18n("Manage Konsole profiles and common shell keybinding quality-of-life tweaks."),
         .iconName = QStringLiteral("utilities-terminal-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 

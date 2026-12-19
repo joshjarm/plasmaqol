@@ -30,6 +30,7 @@
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
+#include "TerminalKeysModule.h"
 #include "TitleBarsModule.h"
 #include "TrayManager.h"
 
@@ -38,6 +39,7 @@ Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_desktopgridPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_shortcutsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_startmenuPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_titlebarsPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_terminalkeysPlugin)
 
 int main(int argc, char* argv[]) {
     KIconTheme::initTheme();
@@ -113,6 +115,7 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::ShortcutsModule shortcutsModule(&moduleRegistry);
     PlasmaQoL::StartMenuModule startMenuModule(&moduleRegistry);
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
+    PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
 
     // Sync ~/.config/autostart desktop entry only when user toggles Start at login.
     QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::startAtLoginChanged, &app, [&settingsStore] {
@@ -149,6 +152,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("shortcutsModule"), &shortcutsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("startMenuModule"), &startMenuModule);
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);
