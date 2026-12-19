@@ -33,6 +33,7 @@
 #include "TerminalKeysModule.h"
 #include "TitleBarsModule.h"
 #include "TrayManager.h"
+#include "WidgetsModule.h"
 
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_sharesPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_desktopgridPlugin)
@@ -40,6 +41,7 @@ Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_shortcutsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_startmenuPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_titlebarsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_terminalkeysPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_widgetsPlugin)
 
 int main(int argc, char* argv[]) {
     KIconTheme::initTheme();
@@ -53,7 +55,7 @@ int main(int argc, char* argv[]) {
 
     KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral("0.1.0"),
                          i18n("Quality-of-life suite for KDE Plasma 6"), KAboutLicense::GPL_V3, i18n("© 2026 Joshua J"),
-                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic). Module #1: Network Shares."),
+                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic) — complete 7-module desktop suite."),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol"),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("joshjarm.github.io"));
@@ -116,6 +118,7 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::StartMenuModule startMenuModule(&moduleRegistry);
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
     PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
+    PlasmaQoL::WidgetsModule widgetsModule(&moduleRegistry);
 
     // Sync ~/.config/autostart desktop entry only when user toggles Start at login.
     QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::startAtLoginChanged, &app, [&settingsStore] {
@@ -153,6 +156,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("startMenuModule"), &startMenuModule);
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("widgetsModule"), &widgetsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);
