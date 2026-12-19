@@ -65,6 +65,7 @@ add_subdirectory(src/core)
 add_subdirectory(src/modules/shares)
 add_subdirectory(src/modules/shortcuts)
 add_subdirectory(src/modules/startmenu)
+add_subdirectory(src/modules/titlebars)
 add_subdirectory(src/app)
 add_subdirectory(src/helper)
 

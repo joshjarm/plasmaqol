@@ -7,6 +7,7 @@ import org.kde.kirigami as Kirigami
 import io.github.joshjarm.plasmaqol.shares as Shares
 import io.github.joshjarm.plasmaqol.shortcuts as Shortcuts
 import io.github.joshjarm.plasmaqol.startmenu as StartMenu
+import io.github.joshjarm.plasmaqol.titlebars as TitleBars
 
 Kirigami.ApplicationWindow {
     id: root
@@ -102,6 +103,9 @@ Kirigami.ApplicationWindow {
                     if (root.currentSection === "start-menu") {
                         return startMenuPageComponent
                     }
+                    if (root.currentSection === "title-bars") {
+                        return titleBarsPageComponent
+                    }
                     if (root.currentSection === "settings") {
                         return settingsPageComponent
                     }
@@ -133,6 +137,13 @@ Kirigami.ApplicationWindow {
         id: startMenuPageComponent
         StartMenu.StartMenuPage {
             controller: startMenuModule
+        }
+    }
+
+    Component {
+        id: titleBarsPageComponent
+        TitleBars.TitleBarsPage {
+            controller: titleBarsModule
         }
     }
 
