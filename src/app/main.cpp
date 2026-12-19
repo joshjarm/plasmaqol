@@ -27,9 +27,11 @@
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
+#include "ShortcutsModule.h"
 #include "TrayManager.h"
 
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_sharesPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_shortcutsPlugin)
 
 int main(int argc, char* argv[]) {
     KIconTheme::initTheme();
@@ -101,6 +103,7 @@ int main(int argc, char* argv[]) {
 #endif
 
     PlasmaQoL::SharesModule sharesModule(&moduleRegistry, &settingsStore, monitorConfig);
+    PlasmaQoL::ShortcutsModule shortcutsModule(&moduleRegistry);
 
     // Sync ~/.config/autostart desktop entry only when user toggles Start at login.
     QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::startAtLoginChanged, &app, [&settingsStore] {
@@ -133,6 +136,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("moduleRegistry"), &moduleRegistry);
     engine.rootContext()->setContextProperty(QStringLiteral("settingsStore"), &settingsStore);
     engine.rootContext()->setContextProperty(QStringLiteral("sharesModule"), &sharesModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("shortcutsModule"), &shortcutsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);

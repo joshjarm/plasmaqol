@@ -5,6 +5,7 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import io.github.joshjarm.plasmaqol.shares as Shares
+import io.github.joshjarm.plasmaqol.shortcuts as Shortcuts
 
 Kirigami.ApplicationWindow {
     id: root
@@ -94,6 +95,9 @@ Kirigami.ApplicationWindow {
                     if (root.currentSection === "shares") {
                         return sharesPageComponent
                     }
+                    if (root.currentSection === "shortcuts") {
+                        return shortcutsPageComponent
+                    }
                     if (root.currentSection === "settings") {
                         return settingsPageComponent
                     }
@@ -111,6 +115,13 @@ Kirigami.ApplicationWindow {
         Shares.SharesOverviewPage {
             controller: sharesModule
             settings: settingsStore
+        }
+    }
+
+    Component {
+        id: shortcutsPageComponent
+        Shortcuts.ShortcutsPage {
+            controller: shortcutsModule
         }
     }
 

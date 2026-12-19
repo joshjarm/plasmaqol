@@ -43,6 +43,8 @@ target_link_libraries(plasmaqol
         plasmaqol_core
         plasmaqol_shares
         plasmaqol_sharesplugin
+        plasmaqol_shortcuts
+        plasmaqol_shortcutsplugin
         Qt6::Core
         Qt6::Gui
         Qt6::Qml

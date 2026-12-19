@@ -5,7 +5,9 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Module #1 is **Network Shares** — a graphical SMB/CIFS mount manager that turns permanent network drives into a 60-second, no-terminal workflow backed by systemd `.mount`/`.automount` units and a minimal, auditable polkit helper.
+Currently includes **2 live modules**:
+- **Module #1 — Network Shares:** A graphical SMB/CIFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
+- **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import.
 
 ![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
@@ -76,7 +78,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
 
 ## Test Suite
 
-All 13 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+All 14 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
 
 | Suite | Coverage |
 |---|---|
@@ -92,6 +94,7 @@ All 13 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestDiscoveryAndProbe` | mDNS + WS-Discovery deduplication, `smbclient` share/dialect/signing/NTSTATUS parsing |
 | `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding and ±3s kernel journal correlation |
 | `TestPowerFeatures` | Export/Import JSON profile safety, 102-byte WoL magic packet builder, NetworkManager trusted-network gating |
+| `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing & JSON export/import |
 | `appstreamtest` | KDE ECM desktop/app metadata check |
 
 ## License
