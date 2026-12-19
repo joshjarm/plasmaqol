@@ -33,6 +33,7 @@ qt_add_executable(plasmaqol
 set_source_files_properties(
     qml/Main.qml
     qml/Sidebar.qml
+    qml/CommandPaletteDialog.qml
     qml/ComingSoonPage.qml
     qml/SettingsPage.qml
     qml/AboutPage.qml
@@ -41,6 +42,7 @@ set_source_files_properties(
 
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Sidebar.qml PROPERTIES QT_RESOURCE_ALIAS Sidebar.qml)
+set_source_files_properties(qml/CommandPaletteDialog.qml PROPERTIES QT_RESOURCE_ALIAS CommandPaletteDialog.qml)
 set_source_files_properties(qml/ComingSoonPage.qml PROPERTIES QT_RESOURCE_ALIAS ComingSoonPage.qml)
 set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
 set_source_files_properties(qml/AboutPage.qml PROPERTIES QT_RESOURCE_ALIAS AboutPage.qml)
@@ -55,6 +57,7 @@ qt_add_qml_module(plasmaqol
     QML_FILES
         qml/Main.qml
         qml/Sidebar.qml
+        qml/CommandPaletteDialog.qml
         qml/ComingSoonPage.qml
         qml/SettingsPage.qml
         qml/AboutPage.qml
