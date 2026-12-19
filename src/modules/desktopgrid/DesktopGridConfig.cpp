@@ -414,4 +414,273 @@ DesktopGridImportResult DesktopGridIO::parseProfilesJson(const QByteArray& jsonB
     return result;
 }
 
+QVector<WindowResizePreset> DesktopGridIO::builtInResizePresets() {
+    return {
+        WindowResizePreset{
+            .id = QStringLiteral("hd-720p"),
+            .name = i18n("HD 720p (1280×720)"),
+            .width = 1280,
+            .height = 720,
+            .percentage = false,
+            .position = QStringLiteral("center"),
+            .shortcut = QStringLiteral("Meta+Alt+1"),
+        },
+        WindowResizePreset{
+            .id = QStringLiteral("wxga-900p"),
+            .name = i18n("Compact HD (1600×900)"),
+            .width = 1600,
+            .height = 900,
+            .percentage = false,
+            .position = QStringLiteral("center"),
+            .shortcut = QStringLiteral("Meta+Alt+2"),
+        },
+        WindowResizePreset{
+            .id = QStringLiteral("fhd-1080p"),
+            .name = i18n("Full HD (1920×1080)"),
+            .width = 1920,
+            .height = 1080,
+            .percentage = false,
+            .position = QStringLiteral("center"),
+            .shortcut = QStringLiteral("Meta+Alt+3"),
+        },
+        WindowResizePreset{
+            .id = QStringLiteral("half-left"),
+            .name = i18n("Half Screen Left (50%×100%)"),
+            .width = 50,
+            .height = 100,
+            .percentage = true,
+            .position = QStringLiteral("left"),
+            .shortcut = QStringLiteral("Meta+Alt+4"),
+        },
+        WindowResizePreset{
+            .id = QStringLiteral("ultrawide-center"),
+            .name = i18n("Ultrawide Focus (60%×92%)"),
+            .width = 60,
+            .height = 92,
+            .percentage = true,
+            .position = QStringLiteral("center"),
+            .shortcut = QStringLiteral("Meta+Alt+5"),
+        },
+    };
+}
+
+QVector<WindowResizePreset> DesktopGridIO::loadResizePresets(const QString& presetsPath) {
+    if (presetsPath.isEmpty() || !QFileInfo::exists(presetsPath)) {
+        return builtInResizePresets();
+    }
+    QFile f(presetsPath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return builtInResizePresets();
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) {
+        return builtInResizePresets();
+    }
+
+    QVector<WindowResizePreset> out;
+    const QJsonArray arr = doc.object().value(QStringLiteral("presets")).toArray();
+    for (const auto& val : arr) {
+        if (!val.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = val.toObject();
+        WindowResizePreset p;
+        p.id = obj.value(QStringLiteral("id")).toString().trimmed();
+        if (p.id.isEmpty()) {
+            p.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        }
+        p.name = obj.value(QStringLiteral("name")).toString().trimmed();
+        if (p.name.isEmpty()) {
+            continue;
+        }
+        p.percentage = obj.value(QStringLiteral("percentage")).toBool(false);
+        p.width = p.percentage ? std::clamp(obj.value(QStringLiteral("width")).toInt(50), 10, 100)
+                               : std::clamp(obj.value(QStringLiteral("width")).toInt(1280), 200, 7680);
+        p.height = p.percentage ? std::clamp(obj.value(QStringLiteral("height")).toInt(80), 10, 100)
+                                : std::clamp(obj.value(QStringLiteral("height")).toInt(720), 200, 4320);
+        p.position = obj.value(QStringLiteral("position")).toString(QStringLiteral("center")).trimmed();
+        if (p.position.isEmpty()) {
+            p.position = QStringLiteral("center");
+        }
+        p.shortcut = obj.value(QStringLiteral("shortcut")).toString().trimmed();
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<WindowResizePreset>& presets,
+                                      QString* errorOut) {
+    if (presetsPath.isEmpty()) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("No resize presets path configured.");
+        }
+        return false;
+    }
+
+    QJsonArray arr;
+    for (const WindowResizePreset& p : presets) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), p.id},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("width"), p.width},
+            {QStringLiteral("height"), p.height},
+            {QStringLiteral("percentage"), p.percentage},
+            {QStringLiteral("position"), p.position},
+            {QStringLiteral("shortcut"), p.shortcut},
+        });
+    }
+
+    const QFileInfo fi(presetsPath);
+    if (!QDir().mkpath(fi.absolutePath())) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("Could not create directory %1.", fi.absolutePath());
+        }
+        return false;
+    }
+
+    const QByteArray payload = QJsonDocument(QJsonObject{
+                                                 {QStringLiteral("schemaVersion"), 1},
+                                                 {QStringLiteral("presets"), arr},
+                                             })
+                                   .toJson(QJsonDocument::Indented);
+    QFile f(presetsPath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("Could not write resize presets: %1", f.errorString());
+        }
+        return false;
+    }
+    return true;
+}
+
+QString DesktopGridIO::generateResizeKWinScript(const QVector<WindowResizePreset>& presets) {
+    QJsonArray arr;
+    for (const WindowResizePreset& p : presets) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), p.id},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("width"), p.width},
+            {QStringLiteral("height"), p.height},
+            {QStringLiteral("percentage"), p.percentage},
+            {QStringLiteral("position"), p.position},
+            {QStringLiteral("shortcut"), p.shortcut},
+        });
+    }
+    const QString presetsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+
+    return QStringLiteral("// Managed by PlasmaQoL Easy Window Resize. Do not edit manually.\n"
+                          "const presets = %1;\n"
+                          "\n"
+                          "function applyResizePreset(p) {\n"
+                          "    const win = workspace.activeWindow;\n"
+                          "    if (!win || !win.resizeable || win.specialWindow) {\n"
+                          "        return;\n"
+                          "    }\n"
+                          "    if (win.fullScreen) {\n"
+                          "        win.fullScreen = false;\n"
+                          "    }\n"
+                          "    win.setMaximize(false, false);\n"
+                          "    const area = workspace.clientArea(KWin.MaximizeArea, win);\n"
+                          "    const targetW = Math.min(area.width, p.percentage ? Math.round(area.width * p.width / "
+                          "100) : p.width);\n"
+                          "    const targetH = Math.min(area.height, p.percentage ? Math.round(area.height * p.height "
+                          "/ 100) : p.height);\n"
+                          "    let x = win.frameGeometry.x;\n"
+                          "    let y = win.frameGeometry.y;\n"
+                          "    if (p.position === 'center') {\n"
+                          "        x = area.x + Math.round((area.width - targetW) / 2);\n"
+                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
+                          "    } else if (p.position === 'left') {\n"
+                          "        x = area.x;\n"
+                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
+                          "    } else if (p.position === 'right') {\n"
+                          "        x = area.x + area.width - targetW;\n"
+                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
+                          "    } else if (p.position === 'top-left') {\n"
+                          "        x = area.x;\n"
+                          "        y = area.y;\n"
+                          "    } else if (p.position === 'top-right') {\n"
+                          "        x = area.x + area.width - targetW;\n"
+                          "        y = area.y;\n"
+                          "    }\n"
+                          "    x = Math.max(area.x, Math.min(x, area.x + area.width - targetW));\n"
+                          "    y = Math.max(area.y, Math.min(y, area.y + area.height - targetH));\n"
+                          "    win.frameGeometry = { x: x, y: y, width: targetW, height: targetH };\n"
+                          "}\n"
+                          "\n"
+                          "for (let i = 0; i < presets.length; ++i) {\n"
+                          "    const p = presets[i];\n"
+                          "    registerShortcut('PlasmaQoL_Resize_' + p.id, 'PlasmaQoL Resize: ' + p.name, p.shortcut "
+                          "|| '', function() {\n"
+                          "        applyResizePreset(p);\n"
+                          "    });\n"
+                          "}\n")
+        .arg(presetsJson);
+}
+
+bool DesktopGridIO::installResizeKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
+                                            const QVector<WindowResizePreset>& presets, QString* errorOut) {
+    if (kwinScriptsDir.isEmpty()) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("No KWin scripts directory configured.");
+        }
+        return false;
+    }
+
+    const QString scriptRoot = QDir(kwinScriptsDir).filePath(QString::fromLatin1(kResizeScriptPluginId));
+    const QString codeDir = QDir(scriptRoot).filePath(QStringLiteral("contents/code"));
+    if (!QDir().mkpath(codeDir)) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("Could not create KWin script directory %1.", codeDir);
+        }
+        return false;
+    }
+
+    const QJsonObject metadata{
+        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/Script")},
+        {QStringLiteral("X-Plasma-API"), QStringLiteral("javascript")},
+        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("code/main.js")},
+        {QStringLiteral("KPlugin"),
+         QJsonObject{
+             {QStringLiteral("Id"), QString::fromLatin1(kResizeScriptPluginId)},
+             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL Easy Window Resize")},
+             {QStringLiteral("Description"),
+              QStringLiteral("Resize and position the active window using custom PlasmaQoL hotkey presets")},
+             {QStringLiteral("Version"), QStringLiteral("1.0")},
+             {QStringLiteral("License"), QStringLiteral("GPL-3.0-or-later")},
+         }},
+    };
+
+    {
+        QFile mf(QDir(scriptRoot).filePath(QStringLiteral("metadata.json")));
+        const QByteArray bytes = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
+        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) || mf.write(bytes) != bytes.size()) {
+            if (errorOut != nullptr) {
+                *errorOut = i18n("Could not write KWin script metadata: %1", mf.errorString());
+            }
+            return false;
+        }
+    }
+
+    {
+        QFile js(QDir(codeDir).filePath(QStringLiteral("main.js")));
+        const QByteArray bytes = generateResizeKWinScript(presets).toUtf8();
+        if (!js.open(QIODevice::WriteOnly | QIODevice::Truncate) || js.write(bytes) != bytes.size()) {
+            if (errorOut != nullptr) {
+                *errorOut = i18n("Could not write KWin script code: %1", js.errorString());
+            }
+            return false;
+        }
+    }
+
+    if (!kwinRcPath.isEmpty()) {
+        KConfig cfg(kwinRcPath, KConfig::SimpleConfig);
+        KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
+        plugins.writeEntry(QStringLiteral("plasmaqol-easy-resizeEnabled"), !presets.isEmpty());
+        cfg.sync();
+    }
+
+    return true;
+}
+
 } // namespace PlasmaQoL
