@@ -96,6 +96,7 @@ class ShortcutsModule : public QObject {
     QString m_filterMode = QStringLiteral("assigned");
     QString m_componentFilter = QStringLiteral("__all__");
     QString m_searchQuery;
+    bool m_batchSuppressRefresh = false;
 };
 
 } // namespace PlasmaQoL

@@ -1,3 +1,32 @@
+add_library(plasmaqol_suite_bundle STATIC
+    KRunnerProvider.h
+    KRunnerProvider.cpp
+    ReadinessDoctor.h
+    ReadinessDoctor.cpp
+    SuiteBundleManager.h
+    SuiteBundleManager.cpp
+)
+
+target_include_directories(plasmaqol_suite_bundle
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(plasmaqol_suite_bundle
+    PUBLIC
+        plasmaqol_shares
+        plasmaqol_desktopgrid
+        plasmaqol_shortcuts
+        plasmaqol_startmenu
+        plasmaqol_titlebars
+        plasmaqol_terminalkeys
+        plasmaqol_widgets
+        Qt6::Core
+        Qt6::DBus
+        Qt6::Network
+        KF6::I18n
+)
+
 qt_add_executable(plasmaqol
     AutostartManager.h
     AutostartManager.cpp
@@ -9,6 +38,7 @@ qt_add_executable(plasmaqol
 set_source_files_properties(
     qml/Main.qml
     qml/Sidebar.qml
+    qml/CommandPaletteDialog.qml
     qml/ComingSoonPage.qml
     qml/SettingsPage.qml
     qml/AboutPage.qml
@@ -17,6 +47,7 @@ set_source_files_properties(
 
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Sidebar.qml PROPERTIES QT_RESOURCE_ALIAS Sidebar.qml)
+set_source_files_properties(qml/CommandPaletteDialog.qml PROPERTIES QT_RESOURCE_ALIAS CommandPaletteDialog.qml)
 set_source_files_properties(qml/ComingSoonPage.qml PROPERTIES QT_RESOURCE_ALIAS ComingSoonPage.qml)
 set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
 set_source_files_properties(qml/AboutPage.qml PROPERTIES QT_RESOURCE_ALIAS AboutPage.qml)
@@ -31,6 +62,7 @@ qt_add_qml_module(plasmaqol
     QML_FILES
         qml/Main.qml
         qml/Sidebar.qml
+        qml/CommandPaletteDialog.qml
         qml/ComingSoonPage.qml
         qml/SettingsPage.qml
         qml/AboutPage.qml
@@ -41,6 +73,7 @@ qt_add_qml_module(plasmaqol
 target_link_libraries(plasmaqol
     PRIVATE
         plasmaqol_core
+        plasmaqol_suite_bundle
         plasmaqol_shares
         plasmaqol_sharesplugin
         plasmaqol_desktopgrid

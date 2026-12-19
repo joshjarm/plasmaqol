@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 
@@ -25,11 +26,14 @@
 
 #include "AutostartManager.h"
 #include "DesktopGridModule.h"
+#include "KRunnerProvider.h"
 #include "ModuleRegistry.h"
+#include "ReadinessDoctor.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
+#include "SuiteBundleManager.h"
 #include "TerminalKeysModule.h"
 #include "TitleBarsModule.h"
 #include "TrayManager.h"
@@ -75,19 +79,30 @@ int main(int argc, char* argv[]) {
                                            QStringLiteral("path"));
     const QCommandLineOption minimizedOpt(QStringLiteral("minimized"),
                                           i18n("Start minimized to the system tray without showing the main window."));
+    const QCommandLineOption exportBundleOpt(QStringLiteral("export-bundle"),
+                                             i18n("Export a full 7-module snapshot bundle to PATH and exit."),
+                                             QStringLiteral("path"));
+    const QCommandLineOption importBundleOpt(
+        QStringLiteral("import-bundle"), i18n("Restore user-space modules from a snapshot bundle at PATH and exit."),
+        QStringLiteral("path"));
     parser.addOption(sectionOpt);
     parser.addOption(screenshotOpt);
     parser.addOption(minimizedOpt);
+    parser.addOption(exportBundleOpt);
+    parser.addOption(importBundleOpt);
     aboutData.setupCommandLine(&parser);
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
     const QString initialSection = parser.value(sectionOpt);
     const QString screenshotPath = parser.value(screenshotOpt);
-    const bool startMinimized = parser.isSet(minimizedOpt) && screenshotPath.isEmpty();
+    const QString exportBundlePath = parser.value(exportBundleOpt);
+    const QString importBundlePath = parser.value(importBundleOpt);
+    const bool cliBundleMode = !exportBundlePath.isEmpty() || !importBundlePath.isEmpty();
+    const bool startMinimized = parser.isSet(minimizedOpt) && screenshotPath.isEmpty() && !cliBundleMode;
 
     std::unique_ptr<KDBusService> service;
-    if (screenshotPath.isEmpty()) {
+    if (screenshotPath.isEmpty() && !cliBundleMode) {
         service = std::make_unique<KDBusService>(KDBusService::Unique);
     }
 
@@ -119,6 +134,43 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
     PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
     PlasmaQoL::WidgetsModule widgetsModule(&moduleRegistry);
+    const PlasmaQoL::SuiteModules allModules{
+        .shares = &sharesModule,
+        .desktopGrid = &desktopGridModule,
+        .shortcuts = &shortcutsModule,
+        .startMenu = &startMenuModule,
+        .titleBars = &titleBarsModule,
+        .terminalKeys = &terminalKeysModule,
+        .widgets = &widgetsModule,
+    };
+    PlasmaQoL::SuiteBundleManager suiteBundleManager(allModules);
+
+    if (cliBundleMode) {
+        if (!exportBundlePath.isEmpty()) {
+            const QVariantMap res = suiteBundleManager.exportBundleToFile(exportBundlePath);
+            if (!res.value(QStringLiteral("ok")).toBool()) {
+                std::fprintf(stderr, "Export failed: %s\n", qPrintable(res.value(QStringLiteral("error")).toString()));
+                return EXIT_FAILURE;
+            }
+            std::printf("Exported %d modules to %s\n", res.value(QStringLiteral("moduleCount")).toInt(),
+                        qPrintable(res.value(QStringLiteral("path")).toString()));
+            return EXIT_SUCCESS;
+        }
+        const QVariantMap res = suiteBundleManager.importBundleFromFile(importBundlePath);
+        if (!res.value(QStringLiteral("ok")).toBool()) {
+            std::fprintf(stderr, "Import failed: %s\n",
+                         qPrintable(res.value(QStringLiteral("errors")).toStringList().join(QStringLiteral("; "))));
+            return EXIT_FAILURE;
+        }
+        std::printf("Restored %d module(s): %s\n", res.value(QStringLiteral("restoredModules")).toInt(),
+                    qPrintable(res.value(QStringLiteral("restoredNames")).toStringList().join(QStringLiteral(", "))));
+        const int sharesInBundle = res.value(QStringLiteral("sharesInBundle")).toInt();
+        if (sharesInBundle > 0) {
+            std::printf("Note: %d network share(s) in this snapshot require interactive password entry in the GUI.\n",
+                        sharesInBundle);
+        }
+        return EXIT_SUCCESS;
+    }
 
     // Sync ~/.config/autostart desktop entry only when user toggles Start at login.
     QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::startAtLoginChanged, &app, [&settingsStore] {
@@ -127,8 +179,11 @@ int main(int argc, char* argv[]) {
     });
 
     std::unique_ptr<PlasmaQoL::TrayManager> trayManager;
+    std::unique_ptr<PlasmaQoL::KRunnerProvider> krunnerProvider;
     if (screenshotPath.isEmpty()) {
-        trayManager = std::make_unique<PlasmaQoL::TrayManager>(&sharesModule, &settingsStore);
+        trayManager = std::make_unique<PlasmaQoL::TrayManager>(allModules, &settingsStore);
+        krunnerProvider = std::make_unique<PlasmaQoL::KRunnerProvider>(allModules);
+        krunnerProvider->registerOnSessionBus();
         QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled());
         QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::trayEnabledChanged, &app,
                          [&settingsStore] { QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled()); });
@@ -157,6 +212,9 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
     engine.rootContext()->setContextProperty(QStringLiteral("widgetsModule"), &widgetsModule);
+    PlasmaQoL::ReadinessDoctor readinessDoctor;
+    engine.rootContext()->setContextProperty(QStringLiteral("suiteBundleManager"), &suiteBundleManager);
+    engine.rootContext()->setContextProperty(QStringLiteral("readinessDoctor"), &readinessDoctor);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);
@@ -184,6 +242,13 @@ int main(int argc, char* argv[]) {
                                  window->setProperty("currentSection", QStringLiteral("shares"));
                                  revealWindow();
                              });
+            if (krunnerProvider) {
+                QObject::connect(krunnerProvider.get(), &PlasmaQoL::KRunnerProvider::openSectionRequested, window,
+                                 [window, revealWindow](const QString& sectionId) {
+                                     window->setProperty("currentSection", sectionId);
+                                     revealWindow();
+                                 });
+            }
             if (trayManager) {
                 QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openWindowRequested, window, revealWindow);
                 QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openShareDetailsRequested, window,

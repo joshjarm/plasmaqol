@@ -22,7 +22,8 @@ Controls.Dialog {
     property bool editMode: false
     property string editingShareId: ""
 
-    // Step 1: Server
+    // Step 1: Server & Protocol
+    property string protocol: "cifs" // "cifs" | "nfs" | "sshfs"
     property string serverInput: ""
     property string serverHost: ""
 
@@ -148,6 +149,7 @@ Controls.Dialog {
         }
         editMode = true
         editingShareId = shareMap.id
+        protocol = shareMap.protocol || "cifs"
         serverHost = shareMap.server || ""
         serverInput = serverHost
         authKind = shareMap.authKind || "guest"
@@ -201,6 +203,7 @@ Controls.Dialog {
             var d = optionDrafts[i]
             list.push({
                 id: editMode ? editingShareId : (d.id || ""),
+                protocol: protocol,
                 displayName: (d.displayName || "").trim().length > 0 ? d.displayName.trim() : d.shareName,
                 server: serverHost.trim(),
                 shareName: (d.shareName || "").trim(),
@@ -575,6 +578,34 @@ Controls.Dialog {
                         Layout.fillWidth: true
                         Layout.margins: 28
                         spacing: 14
+
+                        // Protocol selector (SMB/CIFS, NFSv4, SSHFS/SFTP)
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            Controls.Label {
+                                text: i18n("Protocol:")
+                                font.weight: Font.Medium
+                            }
+
+                            Repeater {
+                                model: [
+                                    { id: "cifs", label: i18n("SMB / CIFS") },
+                                    { id: "nfs", label: i18n("NFSv4") },
+                                    { id: "sshfs", label: i18n("SSHFS / SFTP") }
+                                ]
+                                delegate: Controls.Button {
+                                    required property var modelData
+                                    checkable: true
+                                    checked: root.protocol === modelData.id
+                                    text: modelData.label
+                                    onClicked: root.protocol = modelData.id
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+                        }
 
                         ColumnLayout {
                             spacing: 2

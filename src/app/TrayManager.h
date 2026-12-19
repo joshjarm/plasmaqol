@@ -8,19 +8,20 @@
 #include <QPointer>
 #include <QString>
 
+#include "SuiteBundleManager.h"
+
 class KStatusNotifierItem;
 class QMenu;
 
 namespace PlasmaQoL {
 
 class SettingsStore;
-class SharesModule;
 
 class TrayManager : public QObject {
     Q_OBJECT
 
   public:
-    explicit TrayManager(SharesModule* sharesModule, SettingsStore* settings, QObject* parent = nullptr);
+    explicit TrayManager(SuiteModules modules, SettingsStore* settings, QObject* parent = nullptr);
     ~TrayManager() override;
 
     void setEnabled(bool enabled);
@@ -35,7 +36,7 @@ class TrayManager : public QObject {
     void rebuildMenu();
 
   private:
-    SharesModule* m_shares = nullptr;
+    SuiteModules m_modules;
     SettingsStore* m_settings = nullptr;
     std::unique_ptr<KStatusNotifierItem> m_sni;
     QPointer<QMenu> m_menu;

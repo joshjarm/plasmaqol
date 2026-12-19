@@ -196,6 +196,8 @@ class SharesModule : public QObject {
     QString m_activeDetailsShareId;
     bool m_initialStatusRecorded = false;
     QHash<QString, ShareStatus> m_lastKnownStatus;
+    QHash<QString, QString> m_decodedErrorCache;
+    QSet<QString> m_pendingLogDecodes;
     QSet<QString> m_pendingMountAfterWake;
     QSet<QString> m_pausedByNetworkRule;
 

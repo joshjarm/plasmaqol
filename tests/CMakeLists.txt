@@ -22,6 +22,7 @@ plasmaqol_add_test(TestTitleBars TestTitleBars.cpp plasmaqol_titlebars)
 plasmaqol_add_test(TestDesktopGrid TestDesktopGrid.cpp plasmaqol_desktopgrid)
 plasmaqol_add_test(TestTerminalKeys TestTerminalKeys.cpp plasmaqol_terminalkeys)
 plasmaqol_add_test(TestWidgets TestWidgets.cpp plasmaqol_widgets)
+plasmaqol_add_test(TestSuiteBundle TestSuiteBundle.cpp plasmaqol_suite_bundle)
 
 target_compile_definitions(TestHelperSmoke
     PRIVATE

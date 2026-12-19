@@ -176,8 +176,15 @@ QString UnitGenerator::generateMountUnit(const Share& share) {
     out += QStringLiteral("[Mount]\n");
     out += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiers(share.uncPath()));
     out += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiers(share.mountPoint));
-    out += QStringLiteral("Type=cifs\n");
-    if (share.auth.kind == ShareAuth::Kind::Password && share.auth.encryptCredentials) {
+    if (share.protocol == ShareProtocol::Nfs) {
+        out += QStringLiteral("Type=nfs4\n");
+    } else if (share.protocol == ShareProtocol::Sshfs) {
+        out += QStringLiteral("Type=fuse.sshfs\n");
+    } else {
+        out += QStringLiteral("Type=cifs\n");
+    }
+    if (share.protocol == ShareProtocol::Cifs && share.auth.kind == ShareAuth::Kind::Password &&
+        share.auth.encryptCredentials) {
         const QString encPath = share.auth.credentialFile.isEmpty()
                                     ? QStringLiteral("/etc/plasmaqol/credentials/%1.cred.enc").arg(share.id)
                                     : share.auth.credentialFile;
@@ -187,7 +194,8 @@ QString UnitGenerator::generateMountUnit(const Share& share) {
     // Escape literal '%' in mount options EXCEPT systemd's own %d specifier for encrypted credentials.
     const QString rawOpts = share.toMountOptionsString(true);
     QString escapedOpts = systemdEscapeSpecifiers(rawOpts);
-    if (share.auth.kind == ShareAuth::Kind::Password && share.auth.encryptCredentials) {
+    if (share.protocol == ShareProtocol::Cifs && share.auth.kind == ShareAuth::Kind::Password &&
+        share.auth.encryptCredentials) {
         escapedOpts.replace(QStringLiteral("credentials=%%d/smb"), QStringLiteral("credentials=%d/smb"));
     }
     out += QStringLiteral("Options=%1\n").arg(escapedOpts);

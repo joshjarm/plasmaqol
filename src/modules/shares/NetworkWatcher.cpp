@@ -5,10 +5,11 @@
 #include <algorithm>
 
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusObjectPath>
 #include <QDBusReply>
+#include <QDBusVariant>
 #include <QHash>
 #include <QSet>
 #include <QVariantMap>
@@ -81,6 +82,19 @@ void NetworkWatcher::setupDbusWatcher() {
     bus.connect(QStringLiteral("org.freedesktop.NetworkManager"), QStringLiteral("/org/freedesktop/NetworkManager"),
                 QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"), this,
                 SLOT(onNmPropertiesChanged(QString, QVariantMap, QStringList)));
+    bus.connect(QStringLiteral("org.freedesktop.NetworkManager"),
+                QStringLiteral("/org/freedesktop/NetworkManager/Settings"),
+                QStringLiteral("org.freedesktop.NetworkManager.Settings"), QStringLiteral("NewConnection"), this,
+                SLOT(onNmSettingsChanged()));
+    bus.connect(QStringLiteral("org.freedesktop.NetworkManager"),
+                QStringLiteral("/org/freedesktop/NetworkManager/Settings"),
+                QStringLiteral("org.freedesktop.NetworkManager.Settings"), QStringLiteral("ConnectionRemoved"), this,
+                SLOT(onNmSettingsChanged()));
+}
+
+void NetworkWatcher::onNmSettingsChanged() {
+    m_savedCacheLoaded = false;
+    refresh();
 }
 
 void NetworkWatcher::onNmPropertiesChanged(const QString& /*interfaceName*/, const QVariantMap& changedProps,
@@ -103,62 +117,58 @@ void NetworkWatcher::refresh() {
 
     QHash<QString, NetworkProfile> byUuid;
 
-    // 1. Read active connections from org.freedesktop.NetworkManager
-    QDBusInterface nmProps(QStringLiteral("org.freedesktop.NetworkManager"),
-                           QStringLiteral("/org/freedesktop/NetworkManager"),
-                           QStringLiteral("org.freedesktop.DBus.Properties"), bus);
-    if (nmProps.isValid()) {
-        const QDBusReply<QDBusVariant> activeReply =
-            nmProps.call(QStringLiteral("Get"), QStringLiteral("org.freedesktop.NetworkManager"),
-                         QStringLiteral("ActiveConnections"));
-        if (activeReply.isValid()) {
-            const auto paths = qdbus_cast<QList<QDBusObjectPath>>(activeReply.value().variant());
-            for (const QDBusObjectPath& path : paths) {
-                QDBusInterface acProps(QStringLiteral("org.freedesktop.NetworkManager"), path.path(),
-                                       QStringLiteral("org.freedesktop.DBus.Properties"), bus);
-                if (!acProps.isValid()) {
-                    continue;
-                }
-                const QDBusReply<QVariantMap> allProps = acProps.call(
-                    QStringLiteral("GetAll"), QStringLiteral("org.freedesktop.NetworkManager.Connection.Active"));
-                if (!allProps.isValid()) {
-                    continue;
-                }
-                const QVariantMap map = allProps.value();
-                const QString type = map.value(QStringLiteral("Type")).toString();
-                if (!isRelevantConnectionType(type)) {
-                    continue;
-                }
-                const QString uuid = map.value(QStringLiteral("Uuid")).toString();
-                const QString id = map.value(QStringLiteral("Id")).toString();
-                if (uuid.isEmpty() && id.isEmpty()) {
-                    continue;
-                }
-                const QString key = !uuid.isEmpty() ? uuid : id;
-                byUuid.insert(key, NetworkProfile{
-                                       .uuid = uuid,
-                                       .name = id,
-                                       .type = type,
-                                       .active = true,
-                                   });
+    // 1. Read active connections from org.freedesktop.NetworkManager via direct D-Bus calls (zero Introspect).
+    QDBusMessage activeMsg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.NetworkManager"), QStringLiteral("/org/freedesktop/NetworkManager"),
+        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+    activeMsg << QStringLiteral("org.freedesktop.NetworkManager") << QStringLiteral("ActiveConnections");
+    const QDBusReply<QDBusVariant> activeReply = bus.call(activeMsg, QDBus::Block, 2000);
+    if (activeReply.isValid()) {
+        const auto paths = qdbus_cast<QList<QDBusObjectPath>>(activeReply.value().variant());
+        for (const QDBusObjectPath& path : paths) {
+            QDBusMessage acMsg = QDBusMessage::createMethodCall(
+                QStringLiteral("org.freedesktop.NetworkManager"), path.path(),
+                QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+            acMsg << QStringLiteral("org.freedesktop.NetworkManager.Connection.Active");
+            const QDBusReply<QVariantMap> allProps = bus.call(acMsg, QDBus::Block, 2000);
+            if (!allProps.isValid()) {
+                continue;
             }
+            const QVariantMap map = allProps.value();
+            const QString type = map.value(QStringLiteral("Type")).toString();
+            if (!isRelevantConnectionType(type)) {
+                continue;
+            }
+            const QString uuid = map.value(QStringLiteral("Uuid")).toString();
+            const QString id = map.value(QStringLiteral("Id")).toString();
+            if (uuid.isEmpty() && id.isEmpty()) {
+                continue;
+            }
+            const QString key = !uuid.isEmpty() ? uuid : id;
+            byUuid.insert(key, NetworkProfile{
+                                   .uuid = uuid,
+                                   .name = id,
+                                   .type = type,
+                                   .active = true,
+                               });
         }
     }
 
-    // 2. Also discover saved (inactive) profiles from NetworkManager.Settings
-    QDBusInterface nmSettings(QStringLiteral("org.freedesktop.NetworkManager"),
-                              QStringLiteral("/org/freedesktop/NetworkManager/Settings"),
-                              QStringLiteral("org.freedesktop.NetworkManager.Settings"), bus);
-    if (nmSettings.isValid()) {
-        const QDBusReply<QList<QDBusObjectPath>> listReply = nmSettings.call(QStringLiteral("ListConnections"));
+    // 2. Load saved (inactive) profiles from NetworkManager.Settings once and cache until NewConnection/Removed.
+    if (!m_savedCacheLoaded) {
+        m_savedProfilesCache.clear();
+        QDBusMessage listMsg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.NetworkManager"),
+            QStringLiteral("/org/freedesktop/NetworkManager/Settings"),
+            QStringLiteral("org.freedesktop.NetworkManager.Settings"), QStringLiteral("ListConnections"));
+        const QDBusReply<QList<QDBusObjectPath>> listReply = bus.call(listMsg, QDBus::Block, 2000);
         if (listReply.isValid()) {
             for (const QDBusObjectPath& connPath : listReply.value()) {
-                QDBusInterface conn(QStringLiteral("org.freedesktop.NetworkManager"), connPath.path(),
-                                    QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"), bus);
-                if (!conn.isValid()) {
-                    continue;
-                }
-                const QDBusReply<PlasmaQoLNmSettingsMap> settingsReply = conn.call(QStringLiteral("GetSettings"));
+                QDBusMessage getMsg =
+                    QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.NetworkManager"), connPath.path(),
+                                                   QStringLiteral("org.freedesktop.NetworkManager.Settings.Connection"),
+                                                   QStringLiteral("GetSettings"));
+                const QDBusReply<PlasmaQoLNmSettingsMap> settingsReply = bus.call(getMsg, QDBus::Block, 2000);
                 if (!settingsReply.isValid()) {
                     continue;
                 }
@@ -172,16 +182,21 @@ void NetworkWatcher::refresh() {
                 if (uuid.isEmpty() && id.isEmpty()) {
                     continue;
                 }
-                const QString key = !uuid.isEmpty() ? uuid : id;
-                if (!byUuid.contains(key)) {
-                    byUuid.insert(key, NetworkProfile{
-                                           .uuid = uuid,
-                                           .name = id,
-                                           .type = type,
-                                           .active = false,
-                                       });
-                }
+                m_savedProfilesCache.push_back(NetworkProfile{
+                    .uuid = uuid,
+                    .name = id,
+                    .type = type,
+                    .active = false,
+                });
             }
+            m_savedCacheLoaded = true;
+        }
+    }
+
+    for (const NetworkProfile& saved : m_savedProfilesCache) {
+        const QString key = !saved.uuid.isEmpty() ? saved.uuid : saved.name;
+        if (!byUuid.contains(key)) {
+            byUuid.insert(key, saved);
         }
     }
 

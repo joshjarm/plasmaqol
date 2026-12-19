@@ -8,7 +8,6 @@
 #include <unistd.h>
 
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusReply>
@@ -18,7 +17,10 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
+#include <QPointer>
 #include <QTcpSocket>
+#include <QThreadPool>
 
 #include <KLocalizedString>
 
@@ -91,11 +93,10 @@ void MountMonitor::setupSystemdDbusWatcher() {
         return;
     }
 
-    QDBusInterface manager(QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
-                           QStringLiteral("org.freedesktop.systemd1.Manager"), bus);
-    if (manager.isValid()) {
-        manager.asyncCall(QStringLiteral("Subscribe"));
-    }
+    QDBusMessage subMsg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
+        QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("Subscribe"));
+    bus.asyncCall(subMsg);
 
     bus.connect(QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
                 QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("JobRemoved"), this,
@@ -187,26 +188,21 @@ SystemdUnitState MountMonitor::queryUnitState(const QString& unitName) const {
         return state;
     }
 
-    QDBusInterface manager(QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
-                           QStringLiteral("org.freedesktop.systemd1.Manager"), bus);
-    if (!manager.isValid()) {
-        return state;
-    }
-
-    const QDBusReply<QDBusObjectPath> pathReply = manager.call(QStringLiteral("LoadUnit"), unitName);
+    QDBusMessage loadMsg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
+        QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("LoadUnit"));
+    loadMsg << unitName;
+    const QDBusReply<QDBusObjectPath> pathReply = bus.call(loadMsg, QDBus::Block, 2000);
     if (!pathReply.isValid()) {
         return state;
     }
 
     const QString objPath = pathReply.value().path();
-    QDBusInterface props(QStringLiteral("org.freedesktop.systemd1"), objPath,
-                         QStringLiteral("org.freedesktop.DBus.Properties"), bus);
-    if (!props.isValid()) {
-        return state;
-    }
-
-    const QDBusReply<QVariantMap> unitProps =
-        props.call(QStringLiteral("GetAll"), QStringLiteral("org.freedesktop.systemd1.Unit"));
+    QDBusMessage unitPropsMsg =
+        QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.systemd1"), objPath,
+                                       QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+    unitPropsMsg << QStringLiteral("org.freedesktop.systemd1.Unit");
+    const QDBusReply<QVariantMap> unitProps = bus.call(unitPropsMsg, QDBus::Block, 2000);
     if (unitProps.isValid()) {
         const QVariantMap map = unitProps.value();
         state.loaded = map.value(QStringLiteral("LoadState")).toString() == QLatin1StringView("loaded");
@@ -217,14 +213,52 @@ SystemdUnitState MountMonitor::queryUnitState(const QString& unitName) const {
     }
 
     if (unitName.endsWith(QLatin1StringView(".mount"))) {
-        const QDBusReply<QVariantMap> mountProps =
-            props.call(QStringLiteral("GetAll"), QStringLiteral("org.freedesktop.systemd1.Mount"));
+        QDBusMessage mountPropsMsg =
+            QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.systemd1"), objPath,
+                                           QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+        mountPropsMsg << QStringLiteral("org.freedesktop.systemd1.Mount");
+        const QDBusReply<QVariantMap> mountProps = bus.call(mountPropsMsg, QDBus::Block, 2000);
         if (mountProps.isValid()) {
             state.result = mountProps.value().value(QStringLiteral("Result")).toString();
         }
     }
 
     return state;
+}
+
+void MountMonitor::requestDiskUsageAsync(const QString& mountPoint) {
+    if (mountPoint.isEmpty() || m_pendingUsagePaths.contains(mountPoint)) {
+        return;
+    }
+    m_pendingUsagePaths.insert(mountPoint);
+    QPointer<MountMonitor> self(this);
+    QThreadPool::globalInstance()->start([self, mountPoint] {
+        quint64 total = 0;
+        quint64 used = 0;
+        const bool ok = queryDiskUsage(mountPoint, total, used);
+        if (!self) {
+            return;
+        }
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, mountPoint, ok, total, used] {
+                if (!self) {
+                    return;
+                }
+                self->m_pendingUsagePaths.remove(mountPoint);
+                if (!ok) {
+                    return;
+                }
+                const auto prevIt = self->m_usageCache.constFind(mountPoint);
+                const bool changed =
+                    (prevIt == self->m_usageCache.cend()) || (prevIt->total != total) || (prevIt->used != used);
+                self->m_usageCache.insert(mountPoint, DiskUsageSample{.total = total, .used = used});
+                if (changed) {
+                    self->scheduleRefresh();
+                }
+            },
+            Qt::QueuedConnection);
+    });
 }
 
 void MountMonitor::probeServerPort445(const QString& server) {
@@ -276,7 +310,7 @@ void MountMonitor::refresh() {
     QSet<QString> autofsMountPoints;
     for (const MountInfoEntry& mi : mountInfos) {
         const QString normPath = SettingsStore::normalizeMountBase(mi.mountPoint);
-        if (mi.isCifs()) {
+        if (mi.isNetworkMount()) {
             liveCifsByMountPoint.insert(normPath, mi);
         } else if (mi.isAutofs()) {
             autofsMountPoints.insert(normPath);
@@ -310,14 +344,13 @@ void MountMonitor::refresh() {
             if (isLiveCifs) {
                 const MountInfoEntry& mi = liveCifsByMountPoint.value(normPath);
                 entry.negotiatedDialect = extractDialectFromOptions(mi.superOptions);
-                // Safe: ONLY call statvfs() when confirmed mounted in /proc/self/mountinfo.
-                quint64 total = 0;
-                quint64 used = 0;
-                if (queryDiskUsage(share.mountPoint, total, used)) {
+                // Safe & non-blocking: use cached statvfs() sample immediately and refresh off-thread.
+                if (const auto it = m_usageCache.constFind(share.mountPoint); it != m_usageCache.cend()) {
                     entry.hasUsage = true;
-                    entry.bytesTotal = total;
-                    entry.bytesUsed = used;
+                    entry.bytesTotal = it->total;
+                    entry.bytesUsed = it->used;
                 }
+                requestDiskUsageAsync(share.mountPoint);
             }
         } else if (mountState.activeState == QLatin1StringView("activating")) {
             entry.status = ShareStatus::Connecting;
@@ -379,13 +412,12 @@ void MountMonitor::refresh() {
         if (isLiveCifs) {
             entry.status = ShareStatus::Mounted;
             entry.negotiatedDialect = extractDialectFromOptions(liveCifsByMountPoint.value(normPath).superOptions);
-            quint64 total = 0;
-            quint64 used = 0;
-            if (queryDiskUsage(fstab.mountPoint, total, used)) {
+            if (const auto it = m_usageCache.constFind(fstab.mountPoint); it != m_usageCache.cend()) {
                 entry.hasUsage = true;
-                entry.bytesTotal = total;
-                entry.bytesUsed = used;
+                entry.bytesTotal = it->total;
+                entry.bytesUsed = it->used;
             }
+            requestDiskUsageAsync(fstab.mountPoint);
         } else if (fstab.hasAutomount && isAutofsArmed) {
             entry.status = ShareStatus::Ready;
             entry.statusDetail = i18n("Automount armed via /etc/fstab");
@@ -434,13 +466,12 @@ void MountMonitor::refresh() {
         entry.share.mode = MountMode::Manual;
         entry.negotiatedDialect = extractDialectFromOptions(mi.superOptions);
 
-        quint64 total = 0;
-        quint64 used = 0;
-        if (queryDiskUsage(mi.mountPoint, total, used)) {
+        if (const auto uIt = m_usageCache.constFind(mi.mountPoint); uIt != m_usageCache.cend()) {
             entry.hasUsage = true;
-            entry.bytesTotal = total;
-            entry.bytesUsed = used;
+            entry.bytesTotal = uIt->total;
+            entry.bytesUsed = uIt->used;
         }
+        requestDiskUsageAsync(mi.mountPoint);
 
         entries.push_back(entry);
     }

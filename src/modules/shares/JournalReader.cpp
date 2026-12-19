@@ -5,9 +5,12 @@
 #include <algorithm>
 
 #include <QDateTime>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QVector>
 
 namespace PlasmaQoL {
@@ -53,7 +56,7 @@ QString runJournalctl(const QStringList& args) {
 } // namespace
 
 QString JournalReader::mergeUnitAndKernelLogs(const QString& unitLog, const QString& kernelCifsLog,
-                                              const QString& /*serverHost*/) {
+                                              const QString& serverHost) {
     QVector<TimestampedLine> merged;
     QVector<QDateTime> unitTimestamps;
     int seq = 0;
@@ -74,6 +77,11 @@ QString JournalReader::mergeUnitAndKernelLogs(const QString& unitLog, const QStr
         for (const QString& raw : kernelCifsLog.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             if (raw.startsWith(QLatin1StringView("-- ")) ||
                 !raw.contains(QLatin1StringView("CIFS"), Qt::CaseInsensitive)) {
+                continue;
+            }
+            // If the kernel line explicitly names a UNC server (//host/...) and doesn't match serverHost, skip it.
+            if (!serverHost.isEmpty() && raw.contains(QLatin1StringView("//")) &&
+                !raw.contains(QLatin1StringView("//") + serverHost, Qt::CaseInsensitive)) {
                 continue;
             }
             QString rawTs;
@@ -137,6 +145,27 @@ QString JournalReader::readShareLogs(const QString& mountUnitName, const QString
     });
 
     return mergeUnitAndKernelLogs(unitLog, kernelLog, serverHost);
+}
+
+void JournalReader::readShareLogsAsync(const QString& mountUnitName, const QString& automountUnitName,
+                                       const QString& serverHost, int maxLines, QObject* context,
+                                       std::function<void(QString)> callback) {
+    QPointer<QObject> guard(context);
+    QThreadPool::globalInstance()->start(
+        [mountUnitName, automountUnitName, serverHost, maxLines, guard, cb = std::move(callback)]() mutable {
+            QString logs = readShareLogs(mountUnitName, automountUnitName, serverHost, maxLines);
+            if (!guard) {
+                return;
+            }
+            QMetaObject::invokeMethod(
+                guard.data(),
+                [guard, cb = std::move(cb), logs = std::move(logs)]() mutable {
+                    if (guard && cb) {
+                        cb(std::move(logs));
+                    }
+                },
+                Qt::QueuedConnection);
+        });
 }
 
 } // namespace PlasmaQoL

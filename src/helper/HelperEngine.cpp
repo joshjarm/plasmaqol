@@ -427,7 +427,9 @@ bool isCifsMountedAt(const QString& mountPoint) {
             continue;
         }
         const QString& fsType = right.at(0);
-        if (fsType != QLatin1StringView("cifs") && fsType != QLatin1StringView("smb3")) {
+        if (fsType != QLatin1StringView("cifs") && fsType != QLatin1StringView("smb3") &&
+            fsType != QLatin1StringView("nfs") && fsType != QLatin1StringView("nfs4") &&
+            fsType != QLatin1StringView("fuse.sshfs")) {
             continue;
         }
         const QString mp = QDir::cleanPath(unescapeMountInfoField(left.at(4)));
@@ -577,7 +579,8 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
     }
 
     const QString protocol = shareObj.value(QStringLiteral("protocol")).toString(QStringLiteral("cifs"));
-    if (protocol != QLatin1StringView("cifs")) {
+    if (protocol != QLatin1StringView("cifs") && protocol != QLatin1StringView("nfs") &&
+        protocol != QLatin1StringView("sshfs")) {
         out.error = QStringLiteral("Unsupported share protocol: %1").arg(protocol);
         return out;
     }
@@ -724,56 +727,103 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
         return out;
     }
 
-    const QString uncPath = QStringLiteral("//%1/%2").arg(server, shareName);
-
+    QString whatSpec;
+    QString unitFsType;
     QStringList mountOpts;
-    if (authKind == QLatin1StringView("guest")) {
-        mountOpts.append(QStringLiteral("guest"));
-    } else if (encryptCredentials) {
-        mountOpts.append(QStringLiteral("credentials=%d/smb"));
-    } else if (!credentialFile.isEmpty()) {
-        mountOpts.append(QStringLiteral("credentials=%1").arg(credentialFile));
-    }
-    mountOpts.append(QStringLiteral("uid=%1").arg(uid));
-    mountOpts.append(QStringLiteral("gid=%1").arg(gid));
-    mountOpts.append(QStringLiteral("iocharset=utf8"));
-    if (vers != QLatin1StringView("auto")) {
-        mountOpts.append(QStringLiteral("vers=%1").arg(vers));
-    }
-    if (optsObj.value(QStringLiteral("seal")).toBool(false)) {
-        mountOpts.append(QStringLiteral("seal"));
-    }
-    if (cache != QLatin1StringView("strict")) {
-        mountOpts.append(QStringLiteral("cache=%1").arg(cache));
-    }
-    if (optsObj.value(QStringLiteral("readOnly")).toBool(false)) {
-        mountOpts.append(QStringLiteral("ro"));
-    }
-    if (optsObj.value(QStringLiteral("nobrl")).toBool(false)) {
-        mountOpts.append(QStringLiteral("nobrl"));
-    }
-    if (optsObj.value(QStringLiteral("noserverino")).toBool(false)) {
-        mountOpts.append(QStringLiteral("noserverino"));
-    }
-    if (optsObj.value(QStringLiteral("mfsymlinks")).toBool(false)) {
-        mountOpts.append(QStringLiteral("mfsymlinks"));
-    }
-    if (!fileMode.isEmpty()) {
-        mountOpts.append(QStringLiteral("file_mode=%1").arg(fileMode));
-    }
-    if (!dirMode.isEmpty()) {
-        mountOpts.append(QStringLiteral("dir_mode=%1").arg(dirMode));
-    }
-    mountOpts.append(QStringLiteral("_netdev"));
-    if (mode == QLatin1StringView("boot")) {
-        mountOpts.append(QStringLiteral("nofail"));
-    }
-    for (const QString& extra : extraOpts) {
-        mountOpts.append(extra);
+
+    if (protocol == QLatin1StringView("nfs")) {
+        const QString exportPath = shareName.startsWith(QLatin1Char('/')) ? shareName : (QLatin1Char('/') + shareName);
+        whatSpec = QStringLiteral("%1:%2").arg(server, exportPath);
+        unitFsType = QStringLiteral("nfs4");
+        mountOpts.append(QStringLiteral("nfsvers=4"));
+        if (optsObj.value(QStringLiteral("readOnly")).toBool(false)) {
+            mountOpts.append(QStringLiteral("ro"));
+        }
+        mountOpts.append(QStringLiteral("_netdev"));
+        if (mode == QLatin1StringView("boot")) {
+            mountOpts.append(QStringLiteral("nofail"));
+        }
+        for (const QString& extra : extraOpts) {
+            mountOpts.append(extra);
+        }
+    } else if (protocol == QLatin1StringView("sshfs")) {
+        const QString sshUser = authObj.value(QStringLiteral("username")).toString().trimmed();
+        if (!sshUser.isEmpty() && (containsControlOrNewline(sshUser) || sshUser.contains(QLatin1Char(' ')) ||
+                                   sshUser.contains(QLatin1Char('@')) || sshUser.contains(QLatin1Char(':')))) {
+            out.error = QStringLiteral("Invalid SSH username in write_share_units");
+            return out;
+        }
+        const QString userPrefix = sshUser.isEmpty() ? QString() : (sshUser + QLatin1Char('@'));
+        whatSpec = QStringLiteral("%1%2:%3").arg(userPrefix, server, shareName);
+        unitFsType = QStringLiteral("fuse.sshfs");
+        mountOpts.append(QStringLiteral("allow_other"));
+        mountOpts.append(QStringLiteral("reconnect"));
+        mountOpts.append(QStringLiteral("ServerAliveInterval=15"));
+        mountOpts.append(QStringLiteral("ServerAliveCountMax=3"));
+        if (!credentialFile.isEmpty()) {
+            mountOpts.append(QStringLiteral("IdentityFile=%1").arg(credentialFile));
+        }
+        if (optsObj.value(QStringLiteral("readOnly")).toBool(false)) {
+            mountOpts.append(QStringLiteral("ro"));
+        }
+        mountOpts.append(QStringLiteral("_netdev"));
+        if (mode == QLatin1StringView("boot")) {
+            mountOpts.append(QStringLiteral("nofail"));
+        }
+        for (const QString& extra : extraOpts) {
+            mountOpts.append(extra);
+        }
+    } else {
+        whatSpec = QStringLiteral("//%1/%2").arg(server, shareName);
+        unitFsType = QStringLiteral("cifs");
+        if (authKind == QLatin1StringView("guest")) {
+            mountOpts.append(QStringLiteral("guest"));
+        } else if (encryptCredentials) {
+            mountOpts.append(QStringLiteral("credentials=%d/smb"));
+        } else if (!credentialFile.isEmpty()) {
+            mountOpts.append(QStringLiteral("credentials=%1").arg(credentialFile));
+        }
+        mountOpts.append(QStringLiteral("uid=%1").arg(uid));
+        mountOpts.append(QStringLiteral("gid=%1").arg(gid));
+        mountOpts.append(QStringLiteral("iocharset=utf8"));
+        if (vers != QLatin1StringView("auto")) {
+            mountOpts.append(QStringLiteral("vers=%1").arg(vers));
+        }
+        if (optsObj.value(QStringLiteral("seal")).toBool(false)) {
+            mountOpts.append(QStringLiteral("seal"));
+        }
+        if (cache != QLatin1StringView("strict")) {
+            mountOpts.append(QStringLiteral("cache=%1").arg(cache));
+        }
+        if (optsObj.value(QStringLiteral("readOnly")).toBool(false)) {
+            mountOpts.append(QStringLiteral("ro"));
+        }
+        if (optsObj.value(QStringLiteral("nobrl")).toBool(false)) {
+            mountOpts.append(QStringLiteral("nobrl"));
+        }
+        if (optsObj.value(QStringLiteral("noserverino")).toBool(false)) {
+            mountOpts.append(QStringLiteral("noserverino"));
+        }
+        if (optsObj.value(QStringLiteral("mfsymlinks")).toBool(false)) {
+            mountOpts.append(QStringLiteral("mfsymlinks"));
+        }
+        if (!fileMode.isEmpty()) {
+            mountOpts.append(QStringLiteral("file_mode=%1").arg(fileMode));
+        }
+        if (!dirMode.isEmpty()) {
+            mountOpts.append(QStringLiteral("dir_mode=%1").arg(dirMode));
+        }
+        mountOpts.append(QStringLiteral("_netdev"));
+        if (mode == QLatin1StringView("boot")) {
+            mountOpts.append(QStringLiteral("nofail"));
+        }
+        for (const QString& extra : extraOpts) {
+            mountOpts.append(extra);
+        }
     }
 
     QString escapedOpts = systemdEscapeSpecifiersHelper(mountOpts.join(QLatin1Char(',')));
-    if (encryptCredentials) {
+    if (protocol == QLatin1StringView("cifs") && encryptCredentials) {
         escapedOpts.replace(QStringLiteral("credentials=%%d/smb"), QStringLiteral("credentials=%d/smb"));
     }
 
@@ -782,16 +832,16 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
     mountText += QStringLiteral("# Managed by PlasmaQoL. Edit in the app; manual edits may be overwritten.\n");
     mountText += QStringLiteral("[Unit]\n");
     mountText += QStringLiteral("Description=PlasmaQoL share: %1 (%2)\n")
-                     .arg(systemdEscapeSpecifiersHelper(displayName), systemdEscapeSpecifiersHelper(uncPath));
+                     .arg(systemdEscapeSpecifiersHelper(displayName), systemdEscapeSpecifiersHelper(whatSpec));
     mountText += QStringLiteral("Wants=network-online.target\n");
     mountText += QStringLiteral("After=network-online.target\n");
     mountText += QStringLiteral("X-PlasmaQoL-Id=%1\n\n").arg(id);
 
     mountText += QStringLiteral("[Mount]\n");
-    mountText += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiersHelper(uncPath));
+    mountText += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiersHelper(whatSpec));
     mountText += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiersHelper(mountPoint));
-    mountText += QStringLiteral("Type=cifs\n");
-    if (encryptCredentials) {
+    mountText += QStringLiteral("Type=%1\n").arg(unitFsType);
+    if (protocol == QLatin1StringView("cifs") && encryptCredentials) {
         mountText +=
             QStringLiteral("LoadCredentialEncrypted=smb:%1\n").arg(systemdEscapeSpecifiersHelper(credentialFile));
     }

@@ -320,6 +320,16 @@ bool TitleBarsModule::saveRule(const QVariantMap& ruleData) {
     rule.opacityInactiveRule = ruleData.value(QStringLiteral("opacityInactiveRule"), rule.opacityInactiveRule).toInt();
     rule.opacityInactive = ruleData.value(QStringLiteral("opacityInactive"), rule.opacityInactive).toInt();
 
+    rule.blockCompositingRule =
+        ruleData.value(QStringLiteral("blockCompositingRule"), rule.blockCompositingRule).toInt();
+    rule.blockCompositing = ruleData.value(QStringLiteral("blockCompositing"), rule.blockCompositing).toBool();
+
+    rule.fullscreenRule = ruleData.value(QStringLiteral("fullscreenRule"), rule.fullscreenRule).toInt();
+    rule.fullscreen = ruleData.value(QStringLiteral("fullscreen"), rule.fullscreen).toBool();
+
+    rule.maximizeRule = ruleData.value(QStringLiteral("maximizeRule"), rule.maximizeRule).toInt();
+    rule.maximize = ruleData.value(QStringLiteral("maximize"), rule.maximize).toBool();
+
     if (rule.description.isEmpty() && !rule.wmClass.isEmpty()) {
         rule.description = i18n("Title bar rule for %1", rule.wmClass);
     }

@@ -51,11 +51,14 @@ class NetworkWatcher : public QObject {
   private Q_SLOTS:
     void onNmPropertiesChanged(const QString& interfaceName, const QVariantMap& changedProps,
                                const QStringList& invalidatedProps);
+    void onNmSettingsChanged();
 
   private:
     void setupDbusWatcher();
 
     bool m_connectDbus = true;
+    bool m_savedCacheLoaded = false;
+    QVector<NetworkProfile> m_savedProfilesCache;
     QVector<NetworkProfile> m_profiles;
 };
 

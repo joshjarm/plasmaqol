@@ -64,6 +64,12 @@ class MountMonitor : public QObject {
     void setupSystemdDbusWatcher();
     SystemdUnitState queryUnitState(const QString& unitName) const;
     void probeServerPort445(const QString& server);
+    void requestDiskUsageAsync(const QString& mountPoint);
+
+    struct DiskUsageSample {
+        quint64 total = 0;
+        quint64 used = 0;
+    };
 
     MountMonitorConfig m_config;
     QVector<ShareEntry> m_entries;
@@ -76,6 +82,8 @@ class MountMonitor : public QObject {
     QSet<QString> m_activeProbes;
     QHash<QString, bool> m_reachabilityCache;
     QHash<QString, QString> m_resolvedAddressCache;
+    QSet<QString> m_pendingUsagePaths;
+    QHash<QString, DiskUsageSample> m_usageCache;
 };
 
 } // namespace PlasmaQoL

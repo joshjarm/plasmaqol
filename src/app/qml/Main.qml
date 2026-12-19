@@ -53,6 +53,18 @@ Kirigami.ApplicationWindow {
         onActivated: Qt.quit()
     }
 
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: commandPalette.openPalette()
+    }
+
+    CommandPaletteDialog {
+        id: commandPalette
+        onNavigateRequested: function(sectionId) {
+            root.currentSection = sectionId
+        }
+    }
+
     // Use a clean single custom shell layout matching the suite mockups
     pageStack.initialPage: Kirigami.Page {
         padding: 0
@@ -193,6 +205,8 @@ Kirigami.ApplicationWindow {
         SettingsPage {
             settings: settingsStore
             controller: sharesModule
+            bundleManager: suiteBundleManager
+            doctor: readinessDoctor
         }
     }
 

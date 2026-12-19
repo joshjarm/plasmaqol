@@ -325,6 +325,27 @@ class TestHelperTransactions : public QObject {
         QVERIFY(engine.executeTransaction(txRem.toJsonBytes()).ok);
         QVERIFY(!QFileInfo::exists(encPath));
     }
+
+    void synthesizesNfsAndSshfsUnitsSafely() {
+        QJsonObject nfsShare = makeValidShareJson(QStringLiteral("nfs-1"), QStringLiteral("/var/mnt/nfsdata"));
+        nfsShare.insert(QStringLiteral("protocol"), QStringLiteral("nfs"));
+        nfsShare.insert(QStringLiteral("shareName"), QStringLiteral("/export/data"));
+
+        const auto nfsSynth = PlasmaQoL::Helper::HelperEngine::synthesizeShareUnits(nfsShare);
+        QVERIFY2(nfsSynth.ok, qPrintable(nfsSynth.error));
+        QVERIFY(nfsSynth.mountUnitContent.contains(QStringLiteral("Type=nfs4\n")));
+        QVERIFY(nfsSynth.mountUnitContent.contains(QStringLiteral("What=nas.local:/export/data\n")));
+        QVERIFY(nfsSynth.mountUnitContent.contains(QStringLiteral("nfsvers=4")));
+
+        QJsonObject sshShare = makeValidShareJson(QStringLiteral("ssh-1"), QStringLiteral("/var/mnt/devbox"));
+        sshShare.insert(QStringLiteral("protocol"), QStringLiteral("sshfs"));
+        sshShare.insert(QStringLiteral("shareName"), QStringLiteral("/home/alice/work"));
+        const auto sshSynth = PlasmaQoL::Helper::HelperEngine::synthesizeShareUnits(sshShare);
+        QVERIFY2(sshSynth.ok, qPrintable(sshSynth.error));
+        QVERIFY(sshSynth.mountUnitContent.contains(QStringLiteral("Type=fuse.sshfs\n")));
+        QVERIFY(sshSynth.mountUnitContent.contains(QStringLiteral("What=alice@nas.local:/home/alice/work\n")));
+        QVERIFY(sshSynth.mountUnitContent.contains(QStringLiteral("reconnect")));
+    }
 };
 
 QTEST_MAIN(TestHelperTransactions)
