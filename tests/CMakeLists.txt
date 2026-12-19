@@ -17,6 +17,7 @@ plasmaqol_add_test(TestDiscoveryAndProbe TestDiscoveryAndProbe.cpp plasmaqol_sha
 plasmaqol_add_test(TestErrorDecoder TestErrorDecoder.cpp plasmaqol_shares)
 plasmaqol_add_test(TestPowerFeatures TestPowerFeatures.cpp plasmaqol_shares)
 plasmaqol_add_test(TestShortcuts TestShortcuts.cpp plasmaqol_shortcuts)
+plasmaqol_add_test(TestStartMenu TestStartMenu.cpp plasmaqol_startmenu)
 
 target_compile_definitions(TestHelperSmoke
     PRIVATE
