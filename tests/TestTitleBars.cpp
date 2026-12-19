@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <KConfig>
+#include <KConfigGroup>
+#include <KLocalizedString>
+
+#include "ModuleRegistry.h"
+#include "TitleBarRule.h"
+#include "TitleBarsListModel.h"
+#include "TitleBarsModule.h"
+
+class TestTitleBars : public QObject {
+    Q_OBJECT
+
+  private Q_SLOTS:
+    void initTestCase() { KLocalizedString::setApplicationDomain(QByteArrayLiteral("plasmaqol")); }
+
+    void preservesUnrelatedKeysAndManagesRulesLifecycle() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString rulesPath = root.filePath(QStringLiteral("kwinrulesrc"));
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        const QString breezePath = root.filePath(QStringLiteral("breezerc"));
+
+        // Seed an existing KWin rule with unrelated geometry keys that must never be clobbered.
+        {
+            KConfig cfg(rulesPath, KConfig::SimpleConfig);
+            KConfigGroup gen = cfg.group(QStringLiteral("General"));
+            gen.writeEntry(QStringLiteral("rules"), QStringList{QStringLiteral("existing-rule-1")});
+            gen.writeEntry(QStringLiteral("count"), 1);
+
+            KConfigGroup r1 = cfg.group(QStringLiteral("existing-rule-1"));
+            r1.writeEntry(QStringLiteral("Description"), QStringLiteral("Position Firefox"));
+            r1.writeEntry(QStringLiteral("wmclass"), QStringLiteral("firefox"));
+            r1.writeEntry(QStringLiteral("wmclassmatch"), 1);
+            r1.writeEntry(QStringLiteral("position"), QStringLiteral("100,200"));
+            r1.writeEntry(QStringLiteral("positionrule"), 2);
+            QVERIFY(cfg.sync());
+        }
+
+        PlasmaQoL::ModuleRegistry registry;
+        registry.registerDefaultModules();
+        PlasmaQoL::TitleBarsModule mod(&registry, rulesPath, kwinPath, breezePath, false);
+
+        QCOMPARE(mod.totalCount(), 1);
+        QCOMPARE(mod.titleBarCount(), 0);
+        QCOMPARE(mod.borderlessCount(), 0);
+        QCOMPARE(registry.moduleById(QStringLiteral("title-bars")).value(QStringLiteral("isReady")).toBool(), true);
+
+        // Toggle borderless on existing rule -> preserves position/positionrule!
+        QVERIFY(mod.toggleNoBorder(QStringLiteral("existing-rule-1")));
+        QCOMPARE(mod.titleBarCount(), 1);
+        QCOMPARE(mod.borderlessCount(), 1);
+        QCOMPARE(registry.moduleById(QStringLiteral("title-bars")).value(QStringLiteral("badgeCount")).toInt(), 1);
+
+        {
+            const KConfig check(rulesPath, KConfig::SimpleConfig);
+            const KConfigGroup grp = check.group(QStringLiteral("existing-rule-1"));
+            QCOMPARE(grp.readEntry(QStringLiteral("noborder"), false), true);
+            QCOMPARE(grp.readEntry(QStringLiteral("noborderrule"), 0), 2);
+            QCOMPARE(grp.readEntry(QStringLiteral("position"), QString()), QStringLiteral("100,200"));
+            QCOMPARE(grp.readEntry(QStringLiteral("positionrule"), 0), 2);
+        }
+
+        // Toggle again -> flips to Force native title bar (noborder=false, noborderrule=2)
+        QVERIFY(mod.toggleNoBorder(QStringLiteral("existing-rule-1")));
+        QCOMPARE(mod.titleBarCount(), 1);
+        QCOMPARE(mod.borderlessCount(), 0);
+
+        // Create a new Floating PiP rule
+        QVERIFY(mod.saveRule(QVariantMap{
+            {QStringLiteral("description"), QStringLiteral("Floating PiP")},
+            {QStringLiteral("wmClass"), QStringLiteral("firefox")},
+            {QStringLiteral("wmClassMatch"), 1},
+            {QStringLiteral("title"), QStringLiteral("Picture-in-Picture")},
+            {QStringLiteral("titleMatch"), 2},
+            {QStringLiteral("noBorderRule"), 2},
+            {QStringLiteral("noBorder"), true},
+            {QStringLiteral("decoColorRule"), 2},
+            {QStringLiteral("decoColor"), QStringLiteral("BreezeDark")},
+            {QStringLiteral("aboveRule"), 2},
+            {QStringLiteral("above"), true},
+            {QStringLiteral("skipTaskbarRule"), 2},
+            {QStringLiteral("skipTaskbar"), true},
+            {QStringLiteral("opacityActiveRule"), 2},
+            {QStringLiteral("opacityActive"), 95},
+            {QStringLiteral("opacityInactiveRule"), 2},
+            {QStringLiteral("opacityInactive"), 80},
+        }));
+        QCOMPARE(mod.totalCount(), 2);
+        QCOMPARE(mod.titleBarCount(), 2);
+        QCOMPARE(mod.borderlessCount(), 1);
+
+        // Filtering & search
+        auto* listModel = qobject_cast<PlasmaQoL::TitleBarsListModel*>(mod.model());
+        QVERIFY(listModel != nullptr);
+        QCOMPARE(listModel->count(), 2);
+
+        mod.setFilterMode(QStringLiteral("borderless"));
+        QCOMPARE(listModel->count(), 1);
+        QCOMPARE(listModel->data(listModel->index(0), PlasmaQoL::TitleBarsListModel::DescriptionRole).toString(),
+                 QStringLiteral("Floating PiP"));
+
+        mod.setFilterMode(QStringLiteral("all"));
+        mod.setSearchQuery(QStringLiteral("BreezeDark"));
+        QCOMPARE(listModel->count(), 1);
+        mod.setSearchQuery(QString());
+        QCOMPARE(listModel->count(), 2);
+
+        // Duplicate & delete
+        QVERIFY(mod.duplicateRule(QStringLiteral("existing-rule-1")));
+        QCOMPARE(mod.totalCount(), 3);
+
+        QVERIFY(mod.deleteRule(QStringLiteral("existing-rule-1")));
+        QCOMPARE(mod.totalCount(), 2);
+        {
+            const KConfig check(rulesPath, KConfig::SimpleConfig);
+            QVERIFY(!check.hasGroup(QStringLiteral("existing-rule-1")));
+            QCOMPARE(check.group(QStringLiteral("General")).readEntry(QStringLiteral("count"), -1), 2);
+        }
+    }
+
+    void persistsGlobalSettingsAndRoundTripsJsonExportImport() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString rulesPath = root.filePath(QStringLiteral("kwinrulesrc"));
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        const QString breezePath = root.filePath(QStringLiteral("breezerc"));
+
+        PlasmaQoL::TitleBarsModule mod(nullptr, rulesPath, kwinPath, breezePath, false);
+        QCOMPARE(mod.borderlessMaximized(), false);
+        QCOMPARE(mod.borderSize(), QStringLiteral("Normal"));
+        QCOMPARE(mod.titleAlignment(), QStringLiteral("AlignCenterFullWidth"));
+        QCOMPARE(mod.buttonSize(), QStringLiteral("ButtonDefault"));
+
+        mod.setBorderlessMaximized(true);
+        mod.setBorderSize(QStringLiteral("Tiny"));
+        mod.setTitleAlignment(QStringLiteral("AlignLeft"));
+        mod.setButtonSize(QStringLiteral("ButtonSmall"));
+        mod.setDrawBorderOnMaximized(true);
+        mod.setDrawBackgroundGradient(true);
+
+        // Invalid enum values fall back safely
+        QCOMPARE(PlasmaQoL::TitleBarConfigIO::sanitizeBorderSize(QStringLiteral("Bogus")), QStringLiteral("Normal"));
+        QCOMPARE(PlasmaQoL::TitleBarConfigIO::sanitizeTitleAlignment(QStringLiteral("Bogus")),
+                 QStringLiteral("AlignCenterFullWidth"));
+        QCOMPARE(PlasmaQoL::TitleBarConfigIO::sanitizeButtonSize(QStringLiteral("Bogus")),
+                 QStringLiteral("ButtonDefault"));
+
+        QVERIFY(mod.saveRule(QVariantMap{
+            {QStringLiteral("ruleId"), QStringLiteral("konsole-borderless")},
+            {QStringLiteral("description"), QStringLiteral("Borderless Konsole")},
+            {QStringLiteral("wmClass"), QStringLiteral("org.kde.konsole")},
+            {QStringLiteral("wmClassMatch"), 1},
+            {QStringLiteral("noBorderRule"), 2},
+            {QStringLiteral("noBorder"), true},
+        }));
+
+        const QString exportPath = root.filePath(QStringLiteral("titlebars-backup.json"));
+        const QVariantMap expRes = mod.exportToFile(exportPath);
+        QVERIFY(expRes.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(expRes.value(QStringLiteral("count")).toInt(), 1);
+
+        // Import into a brand-new clean config directory
+        const QString rulesPath2 = root.filePath(QStringLiteral("kwinrulesrc-2"));
+        const QString kwinPath2 = root.filePath(QStringLiteral("kwinrc-2"));
+        const QString breezePath2 = root.filePath(QStringLiteral("breezerc-2"));
+        PlasmaQoL::TitleBarsModule mod2(nullptr, rulesPath2, kwinPath2, breezePath2, false);
+        QCOMPARE(mod2.totalCount(), 0);
+
+        const QVariantMap impRes = mod2.importFromFile(exportPath);
+        QVERIFY(impRes.value(QStringLiteral("ok")).toBool());
+        QCOMPARE(impRes.value(QStringLiteral("applied")).toInt(), 1);
+        QCOMPARE(impRes.value(QStringLiteral("globalApplied")).toBool(), true);
+
+        QCOMPARE(mod2.borderlessMaximized(), true);
+        QCOMPARE(mod2.borderSize(), QStringLiteral("Tiny"));
+        QCOMPARE(mod2.titleAlignment(), QStringLiteral("AlignLeft"));
+        QCOMPARE(mod2.buttonSize(), QStringLiteral("ButtonSmall"));
+        QCOMPARE(mod2.drawBorderOnMaximized(), true);
+        QCOMPARE(mod2.drawBackgroundGradient(), true);
+        QCOMPARE(mod2.totalCount(), 1);
+        QCOMPARE(mod2.borderlessCount(), 1);
+
+        // Reject malformed / wrong-format JSON
+        const PlasmaQoL::TitleBarImportResult bad =
+            PlasmaQoL::TitleBarConfigIO::parseImportJson(QByteArrayLiteral(R"({"format":"wrong","version":1})"));
+        QVERIFY(!bad.ok);
+    }
+
+    void discoversColorSchemesFromSearchDirs() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString dir = root.filePath(QStringLiteral("schemes"));
+        QVERIFY(QDir().mkpath(dir));
+
+        for (const QString& name : {QStringLiteral("Vapor.colors"), QStringLiteral("BreezeDark.colors")}) {
+            QFile f(QDir(dir).filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("[General]\nName=Test\n");
+        }
+
+        const QStringList found = PlasmaQoL::TitleBarConfigIO::discoverColorSchemes({dir});
+        QCOMPARE(found, QStringList({QStringLiteral("BreezeDark"), QStringLiteral("Vapor")}));
+    }
+};
+
+QTEST_MAIN(TestTitleBars)
+#include "TestTitleBars.moc"

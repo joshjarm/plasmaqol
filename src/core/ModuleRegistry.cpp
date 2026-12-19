@@ -123,7 +123,7 @@ void ModuleRegistry::registerDefaultModules() {
         .description = i18n("Toggle title bars and window decoration behavior per application without navigating the "
                             "full Window Rules maze."),
         .iconName = QStringLiteral("window-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
