@@ -112,7 +112,7 @@ void ModuleRegistry::registerDefaultModules() {
         .description = i18n("Search across Plasma global shortcuts, spot conflicts at a glance, and export or import "
                             "your bindings."),
         .iconName = QStringLiteral("input-keyboard-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
