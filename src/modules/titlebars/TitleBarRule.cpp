@@ -114,7 +114,7 @@ void writeOptionalIntRule(KConfigGroup& grp, const char* valueKey, const char* r
 
 bool TitleBarRule::isTitleBarRelated() const {
     return noBorderRule > 0 || decoColorRule > 0 || aboveRule > 0 || skipTaskbarRule > 0 || opacityActiveRule > 0 ||
-           opacityInactiveRule > 0;
+           opacityInactiveRule > 0 || blockCompositingRule > 0 || fullscreenRule > 0 || maximizeRule > 0;
 }
 
 QString TitleBarRule::matchLabel() const {
@@ -164,6 +164,15 @@ QString TitleBarRule::summaryLine() const {
     }
     if (opacityInactiveRule > 0) {
         effects.append(i18n("Inactive %1%", opacityInactive));
+    }
+    if (blockCompositingRule > 0) {
+        effects.append(blockCompositing ? i18n("Block compositing (low-latency)") : i18n("Keep compositing"));
+    }
+    if (fullscreenRule > 0) {
+        effects.append(fullscreen ? i18n("Launch fullscreen") : i18n("Prevent fullscreen"));
+    }
+    if (maximizeRule > 0) {
+        effects.append(maximize ? i18n("Launch maximized") : i18n("Prevent maximize"));
     }
     if (effects.isEmpty()) {
         return i18n("Custom KWin window rule (no title bar overrides)");
@@ -240,6 +249,15 @@ QVector<TitleBarRule> TitleBarConfigIO::readRules(const QString& kwinRulesPath) 
 
         rule.opacityInactiveRule = clampRuleMode(grp.readEntry(QStringLiteral("opacityinactiverule"), 0));
         rule.opacityInactive = clampOpacity(grp.readEntry(QStringLiteral("opacityinactive"), 100));
+
+        rule.blockCompositingRule = clampRuleMode(grp.readEntry(QStringLiteral("blockcompositingrule"), 0));
+        rule.blockCompositing = grp.readEntry(QStringLiteral("blockcompositing"), false);
+
+        rule.fullscreenRule = clampRuleMode(grp.readEntry(QStringLiteral("fullscreenrule"), 0));
+        rule.fullscreen = grp.readEntry(QStringLiteral("fullscreen"), false);
+
+        rule.maximizeRule = clampRuleMode(grp.readEntry(QStringLiteral("maximizehorizrule"), 0));
+        rule.maximize = grp.readEntry(QStringLiteral("maximizehoriz"), false);
 
         if (rule.description.isEmpty()) {
             rule.description = !rule.wmClass.isEmpty() ? rule.wmClass : i18n("Window rule %1", id);
@@ -320,6 +338,11 @@ bool TitleBarConfigIO::upsertRule(const QString& kwinRulesPath, const TitleBarRu
                          clampOpacity(rule.opacityActive));
     writeOptionalIntRule(grp, "opacityinactive", "opacityinactiverule", rule.opacityInactiveRule,
                          clampOpacity(rule.opacityInactive));
+    writeOptionalBoolRule(grp, "blockcompositing", "blockcompositingrule", rule.blockCompositingRule,
+                          rule.blockCompositing);
+    writeOptionalBoolRule(grp, "fullscreen", "fullscreenrule", rule.fullscreenRule, rule.fullscreen);
+    writeOptionalBoolRule(grp, "maximizehoriz", "maximizehorizrule", rule.maximizeRule, rule.maximize);
+    writeOptionalBoolRule(grp, "maximizevert", "maximizevertrule", rule.maximizeRule, rule.maximize);
 
     if (!cfg.sync()) {
         if (errorOut != nullptr) {
@@ -509,6 +532,12 @@ QByteArray TitleBarConfigIO::exportToJson(const GlobalTitleBarSettings& globalSe
         obj.insert(QStringLiteral("opacityActive"), clampOpacity(rule.opacityActive));
         obj.insert(QStringLiteral("opacityInactiveRule"), clampRuleMode(rule.opacityInactiveRule));
         obj.insert(QStringLiteral("opacityInactive"), clampOpacity(rule.opacityInactive));
+        obj.insert(QStringLiteral("blockCompositingRule"), clampRuleMode(rule.blockCompositingRule));
+        obj.insert(QStringLiteral("blockCompositing"), rule.blockCompositing);
+        obj.insert(QStringLiteral("fullscreenRule"), clampRuleMode(rule.fullscreenRule));
+        obj.insert(QStringLiteral("fullscreen"), rule.fullscreen);
+        obj.insert(QStringLiteral("maximizeRule"), clampRuleMode(rule.maximizeRule));
+        obj.insert(QStringLiteral("maximize"), rule.maximize);
         rulesArr.append(obj);
     }
 
@@ -580,6 +609,12 @@ TitleBarImportResult TitleBarConfigIO::parseImportJson(const QByteArray& jsonByt
         rule.opacityActive = clampOpacity(obj.value(QStringLiteral("opacityActive")).toInt(100));
         rule.opacityInactiveRule = clampRuleMode(obj.value(QStringLiteral("opacityInactiveRule")).toInt(0));
         rule.opacityInactive = clampOpacity(obj.value(QStringLiteral("opacityInactive")).toInt(100));
+        rule.blockCompositingRule = clampRuleMode(obj.value(QStringLiteral("blockCompositingRule")).toInt(0));
+        rule.blockCompositing = obj.value(QStringLiteral("blockCompositing")).toBool(false);
+        rule.fullscreenRule = clampRuleMode(obj.value(QStringLiteral("fullscreenRule")).toInt(0));
+        rule.fullscreen = obj.value(QStringLiteral("fullscreen")).toBool(false);
+        rule.maximizeRule = clampRuleMode(obj.value(QStringLiteral("maximizeRule")).toInt(0));
+        rule.maximize = obj.value(QStringLiteral("maximize")).toBool(false);
 
         if (!isValidRuleId(rule.id) || rule.description.isEmpty()) {
             continue;

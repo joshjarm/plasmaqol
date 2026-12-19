@@ -32,6 +32,11 @@ Controls.Dialog {
     property bool overrideInactiveOpacity: false
     property int inactiveOpacityValue: 90
 
+    // Expanded gaming & launch behavior rules
+    property bool blockCompositingValue: false
+    property bool launchFullscreenValue: false
+    property bool launchMaximizedValue: false
+
     title: isEditing ? i18n("Edit Title Bar Rule") : i18n("Add Title Bar Rule")
     modal: true
     anchors.centerIn: Controls.Overlay.overlay
@@ -74,6 +79,9 @@ Controls.Dialog {
         activeOpacityValue = 100
         overrideInactiveOpacity = false
         inactiveOpacityValue = 90
+        blockCompositingValue = false
+        launchFullscreenValue = false
+        launchMaximizedValue = false
 
         if (preset === "force-titlebar") {
             titleBarChoice = 2
@@ -117,6 +125,9 @@ Controls.Dialog {
         activeOpacityValue = data.opacityActive || 100
         overrideInactiveOpacity = data.opacityInactiveRule > 0
         inactiveOpacityValue = data.opacityInactive || 90
+        blockCompositingValue = data.blockCompositingRule > 0 && !!data.blockCompositing
+        launchFullscreenValue = data.fullscreenRule > 0 && !!data.fullscreen
+        launchMaximizedValue = data.maximizeRule > 0 && !!data.maximize
         open()
     }
 
@@ -169,7 +180,13 @@ Controls.Dialog {
             opacityActiveRule: overrideActiveOpacity ? 2 : 0,
             opacityActive: activeOpacityValue,
             opacityInactiveRule: overrideInactiveOpacity ? 2 : 0,
-            opacityInactive: inactiveOpacityValue
+            opacityInactive: inactiveOpacityValue,
+            blockCompositingRule: blockCompositingValue ? 2 : 0,
+            blockCompositing: blockCompositingValue,
+            fullscreenRule: launchFullscreenValue ? 3 : 0,
+            fullscreen: launchFullscreenValue,
+            maximizeRule: launchMaximizedValue ? 3 : 0,
+            maximize: launchMaximizedValue
         }
     }
 
@@ -433,6 +450,31 @@ Controls.Dialog {
                         text: root.inactiveOpacityValue + "%"
                         color: root.overrideInactiveOpacity ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                     }
+                }
+
+                Kirigami.Separator { Layout.fillWidth: true }
+
+                Controls.Label {
+                    text: i18n("Gaming & Launch Behavior (Bazzite / KWin)")
+                    font.weight: Font.Medium
+                }
+
+                Controls.CheckBox {
+                    text: i18n("Block compositing while running (low-latency / VRR)")
+                    checked: root.blockCompositingValue
+                    onToggled: root.blockCompositingValue = checked
+                }
+
+                Controls.CheckBox {
+                    text: i18n("Launch in fullscreen")
+                    checked: root.launchFullscreenValue
+                    onToggled: root.launchFullscreenValue = checked
+                }
+
+                Controls.CheckBox {
+                    text: i18n("Launch maximized")
+                    checked: root.launchMaximizedValue
+                    onToggled: root.launchMaximizedValue = checked
                 }
             }
         }

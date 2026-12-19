@@ -12,6 +12,7 @@ Controls.ScrollView {
     property var settings
     property var controller
     property var bundleManager
+    property var doctor
 
     property var backups: []
     property bool showPolkitPreview: false
@@ -424,6 +425,99 @@ Controls.ScrollView {
                     onVisibleChanged: {
                         if (!visible) {
                             root.snapshotMessage = ""
+                        }
+                    }
+                }
+            }
+        }
+
+        // System Health & Bazzite Readiness Doctor card
+        Rectangle {
+            visible: !!root.doctor
+            Layout.fillWidth: true
+            Layout.leftMargin: 26
+            Layout.rightMargin: 26
+            implicitHeight: doctorCol.implicitHeight + 32
+            radius: 8
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: 1
+            border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                  Kirigami.Theme.textColor.g,
+                                  Kirigami.Theme.textColor.b, 0.12)
+
+            ColumnLayout {
+                id: doctorCol
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Controls.Label {
+                            text: root.doctor && root.doctor.isAtomicOs
+                                ? i18n("Bazzite / Atomic Readiness Doctor")
+                                : i18n("System Health & Readiness Doctor")
+                            font.weight: Font.DemiBold
+                        }
+
+                        Controls.Label {
+                            font.pixelSize: 12
+                            color: Kirigami.Theme.disabledTextColor
+                            text: root.doctor
+                                ? i18n("%1 ready · %2 optional warning(s) · %3 required missing",
+                                       root.doctor.okCount, root.doctor.warningCount, root.doctor.errorCount)
+                                : ""
+                        }
+                    }
+
+                    Controls.Button {
+                        text: i18n("Re-check")
+                        icon.name: "view-refresh"
+                        onClicked: {
+                            if (root.doctor) {
+                                root.doctor.runChecks()
+                            }
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: root.doctor ? root.doctor.checks : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Kirigami.Icon {
+                            Layout.preferredWidth: 18
+                            Layout.preferredHeight: 18
+                            source: modelData.status === "ok"
+                                ? "data-success"
+                                : (modelData.status === "warn" ? "data-warning" : "data-error")
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Controls.Label {
+                                font.weight: Font.Medium
+                                text: modelData.title
+                            }
+
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                font.pixelSize: 12
+                                color: Kirigami.Theme.disabledTextColor
+                                text: modelData.detail
+                            }
                         }
                     }
                 }

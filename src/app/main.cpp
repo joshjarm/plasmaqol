@@ -28,6 +28,7 @@
 #include "DesktopGridModule.h"
 #include "KRunnerProvider.h"
 #include "ModuleRegistry.h"
+#include "ReadinessDoctor.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
@@ -211,7 +212,9 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
     engine.rootContext()->setContextProperty(QStringLiteral("widgetsModule"), &widgetsModule);
+    PlasmaQoL::ReadinessDoctor readinessDoctor;
     engine.rootContext()->setContextProperty(QStringLiteral("suiteBundleManager"), &suiteBundleManager);
+    engine.rootContext()->setContextProperty(QStringLiteral("readinessDoctor"), &readinessDoctor);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);

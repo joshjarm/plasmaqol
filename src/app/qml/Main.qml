@@ -206,6 +206,7 @@ Kirigami.ApplicationWindow {
             settings: settingsStore
             controller: sharesModule
             bundleManager: suiteBundleManager
+            doctor: readinessDoctor
         }
     }
 

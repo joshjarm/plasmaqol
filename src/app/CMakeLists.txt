@@ -1,6 +1,8 @@
 add_library(plasmaqol_suite_bundle STATIC
     KRunnerProvider.h
     KRunnerProvider.cpp
+    ReadinessDoctor.h
+    ReadinessDoctor.cpp
     SuiteBundleManager.h
     SuiteBundleManager.cpp
 )

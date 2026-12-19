@@ -38,6 +38,16 @@ struct TitleBarRule {
     int opacityInactiveRule = 0;
     int opacityInactive = 100;
 
+    // Expanded window behavior rules (Bazzite / gaming QoL)
+    int blockCompositingRule = 0;
+    bool blockCompositing = false;
+
+    int fullscreenRule = 0;
+    bool fullscreen = false;
+
+    int maximizeRule = 0;
+    bool maximize = false;
+
     bool isTitleBarRelated() const;
     bool isBorderless() const { return noBorderRule > 0 && noBorder; }
     bool forcesTitleBar() const { return noBorderRule > 0 && !noBorder; }

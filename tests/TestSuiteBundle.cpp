@@ -11,6 +11,7 @@
 
 #include "DesktopGridModule.h"
 #include "KRunnerProvider.h"
+#include "ReadinessDoctor.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
 #include "SuiteBundleManager.h"
@@ -139,6 +140,32 @@ class TestSuiteBundle : public QObject {
         QCOMPARE(borderlessMatches.size(), 1);
         runner.Run(borderlessMatches.first().id, {});
         QCOMPARE(titleBars.borderlessMaximized(), true);
+    }
+
+    void readinessDoctorAndExpandedTitleBarRulesWork() {
+        PlasmaQoL::ReadinessDoctor doctor;
+        QVERIFY(doctor.checks().size() >= 6);
+        QCOMPARE(doctor.okCount() + doctor.warningCount() + doctor.errorCount(), doctor.checks().size());
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString rulesPath = root.filePath(QStringLiteral("kwinrulesrc"));
+
+        PlasmaQoL::TitleBarRule rule;
+        rule.id = QStringLiteral("game-rule-1");
+        rule.description = QStringLiteral("Steam Game Low-Latency");
+        rule.wmClass = QStringLiteral("steam_app_12345");
+        rule.blockCompositingRule = 2;
+        rule.blockCompositing = true;
+        rule.fullscreenRule = 3;
+        rule.fullscreen = true;
+        QVERIFY(PlasmaQoL::TitleBarConfigIO::upsertRule(rulesPath, rule));
+
+        const auto loaded = PlasmaQoL::TitleBarConfigIO::readRules(rulesPath);
+        QCOMPARE(loaded.size(), 1);
+        QCOMPARE(loaded.first().blockCompositing, true);
+        QCOMPARE(loaded.first().fullscreen, true);
+        QVERIFY(loaded.first().summaryLine().contains(QStringLiteral("Block compositing")));
     }
 };
 
