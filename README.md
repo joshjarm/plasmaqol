@@ -5,11 +5,12 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Currently includes **4 live modules**:
+Currently includes **5 live modules**:
 - **Module #1 — Network Shares:** A graphical SMB/CIFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
 - **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import.
 - **Module #3 — Start Menu Organizer:** Search, rename, recategorize, and hide system, Flatpak, and user `.desktop` launcher entries safely via `~/.local/share/applications/` overrides with live `kbuildsycoca6` refresh and one-click revert.
 - **Module #4 — Title Bars & Decorations:** Per-app title bar, color scheme, stacking, taskbar, and opacity rules (`~/.config/kwinrulesrc`), interactive click-to-pick window detection (`org.kde.KWin.queryWindowInfo`), plus global KWin/Breeze decoration tweaks (`BorderlessMaximizedWindows`, border size, title alignment, button size) with instant live `org.kde.KWin.reconfigure()` reload and JSON export/import.
+- **Module #5 — Desktop Grid Hub:** Visual virtual desktop grid manager (`org.kde.KWin /VirtualDesktopManager` live D-Bus sync, grid presets, wrap-around navigation, rename/switch/add/remove), visual Plasma 6 Quick Tiling snap zone presets (`~/.config/kwinrc` `[Tiling]`), adjustable tile gap, and saveable/exportable workspace profiles.
 
 ![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
@@ -80,7 +81,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
 
 ## Test Suite
 
-All 16 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+All 17 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
 
 | Suite | Coverage |
 |---|---|
@@ -99,6 +100,7 @@ All 16 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing & JSON export/import |
 | `TestStartMenu` | XDG `.desktop` scanning (System/Flatpak/User), safe per-user overrides, hide/revert protection, JSON export/import |
 | `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
+| `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` presets & padding, saved workspace profiles JSON export/import |
 | `appstreamtest` | KDE ECM desktop/app metadata check |
 
 ## License

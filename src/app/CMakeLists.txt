@@ -43,6 +43,8 @@ target_link_libraries(plasmaqol
         plasmaqol_core
         plasmaqol_shares
         plasmaqol_sharesplugin
+        plasmaqol_desktopgrid
+        plasmaqol_desktopgridplugin
         plasmaqol_shortcuts
         plasmaqol_shortcutsplugin
         plasmaqol_startmenu
