@@ -5,6 +5,7 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import io.github.joshjarm.plasmaqol.shares as Shares
+import io.github.joshjarm.plasmaqol.desktopgrid as DesktopGrid
 import io.github.joshjarm.plasmaqol.shortcuts as Shortcuts
 import io.github.joshjarm.plasmaqol.startmenu as StartMenu
 import io.github.joshjarm.plasmaqol.titlebars as TitleBars
@@ -97,6 +98,9 @@ Kirigami.ApplicationWindow {
                     if (root.currentSection === "shares") {
                         return sharesPageComponent
                     }
+                    if (root.currentSection === "desktop-grid") {
+                        return desktopGridPageComponent
+                    }
                     if (root.currentSection === "shortcuts") {
                         return shortcutsPageComponent
                     }
@@ -123,6 +127,13 @@ Kirigami.ApplicationWindow {
         Shares.SharesOverviewPage {
             controller: sharesModule
             settings: settingsStore
+        }
+    }
+
+    Component {
+        id: desktopGridPageComponent
+        DesktopGrid.DesktopGridPage {
+            controller: desktopGridModule
         }
     }
 

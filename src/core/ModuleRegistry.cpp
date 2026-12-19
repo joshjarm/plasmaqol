@@ -91,7 +91,7 @@ void ModuleRegistry::registerDefaultModules() {
         .description = i18n("Configure virtual desktop grids, window resize/snap layouts, hotkeys, and saveable "
                             "profiles through KWin."),
         .iconName = QStringLiteral("view-grid-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 

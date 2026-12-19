@@ -24,6 +24,7 @@
 #include <KLocalizedString>
 
 #include "AutostartManager.h"
+#include "DesktopGridModule.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
@@ -33,6 +34,7 @@
 #include "TrayManager.h"
 
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_sharesPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_desktopgridPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_shortcutsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_startmenuPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_titlebarsPlugin)
@@ -107,6 +109,7 @@ int main(int argc, char* argv[]) {
 #endif
 
     PlasmaQoL::SharesModule sharesModule(&moduleRegistry, &settingsStore, monitorConfig);
+    PlasmaQoL::DesktopGridModule desktopGridModule(&moduleRegistry);
     PlasmaQoL::ShortcutsModule shortcutsModule(&moduleRegistry);
     PlasmaQoL::StartMenuModule startMenuModule(&moduleRegistry);
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
@@ -142,6 +145,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("moduleRegistry"), &moduleRegistry);
     engine.rootContext()->setContextProperty(QStringLiteral("settingsStore"), &settingsStore);
     engine.rootContext()->setContextProperty(QStringLiteral("sharesModule"), &sharesModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("desktopGridModule"), &desktopGridModule);
     engine.rootContext()->setContextProperty(QStringLiteral("shortcutsModule"), &shortcutsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("startMenuModule"), &startMenuModule);
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);

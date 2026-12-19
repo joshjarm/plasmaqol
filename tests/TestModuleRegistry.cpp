@@ -25,7 +25,10 @@ class TestModuleRegistry : public QObject {
         QCOMPARE(shares.value(QStringLiteral("badgeCount")).toInt(), 0);
 
         const QVariantMap grid = registry.moduleById(QStringLiteral("desktop-grid"));
-        QCOMPARE(grid.value(QStringLiteral("isReady")).toBool(), false);
+        QCOMPARE(grid.value(QStringLiteral("isReady")).toBool(), true);
+
+        const QVariantMap widgets = registry.moduleById(QStringLiteral("widgets"));
+        QCOMPARE(widgets.value(QStringLiteral("isReady")).toBool(), false);
 
         QVERIFY(registry.moduleById(QStringLiteral("nonexistent")).isEmpty());
     }
