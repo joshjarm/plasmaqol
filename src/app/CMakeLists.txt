@@ -45,6 +45,8 @@ target_link_libraries(plasmaqol
         plasmaqol_sharesplugin
         plasmaqol_shortcuts
         plasmaqol_shortcutsplugin
+        plasmaqol_startmenu
+        plasmaqol_startmenuplugin
         Qt6::Core
         Qt6::Gui
         Qt6::Qml

@@ -101,7 +101,7 @@ void ModuleRegistry::registerDefaultModules() {
         .subtitle = i18n("Organize application launcher entries and categories"),
         .description = i18n("Rename, hide, and regroup Start Menu entries cleanly via per-user .desktop overrides."),
         .iconName = QStringLiteral("view-list-details-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 

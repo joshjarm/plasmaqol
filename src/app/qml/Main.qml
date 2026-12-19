@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import io.github.joshjarm.plasmaqol.shares as Shares
 import io.github.joshjarm.plasmaqol.shortcuts as Shortcuts
+import io.github.joshjarm.plasmaqol.startmenu as StartMenu
 
 Kirigami.ApplicationWindow {
     id: root
@@ -98,6 +99,9 @@ Kirigami.ApplicationWindow {
                     if (root.currentSection === "shortcuts") {
                         return shortcutsPageComponent
                     }
+                    if (root.currentSection === "start-menu") {
+                        return startMenuPageComponent
+                    }
                     if (root.currentSection === "settings") {
                         return settingsPageComponent
                     }
@@ -122,6 +126,13 @@ Kirigami.ApplicationWindow {
         id: shortcutsPageComponent
         Shortcuts.ShortcutsPage {
             controller: shortcutsModule
+        }
+    }
+
+    Component {
+        id: startMenuPageComponent
+        StartMenu.StartMenuPage {
+            controller: startMenuModule
         }
     }
 
