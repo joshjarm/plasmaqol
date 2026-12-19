@@ -28,7 +28,7 @@ class TestModuleRegistry : public QObject {
         QCOMPARE(grid.value(QStringLiteral("isReady")).toBool(), true);
 
         const QVariantMap widgets = registry.moduleById(QStringLiteral("widgets"));
-        QCOMPARE(widgets.value(QStringLiteral("isReady")).toBool(), false);
+        QCOMPARE(widgets.value(QStringLiteral("isReady")).toBool(), true);
 
         QVERIFY(registry.moduleById(QStringLiteral("nonexistent")).isEmpty());
     }

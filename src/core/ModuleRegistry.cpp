@@ -144,7 +144,7 @@ void ModuleRegistry::registerDefaultModules() {
         .description = i18n("Install and configure optional Plasma panel and system tray widgets such as a quick "
                             "Network Shares popup."),
         .iconName = QStringLiteral("plasma-symbolic"),
-        .status = ModuleInfo::Status::Soon,
+        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 }

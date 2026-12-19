@@ -5,13 +5,14 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Currently includes **6 live modules**:
+Includes the complete **7-module KDE Plasma 6 suite**:
 - **Module #1 — Network Shares:** A graphical SMB/CIFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
 - **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import.
 - **Module #3 — Start Menu Organizer:** Search, rename, recategorize, and hide system, Flatpak, and user `.desktop` launcher entries safely via `~/.local/share/applications/` overrides with live `kbuildsycoca6` refresh and one-click revert.
 - **Module #4 — Title Bars & Decorations:** Per-app title bar, color scheme, stacking, taskbar, and opacity rules (`~/.config/kwinrulesrc`), interactive click-to-pick window detection (`org.kde.KWin.queryWindowInfo`), plus global KWin/Breeze decoration tweaks (`BorderlessMaximizedWindows`, border size, title alignment, button size) with instant live `org.kde.KWin.reconfigure()` reload and JSON export/import.
 - **Module #5 — Desktop Grid Hub:** Visual virtual desktop grid manager (`org.kde.KWin /VirtualDesktopManager` live D-Bus sync, grid presets, wrap-around navigation, rename/switch/add/remove), visual Plasma 6 Quick Tiling snap zone presets (`~/.config/kwinrc` `[Tiling]`), adjustable tile gap, and saveable/exportable workspace profiles.
 - **Module #6 — Terminal & Keys:** Konsole profile manager (`~/.local/share/konsole/*.profile` & `~/.config/konsolerc` default profile, one-click launch, font/color/cursor/scrollback editing) plus safe fenced Readline & Bash keybind helpers (`~/.inputrc` & `~/.bashrc`) with live snippet preview and JSON export/import.
+- **Module #7 — Companion Plasma Widgets:** Built-in Plasma 6 QML plasmoids (`Network Shares`, `Desktop Grid`, `Quick Launcher`) with one-click per-user installation into `~/.local/share/plasma/plasmoids/`, source code inspection, user plasmoids inventory, and JSON export/import.
 
 ![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
@@ -82,7 +83,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
 
 ## Test Suite
 
-All 18 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+All 19 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
 
 | Suite | Coverage |
 |---|---|
@@ -103,6 +104,7 @@ All 18 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
 | `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` presets & padding, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
+| `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
 | `appstreamtest` | KDE ECM desktop/app metadata check |
 
 ## License
