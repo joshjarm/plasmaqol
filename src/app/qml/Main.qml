@@ -193,6 +193,7 @@ Kirigami.ApplicationWindow {
         SettingsPage {
             settings: settingsStore
             controller: sharesModule
+            bundleManager: suiteBundleManager
         }
     }
 

@@ -2,6 +2,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
@@ -10,9 +11,12 @@ Controls.ScrollView {
 
     property var settings
     property var controller
+    property var bundleManager
 
     property var backups: []
     property bool showPolkitPreview: false
+    property string snapshotMessage: ""
+    property bool snapshotIsError: false
 
     function reloadBackups() {
         if (controller) {
@@ -356,6 +360,76 @@ Controls.ScrollView {
             }
         }
 
+        // Full PC Snapshot (Suite Backup & Restore) card
+        Rectangle {
+            visible: !!root.bundleManager
+            Layout.fillWidth: true
+            Layout.leftMargin: 26
+            Layout.rightMargin: 26
+            implicitHeight: snapshotCol.implicitHeight + 32
+            radius: 8
+            color: Kirigami.Theme.alternateBackgroundColor
+            border.width: 1
+            border.color: Qt.rgba(Kirigami.Theme.textColor.r,
+                                  Kirigami.Theme.textColor.g,
+                                  Kirigami.Theme.textColor.b, 0.12)
+
+            ColumnLayout {
+                id: snapshotCol
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Controls.Label {
+                            text: i18n("Full PC Snapshot (All 7 Modules)")
+                            font.weight: Font.DemiBold
+                        }
+
+                        Controls.Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 12
+                            color: Kirigami.Theme.disabledTextColor
+                            text: i18n("Export or restore your Desktop Grid profiles, Shortcuts, Start Menu overrides, Title Bar rules, Konsole profiles & shell helpers, Companion Widgets, and Share configs in a single portable .plasmaqol.json file (never includes passwords). Also available via CLI: --export-bundle / --import-bundle.")
+                        }
+                    }
+
+                    Controls.Button {
+                        text: i18n("Export Snapshot…")
+                        icon.name: "document-export"
+                        onClicked: exportBundleDialog.open()
+                    }
+
+                    Controls.Button {
+                        text: i18n("Restore Snapshot…")
+                        icon.name: "document-import"
+                        onClicked: importBundleDialog.open()
+                    }
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: root.snapshotMessage.length > 0
+                    type: root.snapshotIsError ? Kirigami.MessageType.Error : Kirigami.MessageType.Positive
+                    text: root.snapshotMessage
+                    showCloseButton: true
+                    onVisibleChanged: {
+                        if (!visible) {
+                            root.snapshotMessage = ""
+                        }
+                    }
+                }
+            }
+        }
+
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 26
@@ -392,6 +466,120 @@ Controls.ScrollView {
         onAccepted: {
             if (root.controller) {
                 root.controller.restoreBackup(targetBackupId)
+            }
+        }
+    }
+
+    FileDialog {
+        id: exportBundleDialog
+        title: i18n("Export Full PlasmaQoL Snapshot")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "plasmaqol.json"
+        nameFilters: [i18n("PlasmaQoL Snapshot (*.plasmaqol.json *.json)")]
+        onAccepted: {
+            if (!root.bundleManager) {
+                return
+            }
+            var res = root.bundleManager.exportBundleToFile(selectedFile.toString())
+            if (res.ok) {
+                root.snapshotIsError = false
+                root.snapshotMessage = i18n("Exported %1 modules to %2.", res.moduleCount, res.path)
+            } else {
+                root.snapshotIsError = true
+                root.snapshotMessage = res.error || i18n("Snapshot export failed.")
+            }
+        }
+    }
+
+    FileDialog {
+        id: importBundleDialog
+        title: i18n("Select PlasmaQoL Snapshot to Restore")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [i18n("PlasmaQoL Snapshot (*.plasmaqol.json *.json)")]
+        onAccepted: {
+            if (!root.bundleManager) {
+                return
+            }
+            var prev = root.bundleManager.previewBundleFile(selectedFile.toString())
+            if (!prev.ok) {
+                root.snapshotIsError = true
+                root.snapshotMessage = prev.error || i18n("Could not open snapshot file.")
+                return
+            }
+            bundlePreviewDialog.sourcePath = prev.path || selectedFile.toString()
+            bundlePreviewDialog.exportedAtUtc = prev.exportedAtUtc || ""
+            bundlePreviewDialog.hostname = prev.hostname || ""
+            bundlePreviewDialog.moduleItems = prev.modules || []
+            bundlePreviewDialog.selectedMap = {}
+            for (var i = 0; i < bundlePreviewDialog.moduleItems.length; ++i) {
+                var item = bundlePreviewDialog.moduleItems[i]
+                bundlePreviewDialog.selectedMap[item.id] = !!item.selected
+            }
+            bundlePreviewDialog.open()
+        }
+    }
+
+    Controls.Dialog {
+        id: bundlePreviewDialog
+        property string sourcePath: ""
+        property string exportedAtUtc: ""
+        property string hostname: ""
+        property var moduleItems: []
+        property var selectedMap: ({})
+
+        title: i18n("Restore Full PC Snapshot")
+        modal: true
+        anchors.centerIn: parent
+        width: 480
+        standardButtons: Controls.Dialog.Cancel | Controls.Dialog.Ok
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            Controls.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pixelSize: 12
+                color: Kirigami.Theme.disabledTextColor
+                text: i18n("Snapshot from %1 (%2). Select modules to restore:",
+                           bundlePreviewDialog.hostname || i18n("unknown host"),
+                           bundlePreviewDialog.exportedAtUtc || i18n("unknown time"))
+            }
+
+            Repeater {
+                model: bundlePreviewDialog.moduleItems
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    enabled: !modelData.requiresPrivilege
+                    checked: !modelData.requiresPrivilege && !!bundlePreviewDialog.selectedMap[modelData.id]
+                    text: modelData.requiresPrivilege
+                          ? i18n("%1 (%2 item(s) — import via Network Shares for password entry)", modelData.name, modelData.itemCount)
+                          : i18n("%1 (%2 item(s))", modelData.name, modelData.itemCount)
+                    onToggled: bundlePreviewDialog.selectedMap[modelData.id] = checked
+                }
+            }
+        }
+
+        onAccepted: {
+            if (!root.bundleManager) {
+                return
+            }
+            var chosen = []
+            for (var i = 0; i < moduleItems.length; ++i) {
+                var id = moduleItems[i].id
+                if (!moduleItems[i].requiresPrivilege && !!selectedMap[id]) {
+                    chosen.push(id)
+                }
+            }
+            var res = root.bundleManager.importBundleFromFile(sourcePath, chosen)
+            if (res.ok) {
+                root.snapshotIsError = false
+                root.snapshotMessage = i18n("Restored %1 module(s): %2.",
+                                            res.restoredModules,
+                                            (res.restoredNames || []).join(", "))
+            } else {
+                root.snapshotIsError = true
+                root.snapshotMessage = (res.errors || []).join(" · ") || i18n("Snapshot restore failed.")
             }
         }
     }

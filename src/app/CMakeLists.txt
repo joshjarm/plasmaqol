@@ -1,3 +1,27 @@
+add_library(plasmaqol_suite_bundle STATIC
+    SuiteBundleManager.h
+    SuiteBundleManager.cpp
+)
+
+target_include_directories(plasmaqol_suite_bundle
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(plasmaqol_suite_bundle
+    PUBLIC
+        plasmaqol_shares
+        plasmaqol_desktopgrid
+        plasmaqol_shortcuts
+        plasmaqol_startmenu
+        plasmaqol_titlebars
+        plasmaqol_terminalkeys
+        plasmaqol_widgets
+        Qt6::Core
+        Qt6::Network
+        KF6::I18n
+)
+
 qt_add_executable(plasmaqol
     AutostartManager.h
     AutostartManager.cpp
@@ -41,6 +65,7 @@ qt_add_qml_module(plasmaqol
 target_link_libraries(plasmaqol
     PRIVATE
         plasmaqol_core
+        plasmaqol_suite_bundle
         plasmaqol_shares
         plasmaqol_sharesplugin
         plasmaqol_desktopgrid
