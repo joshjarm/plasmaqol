@@ -124,7 +124,7 @@ Controls.Dialog {
                         title: i18n("Launch Konsole Profile: %1", kp.name),
                         category: i18n("Terminal & Keys"),
                         icon: "utilities-terminal",
-                        run: function() { terminalKeysModule.launchKonsoleProfile(kp.name) }
+                        run: function() { terminalKeysModule.launchProfile(kp.name) }
                     })
                 })(kProfiles[k])
             }

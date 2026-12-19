@@ -10,6 +10,7 @@
 #include <KLocalizedString>
 
 #include "DesktopGridModule.h"
+#include "KRunnerProvider.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
 #include "SuiteBundleManager.h"
@@ -101,6 +102,43 @@ class TestSuiteBundle : public QObject {
         QCOMPARE(dstTerminal.historyPrefixSearch(), true);
         QCOMPARE(dstTerminal.disableBell(), true);
         QCOMPARE(dstWidgets.installedCompanionCount(), 1);
+    }
+
+    void krunnerMatchesAndExecutesSuiteActions() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+
+        PlasmaQoL::DesktopGridModule grid(nullptr, root.filePath(QStringLiteral("kwinrc")),
+                                          root.filePath(QStringLiteral("grid.json")), false);
+        QVERIFY(grid.saveCurrentAsProfile(QStringLiteral("Gaming")));
+
+        PlasmaQoL::TitleBarsModule titleBars(nullptr, root.filePath(QStringLiteral("kwinrc")),
+                                             root.filePath(QStringLiteral("kwinrulesrc")),
+                                             root.filePath(QStringLiteral("breezerc")), false);
+        QCOMPARE(titleBars.borderlessMaximized(), false);
+
+        PlasmaQoL::KRunnerProvider runner(PlasmaQoL::SuiteModules{
+            .shares = nullptr,
+            .desktopGrid = &grid,
+            .shortcuts = nullptr,
+            .startMenu = nullptr,
+            .titleBars = &titleBars,
+            .terminalKeys = nullptr,
+            .widgets = nullptr,
+        });
+
+        // Ignores non-qol queries
+        QVERIFY(runner.Match(QStringLiteral("firefox")).isEmpty());
+
+        // Matches grid profile and borderless toggle
+        const auto gridMatches = runner.Match(QStringLiteral("qol gaming"));
+        QCOMPARE(gridMatches.size(), 1);
+        QVERIFY(gridMatches.first().id.startsWith(QLatin1StringView("grid-profile:")));
+
+        const auto borderlessMatches = runner.Match(QStringLiteral("qol borderless"));
+        QCOMPARE(borderlessMatches.size(), 1);
+        runner.Run(borderlessMatches.first().id, {});
+        QCOMPARE(titleBars.borderlessMaximized(), true);
     }
 };
 

@@ -1,4 +1,6 @@
 add_library(plasmaqol_suite_bundle STATIC
+    KRunnerProvider.h
+    KRunnerProvider.cpp
     SuiteBundleManager.h
     SuiteBundleManager.cpp
 )
@@ -18,6 +20,7 @@ target_link_libraries(plasmaqol_suite_bundle
         plasmaqol_terminalkeys
         plasmaqol_widgets
         Qt6::Core
+        Qt6::DBus
         Qt6::Network
         KF6::I18n
 )

@@ -54,6 +54,8 @@ run install -Dm644 "${ROOT_DIR}/data/icons/io.github.joshjarm.plasmaqol.svg" \
     "${HOME}/.local/share/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg"
 run install -Dm644 "${ROOT_DIR}/data/plasmaqol.notifyrc" \
     "${HOME}/.local/share/knotifications6/plasmaqol.notifyrc"
+run install -Dm644 "${ROOT_DIR}/data/plasma-runner-plasmaqol.desktop" \
+    "${HOME}/.local/share/krunner/dbusplugins/plasma-runner-plasmaqol.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     run update-desktop-database "${HOME}/.local/share/applications" || true

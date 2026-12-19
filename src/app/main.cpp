@@ -26,6 +26,7 @@
 
 #include "AutostartManager.h"
 #include "DesktopGridModule.h"
+#include "KRunnerProvider.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
@@ -132,7 +133,7 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
     PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
     PlasmaQoL::WidgetsModule widgetsModule(&moduleRegistry);
-    PlasmaQoL::SuiteBundleManager suiteBundleManager(PlasmaQoL::SuiteModules{
+    const PlasmaQoL::SuiteModules allModules{
         .shares = &sharesModule,
         .desktopGrid = &desktopGridModule,
         .shortcuts = &shortcutsModule,
@@ -140,7 +141,8 @@ int main(int argc, char* argv[]) {
         .titleBars = &titleBarsModule,
         .terminalKeys = &terminalKeysModule,
         .widgets = &widgetsModule,
-    });
+    };
+    PlasmaQoL::SuiteBundleManager suiteBundleManager(allModules);
 
     if (cliBundleMode) {
         if (!exportBundlePath.isEmpty()) {
@@ -176,8 +178,11 @@ int main(int argc, char* argv[]) {
     });
 
     std::unique_ptr<PlasmaQoL::TrayManager> trayManager;
+    std::unique_ptr<PlasmaQoL::KRunnerProvider> krunnerProvider;
     if (screenshotPath.isEmpty()) {
-        trayManager = std::make_unique<PlasmaQoL::TrayManager>(&sharesModule, &settingsStore);
+        trayManager = std::make_unique<PlasmaQoL::TrayManager>(allModules, &settingsStore);
+        krunnerProvider = std::make_unique<PlasmaQoL::KRunnerProvider>(allModules);
+        krunnerProvider->registerOnSessionBus();
         QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled());
         QObject::connect(&settingsStore, &PlasmaQoL::SettingsStore::trayEnabledChanged, &app,
                          [&settingsStore] { QApplication::setQuitOnLastWindowClosed(!settingsStore.trayEnabled()); });
@@ -234,6 +239,13 @@ int main(int argc, char* argv[]) {
                                  window->setProperty("currentSection", QStringLiteral("shares"));
                                  revealWindow();
                              });
+            if (krunnerProvider) {
+                QObject::connect(krunnerProvider.get(), &PlasmaQoL::KRunnerProvider::openSectionRequested, window,
+                                 [window, revealWindow](const QString& sectionId) {
+                                     window->setProperty("currentSection", sectionId);
+                                     revealWindow();
+                                 });
+            }
             if (trayManager) {
                 QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openWindowRequested, window, revealWindow);
                 QObject::connect(trayManager.get(), &PlasmaQoL::TrayManager::openShareDetailsRequested, window,
