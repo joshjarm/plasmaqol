@@ -1367,14 +1367,33 @@ void SharesModule::onEntriesUpdated(const QVector<ShareEntry>& entries) {
                 }
             }
             if (entry.status == ShareStatus::Failed && m_monitor.config().useSystemdDbus) {
-                const QString logs = JournalReader::readShareLogs(
-                    entry.share.mountUnitName(),
-                    entry.share.mode == MountMode::Automount ? entry.share.automountUnitName() : QString(),
-                    entry.share.server, 40);
-                const DecodedError decoded = ErrorDecoder::decode(logs, entry.share, entry.reachable);
-                if (decoded.recognized && !decoded.title.isEmpty()) {
-                    entry.errorSummary = decoded.title;
+                if (const auto cachedIt = m_decodedErrorCache.constFind(entry.share.id);
+                    cachedIt != m_decodedErrorCache.cend() && !cachedIt.value().isEmpty()) {
+                    entry.errorSummary = cachedIt.value();
+                } else if (!m_pendingLogDecodes.contains(entry.share.id)) {
+                    m_pendingLogDecodes.insert(entry.share.id);
+                    const Share shareCopy = entry.share;
+                    const std::optional<bool> reachableCopy = entry.reachable;
+                    JournalReader::readShareLogsAsync(
+                        shareCopy.mountUnitName(),
+                        shareCopy.mode == MountMode::Automount ? shareCopy.automountUnitName() : QString(),
+                        shareCopy.server, 40, this, [this, shareCopy, reachableCopy](const QString& logs) {
+                            m_pendingLogDecodes.remove(shareCopy.id);
+                            const DecodedError decoded = ErrorDecoder::decode(logs, shareCopy, reachableCopy);
+                            if (decoded.recognized && !decoded.title.isEmpty()) {
+                                m_decodedErrorCache.insert(shareCopy.id, decoded.title);
+                                for (ShareEntry& e : m_allEntries) {
+                                    if (e.share.id == shareCopy.id) {
+                                        e.errorSummary = decoded.title;
+                                        break;
+                                    }
+                                }
+                                rebuildFilteredModels();
+                            }
+                        });
                 }
+            } else {
+                m_decodedErrorCache.remove(entry.share.id);
             }
             if (m_initialStatusRecorded && m_lastKnownStatus.contains(entry.share.id)) {
                 const ShareStatus prev = m_lastKnownStatus.value(entry.share.id);

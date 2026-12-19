@@ -142,8 +142,16 @@ class TestMountMonitor : public QObject {
         const auto* mediaEntry = managedModel.entryById(QStringLiteral("id-media"));
         QVERIFY(mediaEntry != nullptr);
         QCOMPARE(mediaEntry->status, PlasmaQoL::ShareStatus::Mounted);
-        QCOMPARE(mediaEntry->hasUsage, true);
         QCOMPARE(mediaEntry->negotiatedDialect, QStringLiteral("SMB 3.1.1"));
+
+        // Disk usage is fetched asynchronously off the GUI thread to avoid blocking on hung CIFS mounts.
+        QTRY_VERIFY_WITH_TIMEOUT(
+            [&] {
+                managedModel.setEntries(monitor.entries(), QStringLiteral("all"));
+                const auto* updated = managedModel.entryById(QStringLiteral("id-media"));
+                return updated != nullptr && updated->hasUsage;
+            }(),
+            2000);
 
         const auto* backupsEntry = managedModel.entryById(QStringLiteral("id-backups"));
         QVERIFY(backupsEntry != nullptr);

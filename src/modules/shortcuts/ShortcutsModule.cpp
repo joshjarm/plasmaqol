@@ -300,9 +300,11 @@ bool ShortcutsModule::setShortcut(const QString& componentId, const QString& act
         cfg.sync();
     }
 
-    const QString label = normalized.isEmpty() ? i18n("cleared") : normalized.join(QStringLiteral(", "));
-    Q_EMIT statusBannerRequested(i18n("Updated \"%1\" to %2.", act->actionName, label), false);
-    refresh();
+    if (!m_batchSuppressRefresh) {
+        const QString label = normalized.isEmpty() ? i18n("cleared") : normalized.join(QStringLiteral(", "));
+        Q_EMIT statusBannerRequested(i18n("Updated \"%1\" to %2.", act->actionName, label), false);
+        refresh();
+    }
     return true;
 }
 
@@ -358,6 +360,7 @@ QVariantMap ShortcutsModule::importShortcutsFromFile(const QString& filePathOrUr
 
     int applied = 0;
     int skipped = 0;
+    m_batchSuppressRefresh = true;
     for (const ShortcutImportEntry& entry : parsed.entries) {
         const ShortcutAction* existing = findAction(entry.componentId, entry.actionId);
         if (existing == nullptr) {
@@ -371,8 +374,12 @@ QVariantMap ShortcutsModule::importShortcutsFromFile(const QString& filePathOrUr
             ++applied;
         }
     }
+    m_batchSuppressRefresh = false;
 
     refresh();
+    if (applied > 0) {
+        Q_EMIT statusBannerRequested(i18np("Imported 1 shortcut.", "Imported %1 shortcuts.", applied), false);
+    }
     return {
         {QStringLiteral("ok"), true},
         {QStringLiteral("applied"), applied},
