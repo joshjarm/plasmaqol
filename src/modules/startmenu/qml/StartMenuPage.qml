@@ -689,8 +689,12 @@ Item {
                         Layout.fillHeight: true
                         clip: true
                         spacing: 2
+                        rightMargin: catNavBar.size < 1 ? catNavBar.width : 0 // keeps the counts readable
                         model: root.controller ? root.controller.menuLocations : []
-                        Controls.ScrollBar.vertical: Controls.ScrollBar { policy: Controls.ScrollBar.AsNeeded }
+                        Controls.ScrollBar.vertical: Controls.ScrollBar {
+                            id: catNavBar
+                            policy: Controls.ScrollBar.AsNeeded
+                        }
 
                         delegate: Item {
                             id: catNavItem
@@ -698,7 +702,7 @@ Item {
                             readonly property bool selected: root.activeSection === modelData.id
                             readonly property bool dropHover: catNavDrop.containsDrag
 
-                            width: ListView.view.width
+                            width: ListView.view.width - ListView.view.rightMargin
                             height: 35
 
                             DropArea {
