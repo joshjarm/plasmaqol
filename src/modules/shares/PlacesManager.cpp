@@ -43,20 +43,4 @@ void PlacesManager::removePlace(const QString& mountPoint) {
     }
 }
 
-bool PlacesManager::hasPlace(const QString& mountPoint) const {
-    if (mountPoint.isEmpty()) {
-        return false;
-    }
-    KFilePlacesModel model;
-    const QUrl targetUrl = QUrl::fromLocalFile(mountPoint);
-
-    for (int row = 0; row < model.rowCount(); ++row) {
-        const QModelIndex idx = model.index(row, 0);
-        if (model.url(idx) == targetUrl) {
-            return true;
-        }
-    }
-    return false;
-}
-
 } // namespace PlasmaQoL

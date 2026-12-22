@@ -86,7 +86,6 @@ target_link_libraries(plasmaqol_shares
         Qt6::Quick
         KF6::DNSSD
         KF6::I18n
-        KF6::KIOCore
         KF6::KIOFileWidgets
         KF6::KIOGui
         KDSoap::WSDiscoveryClient

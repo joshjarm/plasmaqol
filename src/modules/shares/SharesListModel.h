@@ -60,7 +60,6 @@ class SharesListModel : public QAbstractListModel {
 
     void setEntries(const QVector<ShareEntry>& allEntries, const QString& filter);
     const ShareEntry* entryById(const QString& shareId) const;
-    Q_INVOKABLE QVariantMap itemAt(int row) const;
 
   Q_SIGNALS:
     void countChanged();

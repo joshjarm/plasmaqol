@@ -228,13 +228,6 @@ bool SharesModule::copyToClipboard(const QString& text) {
     return false;
 }
 
-QString SharesModule::fstabLineForShare(const QString& shareId) const {
-    if (const ShareEntry* entry = findEntryById(shareId)) {
-        return !entry->fstabRawLine.isEmpty() ? entry->fstabRawLine.trimmed() : entry->share.toFstabLine();
-    }
-    return {};
-}
-
 QVariantMap SharesModule::parseServerInput(const QString& rawInput) const {
     QString trimmed = rawInput.trimmed();
     QString server;

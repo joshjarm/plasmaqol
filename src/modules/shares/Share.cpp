@@ -366,18 +366,6 @@ ShareProtocol Share::protocolFromString(const QString& value) {
     return ShareProtocol::Cifs;
 }
 
-QString Share::protocolDisplayLabel(ShareProtocol protocol) {
-    switch (protocol) {
-    case ShareProtocol::Nfs:
-        return i18n("NFSv4");
-    case ShareProtocol::Sshfs:
-        return i18n("SSHFS / SFTP");
-    case ShareProtocol::Cifs:
-    default:
-        return i18n("SMB / CIFS");
-    }
-}
-
 QString Share::modeToString(MountMode mode) {
     switch (mode) {
     case MountMode::Automount:

@@ -18,8 +18,8 @@ Item {
 
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 60
-            height: 60
+            implicitWidth: 60
+            implicitHeight: 60
             radius: 14
             color: Kirigami.Theme.alternateBackgroundColor
             border.width: 1

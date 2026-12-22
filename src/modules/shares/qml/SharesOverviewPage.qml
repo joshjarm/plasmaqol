@@ -307,7 +307,7 @@ Item {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 1
+                        implicitHeight: 1
                         color: Qt.rgba(Kirigami.Theme.textColor.r,
                                        Kirigami.Theme.textColor.g,
                                        Kirigami.Theme.textColor.b, 0.14)
@@ -354,8 +354,8 @@ Item {
 
                         Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            width: 52
-                            height: 52
+                            implicitWidth: 52
+                            implicitHeight: 52
                             radius: 12
                             color: Qt.rgba(Kirigami.Theme.highlightColor.r,
                                            Kirigami.Theme.highlightColor.g,

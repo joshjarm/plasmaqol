@@ -92,7 +92,6 @@ struct Share {
 
     static QString protocolToString(ShareProtocol protocol);
     static ShareProtocol protocolFromString(const QString& value);
-    static QString protocolDisplayLabel(ShareProtocol protocol);
 
     static QString modeToString(MountMode mode);
     static MountMode modeFromString(const QString& value);

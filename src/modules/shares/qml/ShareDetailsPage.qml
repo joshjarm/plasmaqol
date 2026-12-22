@@ -126,7 +126,7 @@ Item {
                             id: stRow
                             anchors.centerIn: parent
                             spacing: 6
-                            Rectangle { width: 7; height: 7; radius: 4; color: root.statusColor }
+                            Rectangle { implicitWidth: 7; implicitHeight: 7; radius: 4; color: root.statusColor }
                             Controls.Label {
                                 text: root.details.statusLabel || ""
                                 font.pixelSize: 12
@@ -208,7 +208,7 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            height: 1
+            implicitHeight: 1
             color: Qt.rgba(Kirigami.Theme.textColor.r,
                            Kirigami.Theme.textColor.g,
                            Kirigami.Theme.textColor.b, 0.12)
@@ -455,7 +455,7 @@ Item {
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    height: 1
+                                    implicitHeight: 1
                                     color: Qt.rgba(Kirigami.Theme.textColor.r,
                                                    Kirigami.Theme.textColor.g,
                                                    Kirigami.Theme.textColor.b, 0.12)
@@ -517,7 +517,7 @@ Item {
 
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 1
+                                implicitHeight: 1
                                 color: Qt.rgba(Kirigami.Theme.textColor.r,
                                                Kirigami.Theme.textColor.g,
                                                Kirigami.Theme.textColor.b, 0.12)

@@ -88,7 +88,6 @@ class SharesModule : public QObject {
     Q_INVOKABLE void openInDolphin(const QString& mountPoint);
     Q_INVOKABLE void openSelectedShare();
     Q_INVOKABLE bool copyToClipboard(const QString& text);
-    Q_INVOKABLE QString fstabLineForShare(const QString& shareId) const;
 
     // Wizard & transaction helpers
     Q_INVOKABLE QVariantMap parseServerInput(const QString& rawInput) const;

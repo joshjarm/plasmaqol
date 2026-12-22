@@ -188,17 +188,4 @@ const ShareEntry* SharesListModel::entryById(const QString& shareId) const {
     return nullptr;
 }
 
-QVariantMap SharesListModel::itemAt(int row) const {
-    if (row < 0 || row >= m_items.size()) {
-        return {};
-    }
-    const QModelIndex idx = index(row);
-    QVariantMap map;
-    const QHash<int, QByteArray> names = roleNames();
-    for (auto it = names.cbegin(); it != names.cend(); ++it) {
-        map.insert(QString::fromUtf8(it.value()), data(idx, it.key()));
-    }
-    return map;
-}
-
 } // namespace PlasmaQoL

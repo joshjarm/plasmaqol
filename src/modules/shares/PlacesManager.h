@@ -15,7 +15,6 @@ class PlacesManager : public QObject {
 
     void addPlace(const QString& label, const QString& mountPoint);
     void removePlace(const QString& mountPoint);
-    bool hasPlace(const QString& mountPoint) const;
 };
 
 } // namespace PlasmaQoL

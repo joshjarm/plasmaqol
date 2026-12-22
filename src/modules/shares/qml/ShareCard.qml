@@ -252,8 +252,8 @@ Rectangle {
                     spacing: 6
 
                     Rectangle {
-                        width: 7
-                        height: 7
+                        implicitWidth: 7
+                        implicitHeight: 7
                         radius: 4
                         color: root.statusColor
                     }
@@ -296,7 +296,7 @@ Rectangle {
             Rectangle {
                 visible: root.hasUsage
                 Layout.fillWidth: true
-                height: 6
+                implicitHeight: 6
                 radius: 3
                 color: Qt.darker(Kirigami.Theme.backgroundColor, 1.2)
                 border.width: 1

@@ -479,8 +479,8 @@ Controls.Dialog {
                             spacing: 8
 
                             Rectangle {
-                                width: 24
-                                height: 24
+                                implicitWidth: 24
+                                implicitHeight: 24
                                 radius: 12
                                 color: isCurrent
                                     ? Kirigami.Theme.highlightColor
@@ -519,7 +519,7 @@ Controls.Dialog {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 6
                                 Layout.rightMargin: 10
-                                height: 2
+                                implicitHeight: 2
                                 radius: 1
                                 color: isDone
                                     ? Kirigami.Theme.highlightColor
@@ -753,8 +753,8 @@ Controls.Dialog {
                                             spacing: 12
 
                                             Rectangle {
-                                                width: 38
-                                                height: 38
+                                                implicitWidth: 38
+                                                implicitHeight: 38
                                                 radius: 9
                                                 color: Qt.rgba(Kirigami.Theme.highlightColor.r,
                                                                Kirigami.Theme.highlightColor.g,
