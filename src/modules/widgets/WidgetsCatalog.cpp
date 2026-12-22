@@ -46,6 +46,7 @@ QString sharesWidgetQml() {
     return QStringLiteral(R"(// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
@@ -153,9 +154,10 @@ PlasmoidItem {
 }
 
 QString desktopGridWidgetQml() {
-    return QStringLiteral(R"(// SPDX-License-Identifier: GPL-3.0-or-later
+    return QStringLiteral(R"QML(// SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.extras as PlasmaExtras
@@ -165,27 +167,91 @@ import org.kde.kirigami as Kirigami
 PlasmoidItem {
     id: root
 
+    property string dockEdge: "top"
+    property var desktopList: []
+    readonly property bool isVertical: dockEdge === "left" || dockEdge === "right"
+        || Plasmoid.formFactor === PlasmaCore.Types.Vertical
+
     switchWidth: Kirigami.Units.gridUnit * 10
     switchHeight: Kirigami.Units.gridUnit * 8
-    toolTipMainText: i18n("PlasmaQoL Desktop Grid")
-    toolTipSubText: i18n("Quick access to Plasma Overview, Desktop Grid, and Title Bar rules")
+    toolTipMainText: i18n("PlasmaQoL Virtual Desktop Strip")
+    toolTipSubText: i18n("Dockable Top/Bottom/Left/Right virtual desktop switcher, Overview, Quick Tiling & Resize")
 
     Plasma5Support.DataSource {
         id: execSource
         engine: "executable"
         connectedSources: []
-        onNewData: function(source) { disconnectSource(source) }
+        onNewData: function(source, data) {
+            var out = (data["stdout"] || "").trim()
+            if (source.indexOf("desktop-bar-load") >= 0 && out.length > 0) {
+                try {
+                    var parsed = JSON.parse(out)
+                    if (parsed.edge) root.dockEdge = parsed.edge
+                    if (parsed.desktops) root.desktopList = parsed.desktops
+                } catch (e) {}
+            }
+            disconnectSource(source)
+        }
     }
 
+    function refreshDesktops() {
+        var cmd = "python3 -c \"import json,os,configparser; "
+            + "bp=os.path.expanduser('~/.config/plasmaqol/desktop-bar.json'); "
+            + "edge=json.load(open(bp)).get('edge','top') if os.path.exists(bp) else 'top'; "
+            + "cp=configparser.RawConfigParser(); cp.optionxform=str; cp.read(os.path.expanduser('~/.config/kwinrc')); "
+            + "n=int(cp.get('Desktops','Number',fallback='1')) if cp.has_section('Desktops') else 1; "
+            + "ds=[{'num':i,'id':cp.get('Desktops',f'Id_{i}',fallback=''),'name':cp.get('Desktops',f'Name_{i}',fallback=f'Desktop {i}')} for i in range(1,n+1)]; "
+            + "print(json.dumps({'edge':edge,'desktops':ds}))\" # desktop-bar-load"
+        execSource.connectSource(cmd)
+    }
+
+    Component.onCompleted: refreshDesktops()
+
     fullRepresentation: ColumnLayout {
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 16
-        Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+        Layout.preferredWidth: root.isVertical ? Kirigami.Units.gridUnit * 12 : Kirigami.Units.gridUnit * 22
+        Layout.preferredHeight: root.isVertical ? Kirigami.Units.gridUnit * 18 : Kirigami.Units.gridUnit * 12
         spacing: Kirigami.Units.smallSpacing
 
         PlasmaExtras.PlasmoidHeading {
-            PlasmaExtras.Heading {
-                level: 3
-                text: i18n("Desktop Grid & Windows")
+            RowLayout {
+                anchors.fill: parent
+                PlasmaExtras.Heading {
+                    Layout.fillWidth: true
+                    level: 3
+                    text: i18n("Virtual Desktops (%1)", root.dockEdge)
+                }
+                PlasmaComponents.ToolButton {
+                    icon.name: "view-refresh"
+                    onClicked: root.refreshDesktops()
+                }
+            }
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.isVertical ? 1 : Math.max(1, root.desktopList.length)
+            columnSpacing: 4
+            rowSpacing: 4
+
+            Repeater {
+                model: root.desktopList
+                delegate: PlasmaComponents.Button {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    text: modelData.num + ". " + modelData.name
+                    onClicked: {
+                        var safeId = String(modelData.id || "").replace(/[^A-Za-z0-9_-]/g, "")
+                        if (safeId.length > 0) {
+                            execSource.connectSource(
+                                "qdbus-qt6 org.kde.KWin /VirtualDesktopManager org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager current "
+                                + safeId)
+                        } else {
+                            var num = parseInt(modelData.num, 10) || 1
+                            execSource.connectSource(
+                                "qdbus-qt6 org.kde.kglobalaccel /component/kwin invokeShortcut 'Switch to Desktop " + num + "'")
+                        }
+                    }
+                }
             }
         }
 
@@ -196,24 +262,30 @@ PlasmoidItem {
             onClicked: execSource.connectSource("qdbus-qt6 org.kde.kglobalaccel /component/kwin invokeShortcut Overview")
         }
 
-        PlasmaComponents.Button {
+        RowLayout {
             Layout.fillWidth: true
-            text: i18n("Open Desktop Grid Hub")
-            icon.name: "preferences-desktop-virtual"
-            onClicked: execSource.connectSource("plasmaqol --section desktop-grid")
-        }
-
-        PlasmaComponents.Button {
-            Layout.fillWidth: true
-            text: i18n("Open Title Bars & Decorations")
-            icon.name: "window-symbolic"
-            onClicked: execSource.connectSource("plasmaqol --section title-bars")
+            spacing: 4
+            PlasmaComponents.Button {
+                Layout.fillWidth: true
+                text: i18n("Desktop Grid")
+                onClicked: execSource.connectSource("plasmaqol --section desktop-grid")
+            }
+            PlasmaComponents.Button {
+                Layout.fillWidth: true
+                text: i18n("Snap Zones")
+                onClicked: execSource.connectSource("plasmaqol --section quick-tiling")
+            }
+            PlasmaComponents.Button {
+                Layout.fillWidth: true
+                text: i18n("Easy Resize")
+                onClicked: execSource.connectSource("plasmaqol --section easy-resize")
+            }
         }
 
         Item { Layout.fillHeight: true }
     }
 }
-)");
+)QML");
 }
 
 QString hubLauncherWidgetQml() {
@@ -244,6 +316,8 @@ PlasmoidItem {
     readonly property var modules: [
         { id: "shares", label: i18n("Network Shares"), icon: "network-server-symbolic" },
         { id: "desktop-grid", label: i18n("Desktop Grid"), icon: "view-grid-symbolic" },
+        { id: "quick-tiling", label: i18n("Quick Tiling & Snap Zones"), icon: "view-split-left-right" },
+        { id: "easy-resize", label: i18n("Easy Window Resize"), icon: "transform-scale-symbolic" },
         { id: "start-menu", label: i18n("Start Menu"), icon: "view-list-details-symbolic" },
         { id: "shortcuts", label: i18n("Shortcuts"), icon: "input-keyboard-symbolic" },
         { id: "title-bars", label: i18n("Title Bars"), icon: "window-symbolic" },
@@ -314,7 +388,7 @@ QVector<CompanionWidgetSpec> builtInSpecs() {
     CompanionWidgetSpec hub;
     hub.id = QStringLiteral("io.github.joshjarm.plasmaqol.hub.widget");
     hub.name = i18n("PlasmaQoL Quick Launcher");
-    hub.description = i18n("Panel launcher providing instant one-click access to all 7 PlasmaQoL suite modules.");
+    hub.description = i18n("Panel launcher providing instant one-click access to every PlasmaQoL page.");
     hub.iconName = QStringLiteral("plasma-symbolic");
     hub.category = QStringLiteral("Application Launchers");
     hub.version = QStringLiteral("0.1.0");
