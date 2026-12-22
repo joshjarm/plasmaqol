@@ -22,7 +22,7 @@ Across the suite:
 - **Snapshot:** Save share definitions, desktop profiles, customized shortcut keys, launcher overrides, window rules, terminal settings and the widget list to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. Snapshots never contain passwords. They do not yet include snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites or custom categories.
 - **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
 
-![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
+![Network Shares overview](docs/screenshots/shares.png)
 
 ## Features (Network Shares v1)
 
@@ -43,11 +43,14 @@ Across the suite:
   - **Network-aware mounting (`NetworkManager` D-Bus):** Tie shares to specific trusted Ethernet/Wi-Fi/VPN profiles so shares automatically pause on untrusted networks (e.g. public Wi-Fi) instead of timing out or showing mount errors.
 
 <details>
-<summary>More screenshots (Settings, Suite shell, About)</summary>
+<summary>More screenshots</summary>
 
-![PlasmaQoL Settings](docs/screenshots/m5-settings.png)
-![PlasmaQoL Coming Soon Module](docs/screenshots/m0-coming-soon.png)
-![PlasmaQoL About](docs/screenshots/m0-about.png)
+![Snap zone designer](docs/screenshots/quick-tiling.png)
+![Window resize presets](docs/screenshots/easy-resize.png)
+![Virtual desktops and Overview settings](docs/screenshots/desktop-grid.png)
+![Global shortcuts with a conflict](docs/screenshots/shortcuts.png)
+![Start Menu favorites and categories](docs/screenshots/start-menu.png)
+![Settings](docs/screenshots/m5-settings.png)
 
 </details>
 
