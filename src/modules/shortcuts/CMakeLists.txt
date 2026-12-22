@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 qt_add_library(plasmaqol_shortcuts STATIC
+    LocalShortcutsIO.h
+    LocalShortcutsIO.cpp
     ShortcutEntry.h
     ShortcutEntry.cpp
     ShortcutsListModel.h
@@ -11,6 +13,9 @@ qt_add_library(plasmaqol_shortcuts STATIC
 
 set_source_files_properties(qml/KeyCaptureDialog.qml
     PROPERTIES QT_RESOURCE_ALIAS KeyCaptureDialog.qml
+)
+set_source_files_properties(qml/NewShortcutDialog.qml
+    PROPERTIES QT_RESOURCE_ALIAS NewShortcutDialog.qml
 )
 set_source_files_properties(qml/ShortcutsPage.qml
     PROPERTIES QT_RESOURCE_ALIAS ShortcutsPage.qml
@@ -23,6 +28,7 @@ qt_add_qml_module(plasmaqol_shortcuts
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/io/github/joshjarm/plasmaqol/shortcuts"
     QML_FILES
         qml/KeyCaptureDialog.qml
+        qml/NewShortcutDialog.qml
         qml/ShortcutsPage.qml
 )
 
@@ -34,6 +40,7 @@ target_include_directories(plasmaqol_shortcuts
 target_link_libraries(plasmaqol_shortcuts
     PUBLIC
         plasmaqol_core
+        plasmaqol_desktop_entries
         Qt6::Core
         Qt6::DBus
         Qt6::Gui

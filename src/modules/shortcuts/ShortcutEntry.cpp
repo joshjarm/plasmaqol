@@ -98,6 +98,20 @@ QStringList parseKeyListField(const QString& field) {
     return keys;
 }
 
+QString friendlyDesktopFallback(const QString& desktopId) {
+    QString base = desktopId;
+    if (base.endsWith(QLatin1StringView(".desktop"))) {
+        base.chop(8);
+    }
+    if (base.contains(QLatin1Char('.'))) {
+        base = base.section(QLatin1Char('.'), -1);
+    }
+    if (!base.isEmpty()) {
+        base[0] = base[0].toUpper();
+    }
+    return base;
+}
+
 } // namespace
 
 QString ShortcutConfigIO::normalizeKeySequence(const QString& raw) {
@@ -112,13 +126,95 @@ QString ShortcutConfigIO::normalizeKeySequence(const QString& raw) {
     return trimmed;
 }
 
+QString ShortcutConfigIO::classifyGroup(const ShortcutAction& action) {
+    if (action.isCommandShortcut) {
+        return QStringLiteral("commands");
+    }
+    const QString id = action.componentId;
+    if (id == QLatin1StringView("kwin")) {
+        return QStringLiteral("windows");
+    }
+    if (id == QLatin1StringView("plasmashell") || id == QLatin1StringView("ActivityManager") ||
+        id == QLatin1StringView("org.kde.krunner.desktop")) {
+        return QStringLiteral("plasma");
+    }
+    if (id == QLatin1StringView("kmix") || id == QLatin1StringView("mediacontrol") ||
+        id == QLatin1StringView("org_kde_powerdevil") || id == QLatin1StringView("ksmserver") ||
+        id == QLatin1StringView("org.kde.kscreen.desktop") ||
+        id == QLatin1StringView("org.kde.touchpadshortcuts.desktop") ||
+        id == QLatin1StringView("KDE Keyboard Layout Switcher")) {
+        return QStringLiteral("media");
+    }
+    if (action.isServiceShortcut || id.endsWith(QLatin1StringView(".desktop")) || id.contains(QLatin1Char('.'))) {
+        return QStringLiteral("apps");
+    }
+    return QStringLiteral("apps");
+}
+
+QString ShortcutConfigIO::classifyKWinSubCategory(const ShortcutAction& action) {
+    if (action.componentId != QLatin1StringView("kwin")) {
+        return {};
+    }
+    const QString hay = (action.actionId + QLatin1Char(' ') + action.actionName).toLower();
+    if (hay.contains(QLatin1StringView("tile")) || hay.contains(QLatin1StringView("pack")) ||
+        hay.contains(QLatin1StringView("snap")) || hay.contains(QLatin1StringView("resize"))) {
+        return QStringLiteral("tiling");
+    }
+    if (hay.contains(QLatin1StringView("desktop")) || hay.contains(QLatin1StringView("activity")) ||
+        hay.contains(QLatin1StringView("screen"))) {
+        return QStringLiteral("desktops");
+    }
+    if (hay.contains(QLatin1StringView("overview")) || hay.contains(QLatin1StringView("grid")) ||
+        hay.contains(QLatin1StringView("expose")) || hay.contains(QLatin1StringView("zoom")) ||
+        hay.contains(QLatin1StringView("cube")) || hay.contains(QLatin1StringView("effect")) ||
+        hay.contains(QLatin1StringView("invert")) || hay.contains(QLatin1StringView("magnif")) ||
+        hay.contains(QLatin1StringView("present")) || hay.contains(QLatin1StringView("peek"))) {
+        return QStringLiteral("effects");
+    }
+    return QStringLiteral("windows");
+}
+
+QString ShortcutConfigIO::iconForComponent(const QString& componentId, bool isCommandShortcut, bool isServiceShortcut) {
+    if (isCommandShortcut) {
+        return QStringLiteral("utilities-terminal");
+    }
+    if (componentId == QLatin1StringView("kwin")) {
+        return QStringLiteral("preferences-system-windows");
+    }
+    if (componentId == QLatin1StringView("plasmashell")) {
+        return QStringLiteral("plasma");
+    }
+    if (componentId == QLatin1StringView("ActivityManager")) {
+        return QStringLiteral("activities");
+    }
+    if (componentId == QLatin1StringView("kmix")) {
+        return QStringLiteral("audio-volume-high");
+    }
+    if (componentId == QLatin1StringView("mediacontrol")) {
+        return QStringLiteral("media-playback-start");
+    }
+    if (componentId == QLatin1StringView("org_kde_powerdevil")) {
+        return QStringLiteral("preferences-system-power-management");
+    }
+    if (componentId == QLatin1StringView("ksmserver")) {
+        return QStringLiteral("system-log-out");
+    }
+    if (componentId == QLatin1StringView("KDE Keyboard Layout Switcher")) {
+        return QStringLiteral("input-keyboard");
+    }
+    if (isServiceShortcut) {
+        return QStringLiteral("application-x-executable");
+    }
+    return QStringLiteral("preferences-desktop-keyboard-shortcuts");
+}
+
 void ShortcutConfigIO::computeConflicts(QVector<ShortcutAction>& actions) {
     // Map normalized key combo -> indices of actions currently bound to it
     QHash<QString, QVector<qsizetype>> keyOwners;
 
     for (qsizetype i = 0; i < actions.size(); ++i) {
         ShortcutAction& act = actions[i];
-        act.isCustom = (act.activeKeys != act.defaultKeys);
+        act.isCustom = act.activeKeys != act.defaultKeys;
         act.hasConflict = false;
         act.conflictDescriptions.clear();
 
@@ -155,6 +251,7 @@ QVector<ShortcutAction> ShortcutConfigIO::parseText(const QString& content) {
     struct RawGroup {
         QString id;
         QString friendlyName;
+        bool isService = false;
         QVector<QPair<QString, QString>> entries;
     };
 
@@ -168,12 +265,31 @@ QVector<ShortcutAction> ShortcutConfigIO::parseText(const QString& content) {
         }
         if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
             const QString groupName = line.mid(1, line.size() - 2).trimmed();
-            // Skip nested sub-groups like [services][foo.desktop] which are metadata markers
-            if (groupName.isEmpty() || groupName.contains(QLatin1StringView("]["))) {
+            if (groupName.isEmpty()) {
                 current = nullptr;
                 continue;
             }
-            groups.push_back(RawGroup{.id = groupName, .friendlyName = groupName, .entries = {}});
+            if (groupName.startsWith(QLatin1StringView("services]["))) {
+                const QString desktopId = groupName.mid(10).trimmed();
+                if (desktopId.isEmpty() || desktopId.contains(QLatin1StringView("]["))) {
+                    current = nullptr;
+                    continue;
+                }
+                groups.push_back(RawGroup{
+                    .id = desktopId,
+                    .friendlyName = friendlyDesktopFallback(desktopId),
+                    .isService = true,
+                    .entries = {},
+                });
+                current = &groups.back();
+                continue;
+            }
+            // Skip other nested sub-groups like [kwin][$InverseAction]
+            if (groupName.contains(QLatin1StringView("]["))) {
+                current = nullptr;
+                continue;
+            }
+            groups.push_back(RawGroup{.id = groupName, .friendlyName = groupName, .isService = false, .entries = {}});
             current = &groups.back();
             continue;
         }
@@ -202,19 +318,40 @@ QVector<ShortcutAction> ShortcutConfigIO::parseText(const QString& content) {
     QVector<ShortcutAction> actions;
     for (const RawGroup& grp : groups) {
         for (const auto& [actionId, rawVal] : grp.entries) {
-            const QStringList triple = splitKConfigTriple(rawVal);
-            if (triple.size() < 2) {
-                continue;
-            }
             ShortcutAction act;
             act.componentId = grp.id;
             act.componentName = grp.friendlyName;
             act.actionId = actionId;
-            act.activeKeys = parseKeyListField(triple.at(0));
-            act.defaultKeys = parseKeyListField(triple.at(1));
-            act.actionName = (triple.size() >= 3 && !triple.at(2).trimmed().isEmpty())
-                                 ? unescapeKConfigValue(triple.at(2)).trimmed()
-                                 : actionId;
+            act.isServiceShortcut = grp.isService;
+
+            if (grp.isService) {
+                const QStringList triple = splitKConfigTriple(rawVal);
+                act.activeKeys = parseKeyListField(triple.at(0));
+                if (triple.size() >= 2) {
+                    act.defaultKeys = parseKeyListField(triple.at(1));
+                }
+                if (triple.size() >= 3 && !triple.at(2).trimmed().isEmpty()) {
+                    act.actionName = unescapeKConfigValue(triple.at(2)).trimmed();
+                } else if (actionId == QLatin1StringView("_launch")) {
+                    act.actionName = i18n("Launch %1", grp.friendlyName);
+                } else {
+                    act.actionName = actionId;
+                }
+            } else {
+                const QStringList triple = splitKConfigTriple(rawVal);
+                if (triple.size() < 2) {
+                    continue;
+                }
+                act.activeKeys = parseKeyListField(triple.at(0));
+                act.defaultKeys = parseKeyListField(triple.at(1));
+                act.actionName = (triple.size() >= 3 && !triple.at(2).trimmed().isEmpty())
+                                     ? unescapeKConfigValue(triple.at(2)).trimmed()
+                                     : actionId;
+            }
+
+            act.iconName = iconForComponent(act.componentId, act.isCommandShortcut, act.isServiceShortcut);
+            act.groupCategory = classifyGroup(act);
+            act.subCategory = classifyKWinSubCategory(act);
             actions.push_back(std::move(act));
         }
     }

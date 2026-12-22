@@ -29,6 +29,11 @@ class ShortcutsListModel : public QAbstractListModel {
         IsCustomRole,
         HasConflictRole,
         ConflictSummaryRole,
+        IsServiceShortcutRole,
+        IsCommandShortcutRole,
+        CommandExecRole,
+        IconNameRole,
+        SubCategoryRole,
     };
 
     explicit ShortcutsListModel(QObject* parent = nullptr);
@@ -40,7 +45,8 @@ class ShortcutsListModel : public QAbstractListModel {
     int count() const { return static_cast<int>(m_items.size()); }
 
     void setFilteredEntries(const QVector<ShortcutAction>& allActions, const QString& filterMode,
-                            const QString& componentFilter, const QString& searchQuery);
+                            const QString& componentFilter, const QString& searchQuery,
+                            const QString& subCategoryFilter = QString());
 
   Q_SIGNALS:
     void countChanged();

@@ -19,6 +19,12 @@ struct ShortcutAction {
     bool isCustom = false;
     bool hasConflict = false;
     QStringList conflictDescriptions;
+    bool isServiceShortcut = false;
+    bool isCommandShortcut = false;
+    QString commandExec;
+    QString iconName;
+    QString groupCategory; // "commands", "apps", "windows", "plasma", "media", "other"
+    QString subCategory;   // For kwin: "windows", "desktops", "tiling", "effects"
 
     QString uniqueKey() const { return componentId + QLatin1Char('/') + actionId; }
     bool isAssigned() const { return !activeKeys.isEmpty(); }
@@ -52,6 +58,15 @@ class ShortcutConfigIO {
 
     /// Recompute isCustom and cross-action conflict flags in place.
     static void computeConflicts(QVector<ShortcutAction>& actions);
+
+    /// Classify a component into a clean human group ("commands", "apps", "windows", "plasma", "media", "other").
+    static QString classifyGroup(const ShortcutAction& action);
+
+    /// Classify a KWin action into a sub-category ("desktops", "tiling", "effects", "windows").
+    static QString classifyKWinSubCategory(const ShortcutAction& action);
+
+    /// Pick a clean KDE icon name for a known shortcut component.
+    static QString iconForComponent(const QString& componentId, bool isCommandShortcut, bool isServiceShortcut);
 
     /// Export shortcuts (all or customized-only) to a portable JSON bundle.
     static QByteArray exportToJson(const QVector<ShortcutAction>& actions, bool customizedOnly = false);

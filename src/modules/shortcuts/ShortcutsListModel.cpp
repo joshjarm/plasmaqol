@@ -48,6 +48,16 @@ QVariant ShortcutsListModel::data(const QModelIndex& index, int role) const {
         return act.hasConflict;
     case ConflictSummaryRole:
         return act.conflictDescriptions.join(QStringLiteral(" · "));
+    case IsServiceShortcutRole:
+        return act.isServiceShortcut;
+    case IsCommandShortcutRole:
+        return act.isCommandShortcut;
+    case CommandExecRole:
+        return act.commandExec;
+    case IconNameRole:
+        return act.iconName.isEmpty() ? QStringLiteral("preferences-desktop-keyboard-shortcuts") : act.iconName;
+    case SubCategoryRole:
+        return act.subCategory;
     default:
         return {};
     }
@@ -67,14 +77,23 @@ QHash<int, QByteArray> ShortcutsListModel::roleNames() const {
         {IsCustomRole, QByteArrayLiteral("isCustom")},
         {HasConflictRole, QByteArrayLiteral("hasConflict")},
         {ConflictSummaryRole, QByteArrayLiteral("conflictSummary")},
+        {IsServiceShortcutRole, QByteArrayLiteral("isServiceShortcut")},
+        {IsCommandShortcutRole, QByteArrayLiteral("isCommandShortcut")},
+        {CommandExecRole, QByteArrayLiteral("commandExec")},
+        {IconNameRole, QByteArrayLiteral("iconName")},
+        {SubCategoryRole, QByteArrayLiteral("subCategory")},
     };
 }
 
 void ShortcutsListModel::setFilteredEntries(const QVector<ShortcutAction>& allActions, const QString& filterMode,
-                                            const QString& componentFilter, const QString& searchQuery) {
+                                            const QString& componentFilter, const QString& searchQuery,
+                                            const QString& subCategoryFilter) {
     const QString query = searchQuery.trimmed();
     QVector<ShortcutAction> filtered;
     filtered.reserve(allActions.size());
+
+    const bool isGroupFilter = componentFilter.startsWith(QLatin1StringView("group:"));
+    const QString groupKey = isGroupFilter ? componentFilter.mid(6) : QString();
 
     for (const ShortcutAction& act : allActions) {
         if (filterMode == QLatin1StringView("assigned") && !act.isAssigned()) {
@@ -86,14 +105,23 @@ void ShortcutsListModel::setFilteredEntries(const QVector<ShortcutAction>& allAc
         if (filterMode == QLatin1StringView("conflicts") && !act.hasConflict) {
             continue;
         }
-        if (!componentFilter.isEmpty() && componentFilter != QLatin1StringView("__all__") &&
-            act.componentId != componentFilter) {
+        if (isGroupFilter) {
+            if (act.groupCategory != groupKey) {
+                continue;
+            }
+        } else if (!componentFilter.isEmpty() && componentFilter != QLatin1StringView("__all__") &&
+                   act.componentId != componentFilter) {
+            continue;
+        }
+        if (!subCategoryFilter.isEmpty() && subCategoryFilter != QLatin1StringView("all") &&
+            act.subCategory != subCategoryFilter) {
             continue;
         }
         if (!query.isEmpty()) {
             const bool matchText = act.actionName.contains(query, Qt::CaseInsensitive) ||
                                    act.componentName.contains(query, Qt::CaseInsensitive) ||
                                    act.actionId.contains(query, Qt::CaseInsensitive) ||
+                                   act.commandExec.contains(query, Qt::CaseInsensitive) ||
                                    std::ranges::any_of(act.activeKeys, [&](const QString& k) {
                                        return k.contains(query, Qt::CaseInsensitive);
                                    });

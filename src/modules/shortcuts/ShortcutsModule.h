@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QString>
@@ -10,6 +11,8 @@
 #include <QVariantMap>
 #include <QVector>
 
+#include "DesktopEntryItem.h"
+#include "LocalShortcutsIO.h"
 #include "ShortcutEntry.h"
 #include "ShortcutsListModel.h"
 
@@ -25,13 +28,20 @@ class ShortcutsModule : public QObject {
     Q_PROPERTY(int assignedCount READ assignedCount NOTIFY countsChanged)
     Q_PROPERTY(int customCount READ customCount NOTIFY countsChanged)
     Q_PROPERTY(int conflictCount READ conflictCount NOTIFY countsChanged)
+    Q_PROPERTY(int customCommandsCount READ customCommandsCount NOTIFY countsChanged)
     Q_PROPERTY(QVariantList components READ components NOTIFY countsChanged)
+    Q_PROPERTY(QVariantList sidebarGroups READ sidebarGroups NOTIFY countsChanged)
+    Q_PROPERTY(QVariantList localApps READ localApps NOTIFY localShortcutsChanged)
+    Q_PROPERTY(int totalAppSpecificCount READ totalAppSpecificCount NOTIFY localShortcutsChanged)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged)
     Q_PROPERTY(QString componentFilter READ componentFilter WRITE setComponentFilter NOTIFY filterChanged)
+    Q_PROPERTY(QString subCategoryFilter READ subCategoryFilter WRITE setSubCategoryFilter NOTIFY filterChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY filterChanged)
 
   public:
     explicit ShortcutsModule(ModuleRegistry* registry = nullptr, QString configPath = QString(), bool useDbus = true,
+                             QString userAppsDir = QString(), QString kxmlguiDir = QString(),
+                             QString appShortcutsJsonPath = QString(), QString kwinScriptsDir = QString(),
                              QObject* parent = nullptr);
 
     QObject* model() { return &m_model; }
@@ -40,13 +50,20 @@ class ShortcutsModule : public QObject {
     int assignedCount() const { return m_assignedCount; }
     int customCount() const { return m_customCount; }
     int conflictCount() const { return m_conflictCount; }
+    int customCommandsCount() const { return m_customCommandsCount; }
     QVariantList components() const { return m_components; }
+    QVariantList sidebarGroups() const { return m_sidebarGroups; }
+    QVariantList localApps() const { return m_localApps; }
+    int totalAppSpecificCount() const { return m_totalAppSpecificCount; }
 
     QString filterMode() const { return m_filterMode; }
     void setFilterMode(const QString& mode);
 
     QString componentFilter() const { return m_componentFilter; }
     void setComponentFilter(const QString& compId);
+
+    QString subCategoryFilter() const { return m_subCategoryFilter; }
+    void setSubCategoryFilter(const QString& subCat);
 
     QString searchQuery() const { return m_searchQuery; }
     void setSearchQuery(const QString& query);
@@ -65,36 +82,89 @@ class ShortcutsModule : public QObject {
     Q_INVOKABLE bool resetShortcutToDefault(const QString& componentId, const QString& actionId);
     Q_INVOKABLE bool clearShortcut(const QString& componentId, const QString& actionId);
 
+    /// Create & manage brand-new global shortcuts (Custom Command/Script OR Application Launcher).
+    Q_INVOKABLE QVariantList searchAvailableApps(const QString& query) const;
+    Q_INVOKABLE bool createCommandShortcut(const QString& name, const QString& command, const QString& iconName,
+                                           const QString& keySequence);
+    Q_INVOKABLE bool createAppShortcut(const QString& desktopId, const QString& keySequence);
+    Q_INVOKABLE bool deleteCustomShortcut(const QString& componentId, const QString& actionId);
+
+    /// App-Specific shortcuts (Native KDE kxmlgui5 local overrides + App-Scoped Commands for any app).
+    Q_INVOKABLE QVariantList kxmlGuiActionsForApp(const QString& appId, const QString& query = QString(),
+                                                  bool overridesOnly = false) const;
+    Q_INVOKABLE QVariantList appScopedShortcutsForApp(const QString& appKey, const QString& query = QString()) const;
+    Q_INVOKABLE bool setKXmlGuiShortcut(const QString& rcFilePath, const QString& actionId, const QString& keySequence);
+    Q_INVOKABLE bool createAppScopedShortcut(const QString& name, const QString& command, const QString& iconName,
+                                             const QString& targetDesktopId, const QString& targetAppName,
+                                             const QString& keySequence);
+    Q_INVOKABLE bool updateAppScopedShortcutKey(const QString& shortcutId, const QString& newKeySequence);
+    Q_INVOKABLE bool deleteAppScopedShortcut(const QString& shortcutId);
+    Q_INVOKABLE bool isPlainEditingKey(const QString& keySequence) const;
+
+    /// Look up KWin actions by exact action IDs (or prefix match when ending with '*').
+    Q_INVOKABLE QVariantList kwinActionsMatching(const QStringList& actionPatterns) const;
+
     /// Export/Import shortcuts JSON profiles.
     Q_INVOKABLE QVariantMap exportShortcutsToFile(const QString& filePathOrUrl, bool customizedOnly = false) const;
     Q_INVOKABLE QVariantMap importShortcutsFromFile(const QString& filePathOrUrl);
 
   Q_SIGNALS:
     void countsChanged();
+    void localShortcutsChanged();
     void filterChanged();
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
     void applyFilters();
     void watchConfigFile();
+    void enrichServiceActions();
+    void rebuildSidebarGroups();
+    void refreshLocalShortcuts();
+    void reloadAppScopedKWinScript() const;
+    void onConfigDirChanged();
+    void addUnboundCommands();
+    /// Keep trying until KDE's shortcut service has seen a new .desktop file, then bind the keys.
+    void bindWhenServiceIsKnown(const ShortcutAction& act, const QStringList& keys, int attemptsLeft);
+    /// The .desktop file behind a service shortcut, from the application folders or KDE's own kglobalaccel folder.
+    QString serviceDesktopPath(const QString& desktopId) const;
     const ShortcutAction* findAction(const QString& componentId, const QString& actionId) const;
-    bool applyViaDbus(const ShortcutAction& act, const QStringList& newKeys, QString* errorOut) const;
+    bool applyViaDbus(const ShortcutAction& act, const QStringList& newKeys, bool registerFirst,
+                      QString* errorOut) const;
+    bool writeServiceShortcutOffline(const QString& desktopId, const QString& actionId,
+                                     const QStringList& newKeys) const;
 
     ModuleRegistry* m_registry = nullptr;
     QString m_configPath;
     bool m_useDbus = true;
+    QString m_userAppsDir;
+    QString m_runnersDir;
+    QString m_kxmlguiDir;
+    QString m_appShortcutsJsonPath;
+    QString m_kwinScriptsDir;
+    QString m_kwinRcPath;
+    QStringList m_systemAppsDirs;
     QFileSystemWatcher m_watcher;
     QTimer m_reloadTimer;
+    QDateTime m_configStamp;
+    QList<QDateTime> m_appDirStamps;
 
+    QVector<DesktopAppEntry> m_installedApps;
     QVector<ShortcutAction> m_allActions;
+    QVector<KXmlGuiShortcutAction> m_kxmlguiActions;
+    QVector<AppScopedShortcut> m_appScopedShortcuts;
+    QVariantList m_localApps;
+    int m_totalAppSpecificCount = 0;
     ShortcutsListModel m_model;
     QVariantList m_components;
+    QVariantList m_sidebarGroups;
     int m_assignedCount = 0;
     int m_customCount = 0;
     int m_conflictCount = 0;
+    int m_customCommandsCount = 0;
 
     QString m_filterMode = QStringLiteral("assigned");
     QString m_componentFilter = QStringLiteral("__all__");
+    QString m_subCategoryFilter = QStringLiteral("all");
     QString m_searchQuery;
     bool m_batchSuppressRefresh = false;
 };
