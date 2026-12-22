@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/joshjarm/plasmaqol/actions/workflows/ci.yml/badge.svg)](https://github.com/joshjarm/plasmaqol/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![Buy me a coffee ($5 one-time)](docs/coffee.svg)](https://github.com/sponsors/joshjarm?frequency=one-time&amount=5)
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
@@ -106,6 +107,14 @@ All 19 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
 | `appstreamtest` | KDE ECM desktop/app metadata check |
+
+## Support PlasmaQoL
+
+If PlasmaQoL made your KDE desktop a little easier to use, a one-time tip helps me fix bugs and keep the tools working across Plasma updates.
+
+[![Buy me a coffee ($5 one-time)](docs/coffee.svg)](https://github.com/sponsors/joshjarm?frequency=one-time&amount=5)
+
+Starring the repo, reporting bugs, or sharing it with a friend helps too. Thanks for your support!
 
 ## License
 
