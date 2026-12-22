@@ -1,42 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <cerrno>
 #include <cstdio>
+#include <unistd.h>
 
 #include <QCoreApplication>
-#include <QFile>
 #include <QJsonDocument>
 
 #include "HelperEngine.h"
+
+namespace {
+
+using PlasmaQoL::Helper::ExecutionResult;
+using PlasmaQoL::Helper::HelperEngine;
+
+ExecutionResult readAndExecute(QByteArray& input) {
+    constexpr qsizetype kMaxStdinBytes = 4LL * 1024 * 1024;
+    constexpr qsizetype kChunkBytes = 64LL * 1024;
+
+    // A short pipe read is not EOF. At the limit, probe for just one more byte.
+    while (input.size() <= kMaxStdinBytes) {
+        const auto offset = input.size();
+        const auto chunk = std::min(kChunkBytes, kMaxStdinBytes + 1 - offset);
+        input.resize(offset + chunk);
+        ssize_t count;
+        do {
+            count = ::read(STDIN_FILENO, input.data() + offset, static_cast<std::size_t>(chunk));
+        } while (count < 0 && errno == EINTR);
+        if (count < 0) {
+            input.resize(offset);
+            break;
+        }
+        input.resize(offset + count);
+        if (count == 0) {
+            const HelperEngine engine(HelperEngine::resolveRootFromEnvironment());
+            return engine.executeTransaction(input);
+        }
+    }
+
+    return {.ok = false,
+            .payload = {{QStringLiteral("ok"), false},
+                        {QStringLiteral("version"), HelperEngine::kProtocolVersion},
+                        {QStringLiteral("error"), input.size() > kMaxStdinBytes
+                                                      ? QStringLiteral("Transaction payload exceeds 4 MiB limit")
+                                                      : QStringLiteral("Failed to read transaction")}}};
+}
+
+} // namespace
 
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("plasmaqol-helper"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
 
-    QFile stdinFile;
-    if (!stdinFile.open(stdin, QIODevice::ReadOnly)) {
-        return 2;
-    }
-
-    constexpr qint64 kMaxStdinBytes = 4LL * 1024LL * 1024LL; // 4 MiB hard cap
-    QByteArray input = stdinFile.read(kMaxStdinBytes + 1);
-    if (input.size() > kMaxStdinBytes) {
-        const QByteArray errPayload =
-            QJsonDocument(QJsonObject{
-                              {QStringLiteral("ok"), false},
-                              {QStringLiteral("version"), PlasmaQoL::Helper::HelperEngine::kProtocolVersion},
-                              {QStringLiteral("error"), QStringLiteral("Transaction payload exceeds 4 MiB limit")},
-                          })
-                .toJson(QJsonDocument::Compact) +
-            '\n';
-        std::fwrite(errPayload.constData(), 1, static_cast<std::size_t>(errPayload.size()), stdout);
-        std::fflush(stdout);
-        return 1;
-    }
-
-    const QString rootDir = PlasmaQoL::Helper::HelperEngine::resolveRootFromEnvironment();
-    const PlasmaQoL::Helper::HelperEngine engine(rootDir);
-    const PlasmaQoL::Helper::ExecutionResult result = engine.executeTransaction(input);
+    QByteArray input;
+    const auto result = readAndExecute(input);
     input.fill('\0');
 
     const QByteArray encoded = QJsonDocument(result.payload).toJson(QJsonDocument::Compact) + '\n';

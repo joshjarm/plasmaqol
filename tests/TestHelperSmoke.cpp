@@ -49,8 +49,8 @@ class TestHelperSmoke : public QObject {
         QVERIFY(!badRoot.executeTransaction(QByteArrayLiteral(R"({"version":2,"ops":[{"op":"ping"}]})")).ok);
     }
 
-    void helperBinaryRunsAgainstFakeRootSubprocess() {
-        QVERIFY(PlasmaQoL::Helper::HelperEngine::fakeRootSupportEnabled());
+    void helperBinaryHonorsBuildMode() {
+        const bool fakeRootEnabled = PlasmaQoL::Helper::HelperEngine::fakeRootSupportEnabled();
 
         QTemporaryDir fakeRoot;
         QVERIFY(fakeRoot.isValid());
@@ -70,14 +70,45 @@ class TestHelperSmoke : public QObject {
         const QJsonDocument outDoc = QJsonDocument::fromJson(proc.readAllStandardOutput());
         QVERIFY(outDoc.isObject());
         QCOMPARE(outDoc.object().value(QStringLiteral("ok")).toBool(), true);
-        QCOMPARE(outDoc.object()
-                     .value(QStringLiteral("results"))
-                     .toArray()
-                     .at(0)
-                     .toObject()
-                     .value(QStringLiteral("root"))
-                     .toString(),
-                 fakeRoot.path());
+        const auto ping = outDoc.object().value(QStringLiteral("results")).toArray().at(0).toObject();
+        QCOMPARE(ping.value(QStringLiteral("fakeRootEnabled")), QJsonValue(fakeRootEnabled));
+        QCOMPARE(ping.value(QStringLiteral("root")).toString(),
+                 fakeRootEnabled ? fakeRoot.path() : QStringLiteral("/"));
+    }
+
+    void pipedTransaction_data() {
+        QTest::addColumn<int>("size");
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("multiple reads") << 128 * 1024 << true;
+        QTest::newRow("exact limit") << 4 * 1024 * 1024 << true;
+        QTest::newRow("one byte over") << 4 * 1024 * 1024 + 1 << false;
+    }
+
+    void pipedTransaction() {
+        QFETCH(int, size);
+        QFETCH(bool, accepted);
+        QTemporaryDir fakeRoot;
+        QVERIFY(fakeRoot.isValid());
+        QProcess proc;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("PLASMAQOL_ROOT"), fakeRoot.path());
+        proc.setProcessEnvironment(env);
+        proc.start(QStringLiteral(PLASMAQOL_HELPER_BIN));
+        QVERIFY(proc.waitForStarted());
+
+        const QByteArray prefix = QByteArrayLiteral(R"({"version":2,"description":")");
+        const QByteArray suffix = QByteArrayLiteral(R"(","ops":[{"op":"ping"}]})");
+        const QByteArray request = prefix + QByteArray(size - prefix.size() - suffix.size(), 'x') + suffix;
+        QCOMPARE(proc.write(request), size);
+        proc.closeWriteChannel();
+        QVERIFY(proc.waitForFinished());
+        QCOMPARE(proc.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(proc.exitCode(), accepted ? 0 : 1);
+        const auto reply = QJsonDocument::fromJson(proc.readAllStandardOutput()).object();
+        QCOMPARE(reply.value(QStringLiteral("ok")), QJsonValue(accepted));
+        if (!accepted) {
+            QVERIFY(reply.value(QStringLiteral("error")).toString().contains(QStringLiteral("4 MiB")));
+        }
     }
 
     void helperBinaryReturnsNonZeroOnInvalidOp() {
