@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+
+namespace PlasmaQoL::KWinSession {
+
+/// Forget every saved KWin shortcut whose action id starts with `prefix`.
+/// KGlobalAccel keeps the first key an action was ever given, so without this a script that re-registers an
+/// action with a new key keeps the old one, and removed actions stay listed forever.
+void forgetShortcuts(const QString& prefix);
+
+/// Run a KWin JavaScript snippet once in the live session. Returns false if KWin could not take it.
+bool runOnce(const QString& name, const QByteArray& script);
+
+/// Replace the running copy of an installed script (.js or .qml) with the one in `file` and drop the shortcuts that
+/// start with `actionPrefix`. An empty `file` only unloads it.
+void reloadScript(const QString& pluginId, const QString& file, const QString& actionPrefix);
+
+} // namespace PlasmaQoL::KWinSession
