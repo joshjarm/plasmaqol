@@ -10,6 +10,25 @@
 
 ![Network Shares overview](docs/screenshots/shares.png)
 
+## Download
+
+| Your system | How to install |
+|---|---|
+| **Bazzite or Fedora 45** with KDE Plasma 6 | Download [`plasmaqol-1.3.0-linux-x86_64.tar.gz`](https://github.com/joshjarm/plasmaqol/releases/download/v1.3.0/plasmaqol-1.3.0-linux-x86_64.tar.gz) and follow the steps below |
+| **CachyOS** with KDE Plasma 6 | [Build it on CachyOS](#build-on-cachyos). The download does not run there |
+
+In the folder with the download, run:
+
+```bash
+tar -xzf plasmaqol-1.3.0-linux-x86_64.tar.gz
+cd plasmaqol-1.3.0-linux-x86_64
+./install.sh
+```
+
+The installer asks for your password to install the helper that manages network shares. Use `./install.sh --dry-run` to see every step first, and `./uninstall.sh` to remove PlasmaQoL. Your shares and backups are kept.
+
+PlasmaQoL only runs with the Qt version it was built for (6.11 for this download). If it stops opening after a system update, install a newer release or build it again.
+
 ## Features
 
 ### Network Shares
@@ -135,6 +154,33 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
    ```
 
    The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately.
+
+## Build on CachyOS
+
+Tested in a CachyOS container with Qt 6.12: the build, the tests and the installer work, and every page opens. It has not been tried on a full CachyOS desktop yet, so please [report problems](https://github.com/joshjarm/plasmaqol/issues).
+
+1. **Install the build tools and libraries:**
+
+   ```bash
+   sudo pacman -Syu --needed git base-devel cmake ninja extra-cmake-modules \
+     qt6-base qt6-declarative qt6-svg qt6-tools kirigami kcoreaddons kconfig ki18n \
+     kiconthemes kdbusaddons kio knotifications kstatusnotifieritem kdnssd \
+     kdsoap-ws-discovery-client python diffutils
+   ```
+
+2. **Build and install:**
+
+   ```bash
+   git clone https://github.com/joshjarm/plasmaqol
+   cd plasmaqol
+   cmake --preset release
+   cmake --build --preset release
+   ./packaging/install.sh
+   ```
+
+3. **For network shares,** also install `cifs-utils` and `smbclient` (Windows and NAS shares), `nfs-utils` (NFS) or `sshfs` (SSHFS).
+
+After an update to a new Qt version, such as 6.12 to 6.13, delete the `build` folder and repeat step 2 inside the `plasmaqol` folder, without `git clone`.
 
 ## Test Suite
 
