@@ -1,10 +1,10 @@
 # PlasmaQoL Architecture
 
-> Version 0.1.0 — Full v1 Network Shares implementation (Milestones M0–M6).
+Version 0.1.0 includes seven modules. Desktop Grid, Quick Tiling and Easy Resize share one backend, giving the sidebar nine registered sections. The shell also hosts Settings and About.
 
 ## System overview
 
-PlasmaQoL separates the unprivileged KDE Plasma 6 desktop application from a tiny, auditable root helper invoked via `pkexec`:
+Only Network Shares uses the privileged transaction path. The other modules work through per-user files and desktop services. The diagram follows a share change from the shell to the helper.
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -28,7 +28,7 @@ PlasmaQoL separates the unprivileged KDE Plasma 6 desktop application from a tin
 |             +-- Healing:   JournalReader (unit + kernel CIFS), ErrorDecoder |
 +-----------------------------------------------------------------------------+
                                       |
-                  JSON Transaction v1 on stdin (pkexec)
+                  JSON Transaction v2 on stdin (pkexec)
                                       v
 +-----------------------------------------------------------------------------+
 |              plasmaqol-helper (root, links Qt6::Core ONLY)                  |
@@ -41,19 +41,56 @@ PlasmaQoL separates the unprivileged KDE Plasma 6 desktop application from a tin
 |     + fsync + rename).                                                      |
 |  4. Runs systemctl daemon-reload / enable / start / stop (simulated under   |
 |     fake root in test builds).                                              |
-|  5. Automatically rolls back all prior ops on any failure.                  |
+|  5. Attempts rollback on failure using the transaction log.                  |
 +-----------------------------------------------------------------------------+
 ```
 
 ## Build targets
 
-| Target | Link dependencies | Role |
+The shell links the seven static QML modules and their plugins. Each module links `plasmaqol_core`, Qt Quick and KDE translation support. The table lists the main responsibilities and additional dependencies.
+
+| Target | Responsibilities |
+|---|---|
+| `plasmaqol` | Kirigami shell, command palette, single-instance service, tray and autostart |
+| `plasmaqol_core` | Module registry, KConfig preferences, notifications, transaction builder, `PrivilegedBroker`, key recording and `KWinSession` |
+| `plasmaqol_desktop_entries` | Shared launcher scanning and override I/O using Qt Core, KConfig and KI18n |
+| `plasmaqol_shares` | Share monitoring, discovery, diagnostics and unit previews using Qt Network, D-Bus, DNSSD, KDSoap and KIO |
+| `plasmaqol_desktopgrid` | Virtual desktops, tiling, resize settings and workspace profiles using KWin and KConfig |
+| `plasmaqol_shortcuts` | Global and local shortcuts, key capture and conflicts using KGlobalAccel over D-Bus and the shared launcher reader |
+| `plasmaqol_startmenu` | Launcher overrides, categories and favorites using the shared launcher reader and menu layout I/O |
+| `plasmaqol_titlebars` | Window rules, decorations and live KWin reconfiguration |
+| `plasmaqol_terminalkeys` | Konsole profiles and managed Readline and Bash snippets |
+| `plasmaqol_widgets` | Companion widget catalog and per-user installation |
+| `plasmaqol_suite_bundle` | Cross-module bundle import and export, readiness checks and the D-Bus KRunner provider |
+| `plasmaqol_helper_core` | Qt Core transaction engine, validation, unit synthesis and rollback |
+| `plasmaqol-helper` | Reads a single request from stdin, invokes the engine and returns a JSON response |
+
+## Privileged transactions
+
+The broker writes a version 2 request to a pipe and closes the write channel. The helper reads until EOF and rejects input errors and requests larger than 4 MiB before executing any operation. The GUI previews systemd units. The helper generates the actual unit contents from structured share data supplied to `write_share_units`.
+
+The broker checks `/usr/local/libexec/plasmaqol/plasmaqol-helper` first and then `/usr/libexec/plasmaqol/plasmaqol-helper`. The shell installer uses the local path. The RPM uses the system path and binds its polkit action to that executable. CMake installs the helper under `libexec/plasmaqol` relative to the prefix only when fake-root support is disabled.
+
+## Generated KWin packages
+
+Desktop features that must react inside the compositor are generated as KWin 6 packages under `~/.local/share/kwin/`. Each one is rewritten from saved settings, so manual edits are lost.
+
+| Package | Written by | Purpose |
 |---|---|---|
-| `plasmaqol_core` (static) | `Qt6::Core`, `KF6::ConfigCore`, `KF6::I18n`, `KF6::Notifications` | Suite registry, KConfig preferences, notifications, transaction builder, `pkexec` broker. |
-| `plasmaqol_shares` (static + QML module) | `plasmaqol_core`, `Qt6::DBus`, `Qt6::Network`, `Qt6::Quick`, `KF6::DNSSD`, `KF6::KIO*`, `KDSoap::WSDiscoveryClient` | Full SMB/CIFS backend + compiled Kirigami UI (`Overview`, `ShareCard`, `AddShareWizard`, `ShareDetailsPage`, `TakeOverDialog`). |
-| `plasmaqol` (executable) | `plasmaqol_core`, `plasmaqol_shares`, `KF6::CoreAddons`, `KF6::DBusAddons`, `KF6::IconThemes`, `KF6::Kirigami`, `KF6::StatusNotifierItem` | Self-contained desktop binary with `KDBusService` single-instance and `KStatusNotifierItem` tray. |
-| `plasmaqol_helper_core` (static) | `Qt6::Core` only | Independently testable privileged transaction engine. |
-| `plasmaqol-helper` (executable) | `plasmaqol_helper_core` | Minimal root helper installed at `/usr/local/libexec/plasmaqol/plasmaqol-helper`. |
+| `scripts/plasmaqol-easy-resize` | `DesktopGridIO` | Resize and align the active window from a global hotkey |
+| `scripts/plasmaqol-snap-zones` | `DesktopGridIO` | Move the active window into a numbered snap zone |
+| `scripts/plasmaqol-easy-snap` | `DesktopGridIO` | QML overlay for snapping by dragging without Shift |
+| `scripts/plasmaqol-app-shortcuts` | `LocalShortcutsIO` | Run a command only while its target app is focused |
+| `tabbox/plasmaqol_custom` | `DesktopGridIO` | Custom Alt+Tab layout |
+
+KWin scripts cannot start processes. An app-specific shortcut therefore asks `kglobalaccel` to launch a matching `net.local.plasmaqol-scoped-*.desktop` entry. These entries live in `~/.local/share/kglobalaccel`, because KDE loads that folder at every login even for entries without a key. It skips files marked `NoDisplay`.
+
+`KWinSession` applies changes to the running session. Four KWin behaviors shape it:
+
+- **Saved keys win:** The key passed to `registerShortcut` is only a default. KDE prefers the key it saved for the same action, so old actions are unregistered before a script is loaded again.
+- **QML is cached:** KWin keeps one QML engine, which remembers every file and folder it has loaded from. Changed QML is therefore loaded from a copy in a new folder under `$XDG_RUNTIME_DIR`.
+- **Tiles are read at startup:** KWin reads `[Tiling]` in `kwinrc` only when it starts. A one-off script changes the tiles of the running session, and the file covers the next login.
+- **Tiles have a minimum size:** When KWin reads `[Tiling]`, it widens every tile below 15% of the screen. The layout designer keeps to the same limit.
 
 ## Key engineering decisions
 

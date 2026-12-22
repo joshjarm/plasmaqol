@@ -19,7 +19,7 @@ Install the build toolchain and Qt 6 / KF6 development headers inside the contai
 ```bash
 distrobox enter plasmaqol-dev -- sudo dnf install --disablerepo=updates -y \
   gcc-c++ cmake ninja-build extra-cmake-modules clang-tools-extra \
-  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel \
+  qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg qt6-qttools-devel appstream python3 \
   kf6-kirigami-devel kf6-kirigami-addons-devel \
   kf6-kcoreaddons-devel kf6-kconfig-devel kf6-ki18n-devel \
   kf6-kiconthemes-devel kf6-kdbusaddons-devel kf6-kio-devel \
@@ -46,7 +46,20 @@ distrobox enter plasmaqol-dev -- cmake --build --preset release
 
 ## 3. Run on the Bazzite host
 
-Because the host and `plasmaqol-dev` share the exact Fedora/Qt6/KF6 ABI and QML resources are compiled into the binary, run the app directly on the host:
+Before upgrading the container, compare the runtime versions on both sides. For example, keep the Qt 6.11 toolchain while the target host runs 6.11, even if the container offers 6.12. Check KDE Frameworks at the same time. A matching Fedora release alone does not guarantee compatible runtime symbols.
+
+```bash
+rpm -q qt6-qtbase qt6-qtdeclarative qt6-qtsvg kf6-kirigami kf6-kio-core
+distrobox enter plasmaqol-dev -- rpm -q qt6-qtbase qt6-qtdeclarative qt6-qtsvg kf6-kirigami kf6-kio-core
+```
+
+Qt loads SVG icons through a runtime plugin. Keep `qt6-qtsvg` available on the target system. After a toolchain change, rebuild both presets and run the tests, including the installer checks that use a temporary home and a simulated sudo command.
+
+```bash
+bash tests/packaging.sh
+```
+
+Run the app directly on the host to verify the desktop integration.
 
 ```bash
 ./build/dev/bin/plasmaqol

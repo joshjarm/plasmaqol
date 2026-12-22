@@ -6,14 +6,21 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Includes the complete **7-module KDE Plasma 6 suite**:
-- **Module #1 — Network Shares:** A graphical SMB/CIFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
-- **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import.
-- **Module #3 — Start Menu Organizer:** Search, rename, recategorize, and hide system, Flatpak, and user `.desktop` launcher entries safely via `~/.local/share/applications/` overrides with live `kbuildsycoca6` refresh and one-click revert.
+Includes **seven modules across nine sidebar pages**:
+- **Module #1 — Network Shares:** A graphical SMB/CIFS, NFSv4 and SSHFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
+- **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import. Create global shortcuts for your own commands, edit in-app shortcuts of KDE applications, or bind a command to a key that only acts while a chosen app is focused.
+- **Module #3 — Start Menu Organizer:** Search, rename, recategorize, and hide system, Flatpak, and user `.desktop` launcher entries safely via `~/.local/share/applications/` overrides with live `kbuildsycoca6` refresh and one-click revert. Reorder Kickoff favorites, create custom categories, and rename or re-icon the built-in ones.
 - **Module #4 — Title Bars & Decorations:** Per-app title bar, color scheme, stacking, taskbar, and opacity rules (`~/.config/kwinrulesrc`), interactive click-to-pick window detection (`org.kde.KWin.queryWindowInfo`), plus global KWin/Breeze decoration tweaks (`BorderlessMaximizedWindows`, border size, title alignment, button size) with instant live `org.kde.KWin.reconfigure()` reload and JSON export/import.
-- **Module #5 — Desktop Grid Hub:** Visual virtual desktop grid manager (`org.kde.KWin /VirtualDesktopManager` live D-Bus sync, grid presets, wrap-around navigation, rename/switch/add/remove), visual Plasma 6 Quick Tiling snap zone presets (`~/.config/kwinrc` `[Tiling]`), adjustable tile gap, and saveable/exportable workspace profiles.
+- **Module #5 — Desktop Grid Hub:** Visual virtual desktop grid manager (`org.kde.KWin /VirtualDesktopManager` live D-Bus sync, grid presets, wrap-around navigation, rename/switch/add/remove), Overview, switch animation and Alt+Tab settings, and saveable/exportable workspace profiles. Two more pages build on it:
+  - **Quick Tiling & Snap Zones:** Design snap layouts by splitting and dragging zones, assign them per monitor, bind snap-to-zone hotkeys, and optionally snap by dragging without holding Shift.
+  - **Easy Window Resize:** Save window sizes in pixels or percent, capture them from an open window, and apply each one with a global hotkey.
 - **Module #6 — Terminal & Keys:** Konsole profile manager (`~/.local/share/konsole/*.profile` & `~/.config/konsolerc` default profile, one-click launch, font/color/cursor/scrollback editing) plus safe fenced Readline & Bash keybind helpers (`~/.inputrc` & `~/.bashrc`) with live snippet preview and JSON export/import.
-- **Module #7 — Companion Plasma Widgets:** Built-in Plasma 6 QML plasmoids (`Network Shares`, `Desktop Grid`, `Quick Launcher`) with one-click per-user installation into `~/.local/share/plasma/plasmoids/`, source code inspection, user plasmoids inventory, and JSON export/import.
+- **Module #7 — Companion Plasma Widgets:** Built-in Plasma 6 QML plasmoids (`Network Shares`, a dockable `Desktop Grid` strip, `Quick Launcher`) with one-click per-user installation into `~/.local/share/plasma/plasmoids/`, source code inspection, user plasmoids inventory, and JSON export/import.
+
+Across the suite:
+- **Command palette:** Press `Ctrl+K` to jump to any page or run a common action. KRunner can also mount or open shares, apply saved desktop profiles, and launch Konsole profiles.
+- **Snapshot:** Save share definitions, desktop profiles, customized shortcut keys, launcher overrides, window rules, terminal settings and the widget list to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. Snapshots never contain passwords. They do not yet include snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites or custom categories.
+- **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
 
 ![PlasmaQoL Overview](docs/screenshots/m1-overview.png)
 
@@ -69,7 +76,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
    distrobox enter plasmaqol-dev -- cmake --build --preset release
    ```
 
-2. **Install on the host** (inspect with `--dry-run` first):
+2. **Install on the host** from a trusted release build. Both commands run the selected helper as your user to check its protocol and build mode. The installer requires Python 3 and rejects helpers with fake-root support.
 
    ```bash
    ./packaging/install.sh --dry-run
@@ -82,15 +89,17 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
    ./packaging/uninstall.sh
    ```
 
+   The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately.
+
 ## Test Suite
 
-All 19 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `clang-format` and `clang-tidy -warnings-as-errors='*'`:
+The development build registers 19 Qt test suites plus `appstreamtest` when AppStream is available. CI also runs `bash tests/packaging.sh` after building both presets and validates the staged release metadata directly with `appstreamcli`.
 
 | Suite | Coverage |
 |---|---|
 | `TestModuleRegistry` | Suite module registration, badge updates, in-place updates |
 | `TestSettingsStore` | KConfig persistence, window clamping, `/mnt` → `/var/mnt` normalization |
-| `TestHelperSmoke` | Protocol validation & subprocess fake-root execution |
+| `TestHelperSmoke` | Protocol and build-mode checks, large piped transactions and the 4 MiB boundary |
 | `TestHelperTransactions` | `0700`/`0600` perms, foreign-unit refusal, traversal & newline rejection, full rollback, fstab comment, polkit rule, backup restore |
 | `TestSystemdEscape` | Path escaping & `%` specifier escaping cross-checked against real `systemd-escape -p` |
 | `TestFstabParser` | `cifs`/`smb3`, `\040` spaces, inline creds redaction, `x-systemd.automount`, unknown option preservation |
@@ -100,13 +109,14 @@ All 19 automated test suites run in CI (`.github/workflows/ci.yml`) alongside `c
 | `TestDiscoveryAndProbe` | mDNS + WS-Discovery deduplication, `smbclient` share/dialect/signing/NTSTATUS parsing |
 | `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding and ±3s kernel journal correlation |
 | `TestPowerFeatures` | Export/Import JSON profile safety, 102-byte WoL magic packet builder, NetworkManager trusted-network gating |
-| `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing & JSON export/import |
-| `TestStartMenu` | XDG `.desktop` scanning (System/Flatpak/User), safe per-user overrides, hide/revert protection, JSON export/import |
+| `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing, custom commands, in-app and app-specific shortcuts & JSON export/import |
+| `TestStartMenu` | XDG `.desktop` scanning (System/Flatpak/User), safe per-user overrides, hide/revert protection, Kickoff favorites, menu categories, JSON export/import |
 | `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
-| `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` presets & padding, saved workspace profiles JSON export/import |
+| `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
-| `appstreamtest` | KDE ECM desktop/app metadata check |
+| `TestSuiteBundle` | Suite export, preview and restore, KRunner actions, readiness checks and window rules |
+| `appstreamtest` | Offline validation of the source AppStream metadata before installation |
 
 ## Support PlasmaQoL
 

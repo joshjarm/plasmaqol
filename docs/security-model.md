@@ -1,14 +1,15 @@
 # PlasmaQoL Security Model
 
-> Version 0.1.0 — Full v1 security architecture and verified invariants.
+Version 0.1.0 uses helper protocol v2.
 
 ## Threat model & trust boundaries
 
 1. **Unprivileged GUI (`plasmaqol`):** Runs strictly as the desktop user. It can read `/etc/fstab`, `/proc/self/mountinfo`, `/etc/plasmaqol/shares.d/*.json`, `/etc/plasmaqol/backups/*/manifest.json`, and systemd unit state, and can run unprivileged discovery/probing. It **cannot** modify `/etc`, `/usr/local`, or root-owned credential files.
 2. **Single auditable root boundary (`plasmaqol-helper`):**
    - Links **`libQt6Core.so.6` only** (zero GUI, network, QML, or KDE Frameworks dependencies).
-   - Installed `root:root` mode `0755` at `/usr/local/libexec/plasmaqol/plasmaqol-helper` with a dedicated Polkit action in `/etc/polkit-1/actions/io.github.joshjarm.plasmaqol.policy` requiring `auth_admin`.
-   - Reads a versioned JSON transaction (`"version": 1`) on `stdin`, never executes shell strings (`QProcess` with explicit argument lists only), and pre-validates every op before mutating any file.
+   - The shell installer probes the selected binary with an unprivileged ping and requires fake-root support to be disabled. Use a trusted build directory even for previews, since this check runs the selected binary.
+   - The shell installer writes the root-owned helper at `/usr/local/libexec/plasmaqol/plasmaqol-helper` with mode `0755`. On a writable system it can add `/usr/share/polkit-1/actions/io.github.joshjarm.plasmaqol.policy` with `auth_admin`. It preserves foreign policies and skips the policy on read-only Atomic systems, where `pkexec` uses its standard authorization prompt. The RPM binds its policy to `/usr/libexec/plasmaqol/plasmaqol-helper`.
+   - The helper accepts one version 2 JSON transaction on stdin, capped at 4 MiB. It checks the complete request before mutation and runs commands with explicit argument lists.
 
 ## Enforced invariants (verified by `TestHelperTransactions` & `TestUnitGenerator`)
 
@@ -17,7 +18,8 @@
   - Share IDs must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
   - Unit names must match `^[A-Za-z0-9_.:\\-]+\.(mount|automount)$` (no `/` or `..`).
   - Mount points must be canonical absolute paths outside system roots (`/`, `/etc`, `/usr`, `/var`, `/var/mnt`, `/mnt`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/root`).
-  - Extra `mount.cifs` options are checked against an explicit allowlist and strict value regex (blocking `credentials=`, `password=`, `username=`, commas, spaces, or newlines).
+  - Protocols are limited to `cifs`, `nfs` and `sshfs`. The helper picks the filesystem type and base options for each one.
+  - Extra mount options are checked against an explicit allowlist and strict value regex (blocking `credentials=`, `password=`, `username=`, commas, spaces, or newlines).
   - `remove_mount_dir_if_empty` uses `rmdir()` only — **never** `rm -rf`.
 - **Secret isolation & AES-256-GCM encryption:**
   - By default when `systemd-creds` is available, `plasmaqol-helper` pipes credentials strictly over `stdin` into `systemd-creds encrypt --name=smb --with-key=auto - -` (**AES-256-GCM** authenticated encryption bound to TPM2 + host key) and writes the ciphertext to `/etc/plasmaqol/credentials/<share-id>.cred.enc` (`0600` inside `0700` dir). Plaintext never touches disk; systemd decrypts on demand via `LoadCredentialEncrypted=smb:...` into an unswappable RAM-only `/run/credentials/<unit>/smb` (`credentials=%d/smb`) strictly while mounting.
@@ -31,3 +33,11 @@
   - `subject.local && subject.active && subject.isInGroup("wheel")`,
   - `action.lookup("verb")` is strictly `"start"`, `"stop"`, or `"restart"`, and
   - `action.lookup("unit")` matches the exact allowlist of currently managed PlasmaQoL units.
+
+## Per-user files and generated scripts
+
+Every module except Network Shares runs without elevated privileges and writes only to the user's own configuration and data directories.
+
+- **Generated KWin scripts:** Settings are embedded as JSON produced by `QJsonDocument`, never by joining strings into code. Modes and styles are limited to fixed values, and numbers are clamped.
+- **Custom commands:** A command shortcut is stored as the `Exec` line of a launcher in `~/.local/share/applications`, or in `~/.local/share/kglobalaccel` if it is app-specific, and runs with the user's permissions. `%` is escaped so that it cannot act as a field code. Deleting a shortcut removes the launcher only if it carries the command-shortcut marker.
+- **Files owned by other applications:** The KDE menu layout and in-app shortcut files are replaced atomically. If the existing menu layout cannot be read or is not valid XML, the change is refused and the file is left alone. Entries that PlasmaQoL does not understand are kept.
