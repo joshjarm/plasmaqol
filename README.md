@@ -6,53 +6,95 @@
 
 **PlasmaQoL** is a native KDE Plasma 6 quality-of-life suite built with **C++20, Qt 6, Kirigami, and KDE Frameworks 6**, designed and tested on **Bazzite** (Fedora Atomic).
 
-Includes **seven modules across nine sidebar pages**:
-- **Module #1 — Network Shares:** A graphical SMB/CIFS, NFSv4 and SSHFS mount manager backed by systemd `.mount`/`.automount` units, AES-256-GCM encrypted credentials (`systemd-creds`), Wake-on-LAN, NetworkManager-aware mounting, and a minimal auditable polkit helper.
-- **Module #2 — Shortcut Manager:** Instant search across KDE Plasma global shortcuts (`~/.config/kglobalshortcutsrc` + `org.kde.KGlobalAccel` D-Bus), automatic conflict detection, interactive key-capture editing, one-click reset to default, and portable JSON export/import. Create global shortcuts for your own commands, edit in-app shortcuts of KDE applications, or bind a command to a key that only acts while a chosen app is focused.
-- **Module #3 — Start Menu Organizer:** Search, rename, recategorize, and hide system, Flatpak, and user `.desktop` launcher entries safely via `~/.local/share/applications/` overrides with live `kbuildsycoca6` refresh and one-click revert. Reorder Kickoff favorites, create custom categories, and rename or re-icon the built-in ones.
-- **Module #4 — Title Bars & Decorations:** Per-app title bar, color scheme, stacking, taskbar, and opacity rules (`~/.config/kwinrulesrc`), interactive click-to-pick window detection (`org.kde.KWin.queryWindowInfo`), plus global KWin/Breeze decoration tweaks (`BorderlessMaximizedWindows`, border size, title alignment, button size) with instant live `org.kde.KWin.reconfigure()` reload and JSON export/import.
-- **Module #5 — Desktop Grid Hub:** Visual virtual desktop grid manager (`org.kde.KWin /VirtualDesktopManager` live D-Bus sync, grid presets, wrap-around navigation, rename/switch/add/remove), Overview, switch animation and Alt+Tab settings, and saveable/exportable workspace profiles. Two more pages build on it:
-  - **Quick Tiling & Snap Zones:** Design snap layouts by splitting and dragging zones, assign them per monitor, bind snap-to-zone hotkeys, and optionally snap by dragging without holding Shift.
-  - **Easy Window Resize:** Save window sizes in pixels or percent, capture them from an open window, and apply each one with a global hotkey.
-- **Module #6 — Terminal & Keys:** Konsole profile manager (`~/.local/share/konsole/*.profile` & `~/.config/konsolerc` default profile, one-click launch, font/color/cursor/scrollback editing) plus safe fenced Readline & Bash keybind helpers (`~/.inputrc` & `~/.bashrc`) with live snippet preview and JSON export/import.
-- **Module #7 — Companion Plasma Widgets:** Built-in Plasma 6 QML plasmoids (`Network Shares`, a dockable `Desktop Grid` strip, `Quick Launcher`) with one-click per-user installation into `~/.local/share/plasma/plasmoids/`, source code inspection, user plasmoids inventory, and JSON export/import.
-
-Across the suite:
-- **Command palette:** Press `Ctrl+K` to jump to any page or run a common action. KRunner can also mount or open shares, apply saved desktop profiles, and launch Konsole profiles.
-- **Snapshot:** Save share definitions, desktop profiles, customized shortcut keys, launcher overrides, window rules, terminal settings and the widget list to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. Snapshots never contain passwords. They do not yet include snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites or custom categories.
-- **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
+**Current version: 1.3.0 (pre-release)**. See the [release notes](https://github.com/joshjarm/plasmaqol/releases/tag/v1.3.0).
 
 ![Network Shares overview](docs/screenshots/shares.png)
 
-## Features (Network Shares v1)
+## Features
 
-- **Native Plasma 6 / Kirigami UI:** Follows your Breeze Dark/Light system color scheme, integrates with Dolphin (`KIO::OpenUrlJob` + `KFilePlacesModel`), Plasma notifications (`KNotification`), and the system tray (`KStatusNotifierItem`).
-- **Live monitoring without waking your NAS:** Combines systemd D-Bus unit state, `/proc/self/mountinfo` (`POLLPRI`), and `/etc/fstab` parsing. Disk usage (`statvfs`) is only queried on actively mounted shares — never on armed `autofs` automounts.
-- **5-step Add Share wizard:**
-  1. **Server:** Live **mDNS (`KDNSSD`) + WS-Discovery (`KDSoapWSDiscoveryClient`)** scanning with IP and protocol tags, or manual hostname / IP / `smb://server/share` URL entry.
-  2. **Sign in:** Guest or Account with **Test connection** (`smbclient`, credentials passed via `0600` temp file) reporting negotiated SMB dialect, signing status, and visible share count.
-  3. **Shares:** Multi-share checkbox list with server descriptions, hidden `$` toggle, and already-added markers.
-  4. **Options:** Smart Bazzite defaults (`/var/mnt/<share>`, systemd automount with idle unmount, `nofail` on startup mounts) plus inline and expandable `?` help on every option.
-  5. **Review & Apply:** Plain-language summary and exact unit previews (secrets hidden) applied in **one single transaction / one polkit prompt**, with automatic backups and rollback on failure.
-- **Diagnostics ("Fix…") & correlated logs:** Merges `journalctl -u <unit>` with correlated `kernel: CIFS:` messages (`STATUS_LOGON_FAILURE`, `STATUS_ACCESS_DENIED`, `mount error(13/2/112/95/115/6/22/16)`) into plain-English explanations and one-click fixes.
-- **Take over `/etc/fstab` & Restore backups:** Safely comment out existing `/etc/fstab` CIFS lines (with diff preview and inline credential migration), restore previous transactions from Settings, and optionally enable a narrowly scoped passwordless polkit rule.
-- **Power-user, security & laptop features (v1.1+):**
-  - **AES-256-GCM encrypted credentials (`systemd-creds`):** Optional (default-on) TPM2 + host-key encrypted `.cred.enc` files loaded via systemd `LoadCredentialEncrypted=` into RAM-only `/run/credentials/` — zero plaintext on disk, still working at startup and automount.
-  - **Export / Import JSON profiles:** Move share setups across PCs cleanly (passwords and host credential paths strictly excluded; single-transaction import with inline credential prompts).
-  - **Wake-on-LAN before mount:** Optional server MAC address per share — automatically sends a UDP port 9 magic packet and polls TCP 445 before mounting an offline NAS.
-  - **Network-aware mounting (`NetworkManager` D-Bus):** Tie shares to specific trusted Ethernet/Wi-Fi/VPN profiles so shares automatically pause on untrusted networks (e.g. public Wi-Fi) instead of timing out or showing mount errors.
+### Network Shares
 
-<details>
-<summary>More screenshots</summary>
+- **SMB/CIFS, NFSv4 and SSHFS** shares as systemd `.mount`/`.automount` units: mount when first opened, at startup, or only when you ask.
+- **5-step Add Share wizard:** finds servers on your network (mDNS and WS-Discovery), tests the connection, lists the server's shares, explains every option, and shows the exact units before anything is written.
+- **One password prompt per change.** All files are written in one transaction, with an automatic backup and rollback on failure.
+- **Encrypted credentials:** passwords are encrypted with `systemd-creds` (TPM2 and host key) and decrypted only into memory. If `systemd-creds` is missing, they are stored in root-only files instead.
+- **"Fix…" diagnostics:** turns mount and kernel errors into plain explanations, with one-click fixes for common causes.
+- **Lets your NAS sleep:** disk usage is only read for shares that are already mounted.
+- **Wake-on-LAN** before mounting, and **trusted networks** so laptop shares pause on public Wi-Fi.
+- **Take over `/etc/fstab` entries** with a preview, restore backups from Settings, and export or import share setups without passwords.
+- **System tray and notifications:** mount, unmount and open shares from the tray, and get told when one has a problem.
 
-![Snap zone designer](docs/screenshots/quick-tiling.png)
-![Window resize presets](docs/screenshots/easy-resize.png)
-![Virtual desktops and Overview settings](docs/screenshots/desktop-grid.png)
-![Global shortcuts with a conflict](docs/screenshots/shortcuts.png)
-![Start Menu favorites and categories](docs/screenshots/start-menu.png)
-![Settings](docs/screenshots/m5-settings.png)
+### Shortcuts
 
-</details>
+- Search and edit KDE Plasma's global shortcuts, with conflicts marked and one-click reset.
+- Create global shortcuts for your own commands.
+- Bind a command to a key that only works while a chosen app is focused.
+- Edit in-app shortcuts of KDE applications.
+
+### Start Menu Organizer
+
+- Rename, re-icon, move or hide any launcher (system, Flatpak or your own), and revert each change with one click. System files are never modified.
+- Reorder, pin and unpin Kickoff favorites by dragging.
+- Create your own categories, and rename or re-icon the built-in ones.
+
+### Title Bars & Decorations
+
+- Per-app window rules: hide or force the title bar, set its color scheme, keep a window above others, hide it from the taskbar, set opacity, or start it maximized or fullscreen.
+- Pick an app by clicking its window.
+- Global options: hide title bars on maximized windows, border size, title alignment and button size.
+- Works with both the Plasma 6.8 window rule format and the older one.
+
+### Desktop Grid
+
+- Add, remove, rename and arrange virtual desktops, and save setups as profiles you can switch between.
+- Overview layout and screen edge, desktop switch animation, and on-screen indicator settings.
+- **Alt+Tab Studio:** design your own switcher (position, card style, thumbnail size, number badges, close button).
+
+### Quick Tiling & Snap Zones
+
+- Design snap layouts by splitting zones and dragging the borders between them, or start from a template.
+- Use a different layout per monitor or for one virtual desktop, and set the gap between zones.
+- Send the active window to a zone with a hotkey.
+- **Easy Snap:** drop windows into zones without holding Shift, using a bar at the top edge or a full-screen overlay.
+
+### Easy Window Resize
+
+- Save window sizes in pixels or percent, choose where the window goes, and apply each one with a global hotkey.
+- Capture the size of an open window as a new preset.
+
+### Terminal & Keys
+
+- Create, edit, duplicate and launch Konsole profiles, and choose the default one.
+- Eight optional shell helpers, such as history search with the arrow keys, case-insensitive Tab completion and a longer Bash history. They are kept in marked blocks in `~/.inputrc` and `~/.bashrc`, and one click removes them.
+
+### Companion Plasma Widgets
+
+- **Network Shares**, **Desktop Grid** (a strip you can dock on any screen edge) and **Quick Launcher**, installed for your user only.
+
+### Across the suite
+
+- **Command palette:** press `Ctrl+K` to jump to any page or run a common action.
+- **KRunner:** mount or open shares, apply desktop profiles and launch Konsole profiles.
+- **Snapshot:** save your setup to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. It never contains passwords.
+- **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
+- Follows your Plasma color scheme, and most pages can export and import their settings as JSON.
+
+### Known limits
+
+- Snapshots do not yet include snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites or custom categories.
+- Shortcuts that match an app's own default (such as Dolphin's `Meta+E`) are not listed or checked for conflicts, because KDE does not save them.
+- The "Block compositing" window rule has no effect on Plasma 6.8, which removed that option.
+- Multi-monitor snap layouts and the Alt+Tab Studio have had little testing so far. Please [report problems](https://github.com/joshjarm/plasmaqol/issues).
+
+## More screenshots
+
+| | |
+|---|---|
+| **Quick Tiling & Snap Zones**<br>![Snap zone designer with four zones and their hotkeys](docs/screenshots/quick-tiling.png) | **Easy Window Resize**<br>![Window size presets with hotkeys and a live preview](docs/screenshots/easy-resize.png) |
+| **Desktop Grid Hub**<br>![Four virtual desktops above the Overview settings](docs/screenshots/desktop-grid.png) | **Shortcuts**<br>![Global shortcuts with a conflict marked in red](docs/screenshots/shortcuts.png) |
+| **Start Menu Organizer**<br>![Kickoff favorites next to the Start Menu categories](docs/screenshots/start-menu.png) | **Title Bars & Decorations**<br>![Per-app window rules below the global title bar settings](docs/screenshots/title-bars.png) |
+| **Terminal & Keys**<br>![Konsole profiles and shell key helpers](docs/screenshots/terminal-keys.png) | **Companion Plasma Widgets**<br>![Three bundled widgets that are ready to install](docs/screenshots/widgets.png) |
+| **Settings**<br>![General settings, mount options and backups](docs/screenshots/settings.png) | |
 
 ## Architecture & Security
 
@@ -114,7 +156,7 @@ The development build registers 19 Qt test suites plus `appstreamtest` when AppS
 | `TestPowerFeatures` | Export/Import JSON profile safety, 102-byte WoL magic packet builder, NetworkManager trusted-network gating |
 | `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing, custom commands, in-app and app-specific shortcuts & JSON export/import |
 | `TestStartMenu` | XDG `.desktop` scanning (System/Flatpak/User), safe per-user overrides, hide/revert protection, Kickoff favorites, menu categories, JSON export/import |
-| `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
+| `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, Plasma 6.8 rule format, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
 | `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
