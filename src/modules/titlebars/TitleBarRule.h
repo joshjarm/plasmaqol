@@ -78,13 +78,13 @@ class TitleBarConfigIO {
     static constexpr const char* kFormatId = "plasmaqol-titlebars-export";
     static constexpr int kSchemaVersion = 1;
 
-    /// Read all active KWin rules from kwinrulesrc ([General] rules= / count=).
+    /// Read all active KWin rules from kwinrulesrc ([General] Order= since Plasma 6.8, rules= / count= before).
     static QVector<TitleBarRule> readRules(const QString& kwinRulesPath);
 
     /// Insert or update a single rule in kwinrulesrc, preserving unrelated keys in existing rule groups.
     static bool upsertRule(const QString& kwinRulesPath, const TitleBarRule& rule, QString* errorOut = nullptr);
 
-    /// Remove a rule from [General] rules= and delete its group from kwinrulesrc.
+    /// Remove a rule from the [General] list and delete its group from kwinrulesrc.
     static bool deleteRule(const QString& kwinRulesPath, const QString& ruleId, QString* errorOut = nullptr);
 
     /// Read global KWin & Breeze title bar settings from kwinrc and breezerc.

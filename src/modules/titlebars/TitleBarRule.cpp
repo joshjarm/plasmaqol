@@ -21,7 +21,8 @@ namespace PlasmaQoL {
 namespace {
 
 bool isValidRuleId(const QString& ruleId) {
-    if (ruleId.isEmpty() || ruleId == QLatin1StringView("General")) {
+    // KConfig keeps its own data in groups such as [$Version].
+    if (ruleId.isEmpty() || ruleId == QLatin1StringView("General") || ruleId.startsWith(QLatin1Char('$'))) {
         return false;
     }
     return std::ranges::all_of(ruleId, [](const QChar ch) {
@@ -42,10 +43,49 @@ int clampOpacity(int value) {
     return std::clamp(value, 10, 100);
 }
 
+QStringList validUniqueIds(const QStringList& ids) {
+    QStringList unique;
+    unique.reserve(ids.size());
+    for (const QString& raw : ids) {
+        const QString trimmed = raw.trimmed();
+        if (isValidRuleId(trimmed) && !unique.contains(trimmed)) {
+            unique.append(trimmed);
+        }
+    }
+    return unique;
+}
+
+// Plasma 6.8 replaced the rules= list with Order=, and noborder with decorationpolicy. It still migrates files that
+// have a rules= list, and deletes every rule missing from that list while doing so.
+bool usesOrderList(const KConfig& cfg) {
+    const KConfigGroup general = cfg.group(QStringLiteral("General"));
+    if (!validUniqueIds(general.readEntry(QStringLiteral("rules"), QStringList{})).isEmpty()) {
+        return false;
+    }
+    if (general.hasKey(QStringLiteral("Order"))) {
+        return true;
+    }
+    return std::ranges::any_of(cfg.groupList(), [&cfg](const QString& id) {
+        return isValidRuleId(id) && cfg.group(id).hasKey(QStringLiteral("decorationpolicyrule"));
+    });
+}
+
 QStringList readActiveRuleIds(const KConfig& cfg) {
     const KConfigGroup general = cfg.group(QStringLiteral("General"));
-    QStringList ids = general.readEntry(QStringLiteral("rules"), QStringList{});
-    ids.removeAll(QString());
+    if (usesOrderList(cfg)) {
+        // Entries without a group here are rules from the system-wide file, so they stay in the list.
+        QStringList ids = validUniqueIds(general.readEntry(QStringLiteral("Order"), QStringList{}));
+        // KWin also applies rules missing from the list, and puts them first.
+        const QStringList groups = cfg.groupList();
+        for (const QString& id : groups) {
+            if (isValidRuleId(id) && !ids.contains(id)) {
+                ids.prepend(id);
+            }
+        }
+        return ids;
+    }
+
+    QStringList ids = validUniqueIds(general.readEntry(QStringLiteral("rules"), QStringList{}));
 
     // Fallback for legacy Plasma 5 numeric kwinrulesrc files where only count= is set.
     if (ids.isEmpty()) {
@@ -57,16 +97,36 @@ QStringList readActiveRuleIds(const KConfig& cfg) {
             }
         }
     }
+    return ids;
+}
 
-    QStringList unique;
-    unique.reserve(ids.size());
-    for (const QString& raw : ids) {
-        const QString trimmed = raw.trimmed();
-        if (isValidRuleId(trimmed) && !unique.contains(trimmed)) {
-            unique.append(trimmed);
-        }
+void writeActiveRuleIds(KConfig& cfg, const QStringList& ids, bool orderList) {
+    KConfigGroup general = cfg.group(QStringLiteral("General"));
+    if (orderList) {
+        // Leave rules= and count= alone: empty values there hide the ones in the system-wide file.
+        general.writeEntry(QStringLiteral("Order"), ids);
+        return;
     }
-    return unique;
+    general.writeEntry(QStringLiteral("rules"), ids);
+    general.writeEntry(QStringLiteral("count"), static_cast<int>(ids.size()));
+}
+
+bool isPolicy(const QString& policy, QLatin1StringView name) {
+    return policy.compare(name, Qt::CaseInsensitive) == 0;
+}
+
+void readBorderRule(const KConfigGroup& grp, TitleBarRule& rule) {
+    rule.noBorderRule = clampRuleMode(grp.readEntry(QStringLiteral("noborderrule"), 0));
+    rule.noBorder = grp.readEntry(QStringLiteral("noborder"), false);
+    if (rule.noBorderRule > 0) {
+        return;
+    }
+    const QString policy = grp.readEntry(QStringLiteral("decorationpolicy"), QString());
+    const bool none = isPolicy(policy, QLatin1StringView("none"));
+    if (none || isPolicy(policy, QLatin1StringView("server"))) {
+        rule.noBorderRule = clampRuleMode(grp.readEntry(QStringLiteral("decorationpolicyrule"), 0));
+        rule.noBorder = none;
+    }
 }
 
 QString applyModeTag(int mode) {
@@ -107,6 +167,26 @@ void writeOptionalIntRule(KConfigGroup& grp, const char* valueKey, const char* r
     } else {
         grp.deleteEntry(valueKey);
         grp.deleteEntry(ruleKey);
+    }
+}
+
+void writeBorderRule(KConfigGroup& grp, const TitleBarRule& rule, bool orderList) {
+    if (!orderList) {
+        writeOptionalBoolRule(grp, "noborder", "noborderrule", rule.noBorderRule, rule.noBorder);
+        return;
+    }
+    grp.deleteEntry("noborder");
+    grp.deleteEntry("noborderrule");
+    if (rule.noBorderRule > 0) {
+        grp.writeEntry("decorationpolicy", rule.noBorder ? "none" : "server");
+        grp.writeEntry("decorationpolicyrule", clampRuleMode(rule.noBorderRule));
+        return;
+    }
+    // PlasmaQoL has no option for the other policies, so it keeps them.
+    const QString policy = grp.readEntry("decorationpolicy", QString());
+    if (isPolicy(policy, QLatin1StringView("none")) || isPolicy(policy, QLatin1StringView("server"))) {
+        grp.deleteEntry("decorationpolicy");
+        grp.deleteEntry("decorationpolicyrule");
     }
 }
 
@@ -232,8 +312,7 @@ QVector<TitleBarRule> TitleBarConfigIO::readRules(const QString& kwinRulesPath) 
         rule.titleMatch = clampMatchType(grp.readEntry(QStringLiteral("titlematch"), 0));
         rule.windowTypes = grp.readEntry(QStringLiteral("types"), 1);
 
-        rule.noBorderRule = clampRuleMode(grp.readEntry(QStringLiteral("noborderrule"), 0));
-        rule.noBorder = grp.readEntry(QStringLiteral("noborder"), false);
+        readBorderRule(grp, rule);
 
         rule.decoColorRule = clampRuleMode(grp.readEntry(QStringLiteral("decocolorrule"), 0));
         rule.decoColor = grp.readEntry(QStringLiteral("decocolor"), QString()).trimmed();
@@ -298,14 +377,12 @@ bool TitleBarConfigIO::upsertRule(const QString& kwinRulesPath, const TitleBarRu
     }
 
     KConfig cfg(kwinRulesPath, KConfig::SimpleConfig);
+    const bool orderList = usesOrderList(cfg);
     QStringList ids = readActiveRuleIds(cfg);
     if (!ids.contains(rule.id)) {
         ids.append(rule.id);
     }
-
-    KConfigGroup general = cfg.group(QStringLiteral("General"));
-    general.writeEntry(QStringLiteral("rules"), ids);
-    general.writeEntry(QStringLiteral("count"), static_cast<int>(ids.size()));
+    writeActiveRuleIds(cfg, ids, orderList);
 
     KConfigGroup grp = cfg.group(rule.id);
     grp.writeEntry(QStringLiteral("Description"), rule.description.trimmed());
@@ -330,7 +407,7 @@ bool TitleBarConfigIO::upsertRule(const QString& kwinRulesPath, const TitleBarRu
 
     grp.writeEntry(QStringLiteral("types"), rule.windowTypes > 0 ? rule.windowTypes : 1);
 
-    writeOptionalBoolRule(grp, "noborder", "noborderrule", rule.noBorderRule, rule.noBorder);
+    writeBorderRule(grp, rule, orderList);
     writeOptionalStringRule(grp, "decocolor", "decocolorrule", rule.decoColorRule, rule.decoColor);
     writeOptionalBoolRule(grp, "above", "aboverule", rule.aboveRule, rule.above);
     writeOptionalBoolRule(grp, "skiptaskbar", "skiptaskbarrule", rule.skipTaskbarRule, rule.skipTaskbar);
@@ -362,6 +439,7 @@ bool TitleBarConfigIO::deleteRule(const QString& kwinRulesPath, const QString& r
     }
 
     KConfig cfg(kwinRulesPath, KConfig::SimpleConfig);
+    const bool orderList = usesOrderList(cfg);
     QStringList ids = readActiveRuleIds(cfg);
     const bool hadId = ids.removeAll(ruleId) > 0;
     const bool hadGroup = cfg.hasGroup(ruleId);
@@ -376,9 +454,7 @@ bool TitleBarConfigIO::deleteRule(const QString& kwinRulesPath, const QString& r
         cfg.deleteGroup(ruleId);
     }
 
-    KConfigGroup general = cfg.group(QStringLiteral("General"));
-    general.writeEntry(QStringLiteral("rules"), ids);
-    general.writeEntry(QStringLiteral("count"), static_cast<int>(ids.size()));
+    writeActiveRuleIds(cfg, ids, orderList);
 
     if (!cfg.sync()) {
         if (errorOut != nullptr) {

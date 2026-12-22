@@ -20,6 +20,82 @@ class TestTitleBars : public QObject {
   private Q_SLOTS:
     void initTestCase() { KLocalizedString::setApplicationDomain(QByteArrayLiteral("plasmaqol")); }
 
+    // Plasma 6.8 deletes every rule that a non-empty rules= list leaves out.
+    void keepsRulesInPlasma68Format() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString rulesPath = root.filePath(QStringLiteral("kwinrulesrc"));
+        {
+            QFile f(rulesPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(
+                "[$Version]\nupdate_info=kwin.upd:example\n\n"
+                "[General]\nOrder=system-rule,terminal,shadow\ncount=0\nrules=\n\n"
+                "[terminal]\nDescription=Terminal\nwmclass=org.kde.konsole\nwmclassmatch=1\n"
+                "decorationpolicy=none\ndecorationpolicyrule=2\nposition=10,20\npositionrule=2\n\n"
+                "[shadow]\nDescription=Shadow only\nwmclass=org.kde.kate\nwmclassmatch=1\n"
+                "decorationpolicy=shadow\ndecorationpolicyrule=2\n\n"
+                "[unlisted]\nDescription=Unlisted\nwmclass=org.kde.okular\nwmclassmatch=1\nabove=true\naboverule=2\n");
+        }
+
+        PlasmaQoL::ModuleRegistry registry;
+        registry.registerDefaultModules();
+        PlasmaQoL::TitleBarsModule mod(&registry, rulesPath, root.filePath(QStringLiteral("kwinrc")),
+                                       root.filePath(QStringLiteral("breezerc")), false);
+        QCOMPARE(mod.totalCount(), 3);
+        QCOMPARE(mod.borderlessCount(), 1);
+
+        const auto order = [&rulesPath] {
+            const KConfig cfg(rulesPath, KConfig::SimpleConfig);
+            return cfg.group(QStringLiteral("General")).readEntry(QStringLiteral("Order"), QStringList{});
+        };
+        const QStringList existing = {QStringLiteral("unlisted"), QStringLiteral("system-rule"),
+                                      QStringLiteral("terminal"), QStringLiteral("shadow")};
+
+        QVERIFY(mod.saveRule(QVariantMap{
+            {QStringLiteral("description"), QStringLiteral("Image viewer")},
+            {QStringLiteral("wmClass"), QStringLiteral("org.kde.gwenview")},
+            {QStringLiteral("wmClassMatch"), 1},
+            {QStringLiteral("noBorderRule"), 2},
+            {QStringLiteral("noBorder"), true},
+        }));
+        QCOMPARE(mod.totalCount(), 4);
+        QCOMPARE(order().size(), 5);
+        QCOMPARE(order().first(4), existing);
+        const QString added = order().last();
+        {
+            const KConfig cfg(rulesPath, KConfig::SimpleConfig);
+            const KConfigGroup general = cfg.group(QStringLiteral("General"));
+            QVERIFY(general.hasKey(QStringLiteral("rules")));
+            QVERIFY(general.readEntry(QStringLiteral("rules"), QString()).isEmpty());
+            QCOMPARE(general.readEntry(QStringLiteral("count"), -1), 0);
+            const KConfigGroup grp = cfg.group(added);
+            QCOMPARE(grp.readEntry(QStringLiteral("decorationpolicy"), QString()), QStringLiteral("none"));
+            QCOMPARE(grp.readEntry(QStringLiteral("decorationpolicyrule"), 0), 2);
+            QVERIFY(!grp.hasKey(QStringLiteral("noborderrule")));
+        }
+
+        // Showing the title bar again uses the new key and keeps unrelated ones.
+        QVERIFY(mod.toggleNoBorder(QStringLiteral("terminal")));
+        // Saving a rule with a policy PlasmaQoL has no option for keeps that policy.
+        QVERIFY(mod.saveRule(QVariantMap{{QStringLiteral("ruleId"), QStringLiteral("shadow")},
+                                         {QStringLiteral("description"), QStringLiteral("Shadow, renamed")}}));
+        {
+            const KConfig cfg(rulesPath, KConfig::SimpleConfig);
+            const KConfigGroup terminal = cfg.group(QStringLiteral("terminal"));
+            QCOMPARE(terminal.readEntry(QStringLiteral("decorationpolicy"), QString()), QStringLiteral("server"));
+            QCOMPARE(terminal.readEntry(QStringLiteral("position"), QString()), QStringLiteral("10,20"));
+            const KConfigGroup shadow = cfg.group(QStringLiteral("shadow"));
+            QCOMPARE(shadow.readEntry(QStringLiteral("Description"), QString()), QStringLiteral("Shadow, renamed"));
+            QCOMPARE(shadow.readEntry(QStringLiteral("decorationpolicy"), QString()), QStringLiteral("shadow"));
+            QCOMPARE(shadow.readEntry(QStringLiteral("decorationpolicyrule"), 0), 2);
+        }
+
+        QVERIFY(mod.deleteRule(added));
+        QCOMPARE(order(), existing);
+        QCOMPARE(mod.totalCount(), 3);
+    }
+
     void preservesUnrelatedKeysAndManagesRulesLifecycle() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
