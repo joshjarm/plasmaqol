@@ -38,6 +38,8 @@ QVariant StartMenuListModel::data(const QModelIndex& index, int role) const {
         return item.hasOverride;
     case IsUserOnlyRole:
         return item.isUserOnly;
+    case IsFavoriteRole:
+        return item.isFavorite;
     case SourceKindRole:
         return item.sourceKind;
     default:
@@ -51,15 +53,19 @@ QHash<int, QByteArray> StartMenuListModel::roleNames() const {
         {CommentRole, QByteArrayLiteral("comment")},       {IconNameRole, QByteArrayLiteral("iconName")},
         {CategoriesRole, QByteArrayLiteral("categories")}, {PrimaryCategoryRole, QByteArrayLiteral("primaryCategory")},
         {HiddenRole, QByteArrayLiteral("hidden")},         {HasOverrideRole, QByteArrayLiteral("hasOverride")},
-        {IsUserOnlyRole, QByteArrayLiteral("isUserOnly")}, {SourceKindRole, QByteArrayLiteral("sourceKind")},
+        {IsUserOnlyRole, QByteArrayLiteral("isUserOnly")}, {IsFavoriteRole, QByteArrayLiteral("isFavorite")},
+        {SourceKindRole, QByteArrayLiteral("sourceKind")},
     };
 }
 
 void StartMenuListModel::setFilteredEntries(const QVector<DesktopAppEntry>& allEntries, const QString& filterMode,
-                                            const QString& categoryFilter, const QString& searchQuery) {
+                                            const QString& categoryFilter, const QString& searchQuery,
+                                            const QStringList& customCategoryDesktopIds) {
     const QString query = searchQuery.trimmed();
     QVector<DesktopAppEntry> filtered;
     filtered.reserve(allEntries.size());
+
+    const bool isCustomCategory = categoryFilter.startsWith(QLatin1StringView("custom:"));
 
     for (const DesktopAppEntry& item : allEntries) {
         if (filterMode == QLatin1StringView("visible") && item.hidden) {
@@ -71,8 +77,15 @@ void StartMenuListModel::setFilteredEntries(const QVector<DesktopAppEntry>& allE
         if (filterMode == QLatin1StringView("customized") && !item.hasOverride) {
             continue;
         }
-        if (!categoryFilter.isEmpty() && categoryFilter != QLatin1StringView("__all__") &&
-            item.primaryCategory != categoryFilter) {
+        if (filterMode == QLatin1StringView("favorites") && !item.isFavorite) {
+            continue;
+        }
+        if (isCustomCategory) {
+            if (!customCategoryDesktopIds.contains(item.desktopId)) {
+                continue;
+            }
+        } else if (!categoryFilter.isEmpty() && categoryFilter != QLatin1StringView("__all__") &&
+                   item.primaryCategory != categoryFilter) {
             continue;
         }
         if (!query.isEmpty()) {

@@ -39,6 +39,7 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     QuickControls2
     Widgets
     Svg
+    Xml
 )
 
 find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
@@ -64,8 +65,8 @@ endif()
 add_subdirectory(src/core)
 add_subdirectory(src/modules/shares)
 add_subdirectory(src/modules/desktopgrid)
-add_subdirectory(src/modules/shortcuts)
 add_subdirectory(src/modules/startmenu)
+add_subdirectory(src/modules/shortcuts)
 add_subdirectory(src/modules/titlebars)
 add_subdirectory(src/modules/terminalkeys)
 add_subdirectory(src/modules/widgets)

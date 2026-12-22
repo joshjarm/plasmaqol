@@ -10,6 +10,7 @@
 #include <QVector>
 
 #include "DesktopEntryItem.h"
+#include "StartMenuLayoutIO.h"
 #include "StartMenuListModel.h"
 
 namespace PlasmaQoL {
@@ -24,6 +25,10 @@ class StartMenuModule : public QObject {
     Q_PROPERTY(int visibleCount READ visibleCount NOTIFY countsChanged)
     Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY countsChanged)
     Q_PROPERTY(int customizedCount READ customizedCount NOTIFY countsChanged)
+    Q_PROPERTY(int favoritesCount READ favoritesCount NOTIFY favoritesChanged)
+    Q_PROPERTY(QVariantList favorites READ favorites NOTIFY favoritesChanged)
+    Q_PROPERTY(QVariantList menuLocations READ menuLocations NOTIFY countsChanged)
+    Q_PROPERTY(QVariantList moveCategoryTargets READ moveCategoryTargets NOTIFY countsChanged)
     Q_PROPERTY(QVariantList categoryChoices READ categoryChoices NOTIFY countsChanged)
     Q_PROPERTY(QVariantList editableCategories READ editableCategories CONSTANT)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged)
@@ -32,7 +37,9 @@ class StartMenuModule : public QObject {
 
   public:
     explicit StartMenuModule(ModuleRegistry* registry = nullptr, QString userAppsDir = QString(),
-                             QStringList systemAppsDirs = {}, bool runSycoca = true, QObject* parent = nullptr);
+                             QStringList systemAppsDirs = {}, bool runSycoca = true, QString statsRcPath = QString(),
+                             QString menuFilePath = QString(), QString desktopDirsPath = QString(),
+                             QObject* parent = nullptr);
 
     QObject* model() { return &m_model; }
 
@@ -40,6 +47,10 @@ class StartMenuModule : public QObject {
     int visibleCount() const { return m_visibleCount; }
     int hiddenCount() const { return m_hiddenCount; }
     int customizedCount() const { return m_customizedCount; }
+    int favoritesCount() const { return static_cast<int>(m_favoritesVariant.size()); }
+    QVariantList favorites() const { return m_favoritesVariant; }
+    QVariantList menuLocations() const { return m_menuLocations; }
+    QVariantList moveCategoryTargets() const { return m_moveCategoryTargets; }
     QVariantList categoryChoices() const { return m_categoryChoices; }
     QVariantList editableCategories() const;
 
@@ -57,16 +68,37 @@ class StartMenuModule : public QObject {
     Q_INVOKABLE bool saveEntryEdit(const QString& desktopId, const QString& newName, const QString& newComment,
                                    const QString& newIcon, const QStringList& newCategories, bool hidden);
     Q_INVOKABLE bool revertOverride(const QString& desktopId);
+
+    /// Kickoff Favorites management
+    Q_INVOKABLE bool toggleFavorite(const QString& desktopId);
+    Q_INVOKABLE bool addFavorite(const QString& desktopId);
+    Q_INVOKABLE bool removeFavorite(const QString& desktopId);
+    Q_INVOKABLE bool moveFavorite(int fromIndex, int toIndex);
+    Q_INVOKABLE QVariantList searchInstallableApps(const QString& query, bool excludeFavorites = false) const;
+
+    /// Custom & standard Start Menu category management
+    Q_INVOKABLE bool createCustomCategory(const QString& name, const QString& iconName);
+    Q_INVOKABLE bool editCategory(const QString& categoryId, const QString& newName, const QString& newIcon,
+                                  const QString& newComment);
+    Q_INVOKABLE bool revertCategoryOverride(const QString& categoryId);
+    Q_INVOKABLE bool deleteCustomCategory(const QString& name);
+    Q_INVOKABLE bool moveAppToCategory(const QString& desktopId, const QString& categoryId);
+    Q_INVOKABLE bool removeAppFromCustomCategory(const QString& desktopId, const QString& categoryName);
+
     Q_INVOKABLE QVariantMap exportOverridesToFile(const QString& filePathOrUrl) const;
     Q_INVOKABLE QVariantMap importOverridesFromFile(const QString& filePathOrUrl);
 
   Q_SIGNALS:
     void countsChanged();
+    void favoritesChanged();
     void filterChanged();
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
     void applyFilters();
+    void rebuildFavoritesVariant();
+    void rebuildMenuLocations();
+    void notifyActivityManagerFavorite(const QString& desktopId, bool link) const;
     void triggerMenuCacheRebuild() const;
     const DesktopAppEntry* findEntry(const QString& desktopId) const;
 
@@ -74,8 +106,16 @@ class StartMenuModule : public QObject {
     QString m_userAppsDir;
     QStringList m_systemAppsDirs;
     bool m_runSycoca = true;
+    QString m_statsRcPath;
+    QString m_menuFilePath;
+    QString m_desktopDirsPath;
 
     QVector<DesktopAppEntry> m_allEntries;
+    QStringList m_favoriteIds;
+    QVariantList m_favoritesVariant;
+    QVector<CustomMenuCategory> m_customCategories;
+    QVariantList m_menuLocations;
+    QVariantList m_moveCategoryTargets;
     StartMenuListModel m_model;
     QVariantList m_categoryChoices;
     int m_visibleCount = 0;

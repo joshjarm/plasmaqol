@@ -23,6 +23,7 @@ struct DesktopAppEntry {
     bool hasOverride =
         false; // User override exists in ~/.local/share/applications/ AND a lower-precedence source exists
     bool isUserOnly = false; // Exists only in ~/.local/share/applications/
+    bool isFavorite = false; // Pinned in Plasma Kickoff Favorites
     QString sourceKind;      // "System", "Flatpak", "User"
     QString effectivePath;   // Winning .desktop path
     QString systemBasePath;  // Underlying Flatpak/System .desktop path (if any)

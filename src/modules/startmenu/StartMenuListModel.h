@@ -26,6 +26,7 @@ class StartMenuListModel : public QAbstractListModel {
         HiddenRole,
         HasOverrideRole,
         IsUserOnlyRole,
+        IsFavoriteRole,
         SourceKindRole,
     };
 
@@ -38,7 +39,8 @@ class StartMenuListModel : public QAbstractListModel {
     int count() const { return static_cast<int>(m_items.size()); }
 
     void setFilteredEntries(const QVector<DesktopAppEntry>& allEntries, const QString& filterMode,
-                            const QString& categoryFilter, const QString& searchQuery);
+                            const QString& categoryFilter, const QString& searchQuery,
+                            const QStringList& customCategoryDesktopIds = {});
 
   Q_SIGNALS:
     void countChanged();

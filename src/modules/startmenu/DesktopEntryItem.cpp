@@ -88,6 +88,10 @@ QString DesktopEntryIO::friendlyCategoryName(const QString& xdgToken) {
 }
 
 QString DesktopEntryIO::primaryCategoryLabel(const QStringList& categories) {
+    if (categories.contains(QLatin1StringView("X-Waydroid-App"), Qt::CaseInsensitive) ||
+        categories.contains(QLatin1StringView("Waydroid"), Qt::CaseInsensitive)) {
+        return QStringLiteral("Waydroid");
+    }
     // Check main XDG categories in priority order
     static const QStringList kPriority = {
         QStringLiteral("Game"),    QStringLiteral("Development"), QStringLiteral("Graphics"),
@@ -100,7 +104,7 @@ QString DesktopEntryIO::primaryCategoryLabel(const QStringList& categories) {
             return friendlyCategoryName(key);
         }
     }
-    return i18n("Other");
+    return i18n("Lost & Found");
 }
 
 std::optional<DesktopAppEntry> DesktopEntryIO::parseDesktopFile(const QString& filePath, const QString& desktopId,
