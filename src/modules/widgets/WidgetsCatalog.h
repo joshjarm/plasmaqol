@@ -15,7 +15,7 @@ struct CompanionWidgetSpec {
     QString description;  // What the widget does on the Plasma panel/desktop
     QString iconName;     // Icon name from Breeze theme
     QString category;     // Plasma category (e.g. "System Information", "Utilities")
-    QString version;      // Bundled widget version (e.g. "0.1.0")
+    QString version;      // Bundled widget version (same as the app version)
     QString targetModule; // Associated PlasmaQoL module id (e.g. "shares", "desktop-grid")
     QString metadataJson; // Full Plasma 6 metadata.json payload
     QString mainQml;      // Full Plasma 6 contents/ui/main.qml payload

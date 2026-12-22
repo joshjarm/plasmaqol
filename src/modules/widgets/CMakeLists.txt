@@ -25,6 +25,8 @@ target_include_directories(plasmaqol_widgets
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+target_compile_definitions(plasmaqol_widgets PRIVATE PLASMAQOL_VERSION="${PROJECT_VERSION}")
+
 target_link_libraries(plasmaqol_widgets
     PUBLIC
         plasmaqol_core

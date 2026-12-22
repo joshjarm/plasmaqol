@@ -57,7 +57,7 @@ int main(int argc, char* argv[]) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
-    KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral("0.1.0"),
+    KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral(PLASMAQOL_VERSION),
                          i18n("Quality-of-life suite for KDE Plasma 6"), KAboutLicense::GPL_V3, i18n("© 2026 Joshua J"),
                          i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic) — complete 7-module desktop suite."),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol"),

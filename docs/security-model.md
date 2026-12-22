@@ -1,6 +1,6 @@
 # PlasmaQoL Security Model
 
-Version 0.1.0 uses helper protocol v2.
+Version 1.3.0 uses helper protocol v2.
 
 ## Threat model & trust boundaries
 

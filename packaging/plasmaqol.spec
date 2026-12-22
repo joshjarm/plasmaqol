@@ -1,5 +1,5 @@
 Name:           plasmaqol
-Version:        0.1.0
+Version:        1.3.0
 Release:        1%{?dist}
 Summary:        Quality-of-life suite for KDE Plasma 6 (Network Shares SMB/CIFS manager)
 
@@ -73,5 +73,10 @@ sed -i 's|/usr/local/libexec/plasmaqol/plasmaqol-helper|%{_libexecdir}/plasmaqol
 %{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
 
 %changelog
+* Mon Dec 21 2026 Joshua J <130513456+joshjarm@users.noreply.github.com> - 1.3.0-1
+- Add the snap zone designer, Easy Snap and Easy Window Resize
+- Add custom, in-app and app-specific shortcuts, Kickoff favorites and Start Menu categories
+- Keep existing window rules on Plasma 6.8
+
 * Fri Dec 18 2026 Joshua J <130513456+joshjarm@users.noreply.github.com> - 0.1.0-1
 - Initial v0.1.0 release with Network Shares module (M0-M6)

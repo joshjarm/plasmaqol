@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(plasmaqol
-    VERSION 0.1.0
+    VERSION 1.3.0
     DESCRIPTION "Quality-of-life suite for KDE Plasma 6"
     LANGUAGES CXX
 )

@@ -1,6 +1,6 @@
 # PlasmaQoL Architecture
 
-Version 0.1.0 includes seven modules. Desktop Grid, Quick Tiling and Easy Resize share one backend, giving the sidebar nine registered sections. The shell also hosts Settings and About.
+Version 1.3.0 includes seven modules. Desktop Grid, Quick Tiling and Easy Resize share one backend, giving the sidebar nine registered sections. The shell also hosts Settings and About.
 
 ## System overview
 

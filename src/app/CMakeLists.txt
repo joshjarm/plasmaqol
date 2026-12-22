@@ -104,6 +104,8 @@ target_link_libraries(plasmaqol
         KF6::StatusNotifierItem
 )
 
+target_compile_definitions(plasmaqol PRIVATE PLASMAQOL_VERSION="${PROJECT_VERSION}")
+
 if(PLASMAQOL_ENABLE_FAKE_ROOT)
     target_compile_definitions(plasmaqol PRIVATE PLASMAQOL_ENABLE_FAKE_ROOT=1)
 endif()

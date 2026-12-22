@@ -16,5 +16,14 @@
   <url type="homepage">https://github.com/joshjarm/plasmaqol</url>
   <url type="bugtracker">https://github.com/joshjarm/plasmaqol/issues</url>
   <developer id="io.github.joshjarm"><name>Joshua J</name></developer>
+  <releases>
+    <release version="1.3.0" date="2026-12-21" type="development">
+      <description>
+        <p>Adds a snap zone designer, window resize hotkeys, app-specific
+        shortcuts and Kickoff favorites. Fixes window rules being deleted on
+        Plasma 6.8.</p>
+      </description>
+    </release>
+  </releases>
   <provides><binary>plasmaqol</binary></provides>
 </component>

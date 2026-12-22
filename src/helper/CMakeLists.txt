@@ -27,6 +27,8 @@ target_link_libraries(plasmaqol-helper
         plasmaqol_helper_core
 )
 
+target_compile_definitions(plasmaqol-helper PRIVATE PLASMAQOL_VERSION="${PROJECT_VERSION}")
+
 # The broker and polkit use <prefix>/libexec, even on multilib systems.
 if(NOT PLASMAQOL_ENABLE_FAKE_ROOT)
     install(TARGETS plasmaqol-helper DESTINATION libexec/plasmaqol)

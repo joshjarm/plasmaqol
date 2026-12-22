@@ -56,7 +56,7 @@ Controls.ScrollView {
                         Controls.Label {
                             id: verLbl
                             anchors.centerIn: parent
-                            text: "v" + (root.info.version || "0.1.0")
+                            text: "v" + (root.info.version || "")
                             font.pixelSize: 12
                             font.weight: Font.Medium
                             color: Kirigami.Theme.highlightColor

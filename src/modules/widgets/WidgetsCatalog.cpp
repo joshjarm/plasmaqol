@@ -364,7 +364,7 @@ QVector<CompanionWidgetSpec> builtInSpecs() {
         i18n("Panel popup listing your managed SMB/CIFS shares with live mount status and one-click Dolphin open.");
     shares.iconName = QStringLiteral("network-server-symbolic");
     shares.category = QStringLiteral("System Information");
-    shares.version = QStringLiteral("0.1.0");
+    shares.version = QStringLiteral(PLASMAQOL_VERSION);
     shares.targetModule = QStringLiteral("shares");
     shares.metadataJson =
         buildMetadataJson(shares.id, shares.name, shares.description, shares.iconName, shares.category, shares.version);
@@ -378,7 +378,7 @@ QVector<CompanionWidgetSpec> builtInSpecs() {
         i18n("Compact panel trigger for Plasma Overview, Desktop Grid Hub, and per-app Title Bar rules.");
     grid.iconName = QStringLiteral("view-grid-symbolic");
     grid.category = QStringLiteral("Windows and Tasks");
-    grid.version = QStringLiteral("0.1.0");
+    grid.version = QStringLiteral(PLASMAQOL_VERSION);
     grid.targetModule = QStringLiteral("desktop-grid");
     grid.metadataJson =
         buildMetadataJson(grid.id, grid.name, grid.description, grid.iconName, grid.category, grid.version);
@@ -391,7 +391,7 @@ QVector<CompanionWidgetSpec> builtInSpecs() {
     hub.description = i18n("Panel launcher providing instant one-click access to every PlasmaQoL page.");
     hub.iconName = QStringLiteral("plasma-symbolic");
     hub.category = QStringLiteral("Application Launchers");
-    hub.version = QStringLiteral("0.1.0");
+    hub.version = QStringLiteral(PLASMAQOL_VERSION);
     hub.targetModule = QStringLiteral("shares");
     hub.metadataJson = buildMetadataJson(hub.id, hub.name, hub.description, hub.iconName, hub.category, hub.version);
     hub.mainQml = hubLauncherWidgetQml();
