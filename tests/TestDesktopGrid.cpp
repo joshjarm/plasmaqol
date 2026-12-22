@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <memory>
+
+#include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -9,7 +18,19 @@
 
 #include "DesktopGridConfig.h"
 #include "DesktopGridModule.h"
+#include "KeyCapture.h"
 #include "ModuleRegistry.h"
+
+class FakeWorkspace : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList windows MEMBER m_windows CONSTANT)
+
+  Q_SIGNALS:
+    void windowAdded(QObject* window);
+
+  private:
+    QVariantList m_windows;
+};
 
 class TestDesktopGrid : public QObject {
     Q_OBJECT
@@ -196,6 +217,466 @@ class TestDesktopGrid : public QObject {
         // Delete custom preset
         QVERIFY(mod.deleteResizePreset(QStringLiteral("custom-stream")));
         QCOMPARE(mod.resizePresetCount(), 5);
+    }
+
+    void updatesViewportTabBoxSettingsAndCustomSnapZones() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        const QString profilesPath = root.filePath(QStringLiteral("profiles.json"));
+
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, profilesPath, false);
+
+        // 1. Update Overview, Desktop Switcher, Alt+Tab TabBox, and Virtual Desktop Strip dock edge
+        QVERIFY(mod.updateViewportSettings(QVariantMap{
+            {QStringLiteral("overviewLayoutMode"), 2},
+            {QStringLiteral("overviewIgnoreMinimized"), true},
+            {QStringLiteral("overviewScreenEdge"), 5},
+            {QStringLiteral("switchAnimation"), QStringLiteral("cube")},
+            {QStringLiteral("tabBoxLayout"), QStringLiteral("sidebar")},
+            {QStringLiteral("tabBoxCurrentDesktopOnly"), false},
+            {QStringLiteral("tabBoxDelayMs"), 40},
+            {QStringLiteral("desktopBarEdge"), QStringLiteral("left")},
+        }));
+
+        const QVariantMap vp = mod.viewportSettings();
+        QCOMPARE(vp.value(QStringLiteral("overviewLayoutMode")).toInt(), 2);
+        QCOMPARE(vp.value(QStringLiteral("switchAnimation")).toString(), QStringLiteral("cube"));
+        QCOMPARE(vp.value(QStringLiteral("tabBoxLayout")).toString(), QStringLiteral("sidebar"));
+        QCOMPARE(vp.value(QStringLiteral("tabBoxCurrentDesktopOnly")).toBool(), false);
+        QCOMPARE(vp.value(QStringLiteral("desktopBarEdge")).toString(), QStringLiteral("left"));
+
+        // Verify persisted in kwinrc
+        const KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        QCOMPARE(cfg.group(QStringLiteral("TabBox")).readEntry(QStringLiteral("LayoutName"), QString()),
+                 QStringLiteral("sidebar"));
+        QCOMPARE(cfg.group(QStringLiteral("Plugins")).readEntry(QStringLiteral("cubeEnabled"), false), true);
+
+        // 2. Custom Snap Zones: save, flatten leaf rects, apply to KWin, and generate Snap-to-Zone KWin script
+        const QString customTiles = QStringLiteral(
+            R"({"layoutDirection":"horizontal","tiles":[{"width":0.3},{"width":0.7,"layoutDirection":"vertical","tiles":[{"height":0.6},{"height":0.4}]}]})");
+        const QVariantList zones = mod.previewSnapZones(customTiles);
+        QCOMPARE(zones.size(), 3);
+
+        const QStringList zoneKeys = {QStringLiteral("Meta+Ctrl+1"), QStringLiteral("Meta+Ctrl+2"),
+                                      QStringLiteral("Meta+Ctrl+3")};
+        QVERIFY(mod.saveCustomSnapLayout(QString(), QStringLiteral("Coding 3-Zone"), customTiles, zoneKeys));
+        QCOMPARE(mod.customSnapLayouts().size(), 1);
+        QVERIFY(mod.applyCustomSnapLayout(customTiles, zoneKeys));
+
+        const QString snapJs = root.filePath(QStringLiteral("kwin-scripts/plasmaqol-snap-zones/contents/code/main.js"));
+        QVERIFY(QFileInfo::exists(snapJs));
+        QFile f(snapJs);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(f.readAll());
+        QVERIFY(text.contains(QStringLiteral("PlasmaQoL_SnapZone_")));
+        QVERIFY(text.contains(QStringLiteral("\"index\":1")));
+        QVERIFY(text.contains(QStringLiteral("Meta+Ctrl+3")));
+
+        // 3. Easy Snap (Drag without Shift): generates declarative KWin 6 QML overlay & persists ElectricBorderTiling
+        QVERIFY(mod.applyEasySnap(QStringLiteral("top-bar"), false, customTiles));
+        QCOMPARE(mod.viewportSettings().value(QStringLiteral("easySnapMode")).toString(), QStringLiteral("top-bar"));
+        QCOMPARE(mod.viewportSettings().value(QStringLiteral("electricBorderTiling")).toBool(), false);
+        const QString easySnapQml =
+            root.filePath(QStringLiteral("kwin-scripts/plasmaqol-easy-snap/contents/ui/main.qml"));
+        QVERIFY(QFileInfo::exists(easySnapQml));
+        QFile ef(easySnapQml);
+        QVERIFY(ef.open(QIODevice::ReadOnly));
+        const QString qmlText = QString::fromUtf8(ef.readAll());
+        QVERIFY(qmlText.contains(QStringLiteral("top-bar")));
+        QVERIFY(qmlText.contains(QStringLiteral("interactiveMoveResizeFinished")));
+        QVERIFY(!qmlText.contains(QStringLiteral("windowList"))); // only exists in KWin's JavaScript API
+
+        const KConfig cfgAfter(kwinPath, KConfig::SimpleConfig);
+        QCOMPARE(
+            cfgAfter.group(QStringLiteral("Plugins")).readEntry(QStringLiteral("plasmaqol-easy-snapEnabled"), false),
+            true);
+        QCOMPARE(cfgAfter.group(QStringLiteral("Windows")).readEntry(QStringLiteral("ElectricBorderTiling"), true),
+                 false);
+
+        // 4. Custom Alt+Tab Studio: installs ~/.local/share/kwin/tabbox/plasmaqol_custom & dual-switcher rules
+        QVERIFY(mod.updateViewportSettings({
+            {QStringLiteral("tabBoxLayout"), QStringLiteral("plasmaqol_custom")},
+            {QStringLiteral("tabBoxCustomStyle"), QStringLiteral("dock")},
+            {QStringLiteral("tabBoxCustomPosition"), QStringLiteral("bottom")},
+            {QStringLiteral("tabBoxSwitchingMode"), 1},
+            {QStringLiteral("tabBoxOrderMinimized"), 1},
+            {QStringLiteral("tabBoxAltLayout"), QStringLiteral("compact")},
+            {QStringLiteral("tabBoxAltCurrentDesktopOnly"), false},
+        }));
+        const QString tabBoxQml = root.filePath(QStringLiteral("kwin-tabbox/plasmaqol_custom/contents/ui/main.qml"));
+        QVERIFY(QFileInfo::exists(tabBoxQml));
+        QFile tf(tabBoxQml);
+        QVERIFY(tf.open(QIODevice::ReadOnly));
+        const QString tbText = QString::fromUtf8(tf.readAll());
+        QVERIFY(tbText.contains(QStringLiteral("cardStyle: \"dock\"")));
+        QVERIFY(tbText.contains(QStringLiteral("anchorPos: \"bottom\"")));
+
+        const KConfig cfgTab(kwinPath, KConfig::SimpleConfig);
+        QCOMPARE(cfgTab.group(QStringLiteral("TabBox")).readEntry(QStringLiteral("LayoutName"), QString()),
+                 QStringLiteral("plasmaqol_custom"));
+        QCOMPARE(cfgTab.group(QStringLiteral("TabBox")).readEntry(QStringLiteral("SwitchingMode"), 0), 1);
+        QCOMPARE(cfgTab.group(QStringLiteral("TabBoxAlternative")).readEntry(QStringLiteral("LayoutName"), QString()),
+                 QStringLiteral("compact"));
+
+        // 5. Per-monitor snap zone layouts (writes per-output UUID in kwinrc + zonesByOutput in Easy Snap & Hotkeys)
+        const QString outCfgPath = root.filePath(QStringLiteral("kwinoutputconfig.json"));
+        {
+            QFile of(outCfgPath);
+            QVERIFY(of.open(QIODevice::WriteOnly));
+            of.write(R"([{"name":"outputs","data":[)"
+                     R"({"connectorName":"DP-1","uuid":"uuid-dp1"},)"
+                     R"({"connectorName":"HDMI-A-1","uuid":"uuid-hdmi1"}]}])");
+        }
+        const QString dp1Tiles =
+            QStringLiteral(R"({"layoutDirection":"horizontal","tiles":[{"width":0.25},{"width":0.5},{"width":0.25}]})");
+        const QString hdmiTiles =
+            QStringLiteral(R"({"layoutDirection":"horizontal","tiles":[{"width":0.5},{"width":0.5}]})");
+        QVERIFY(mod.applyMonitorSnapLayout(QStringLiteral("DP-1"), dp1Tiles, zoneKeys));
+        QVERIFY(mod.applyMonitorSnapLayout(QStringLiteral("HDMI-A-1"), hdmiTiles, zoneKeys));
+
+        QCOMPARE(mod.monitorSnapLayout(QStringLiteral("DP-1")).value(QStringLiteral("hasCustom")).toBool(), true);
+        QCOMPARE(mod.monitorSnapLayout(QStringLiteral("HDMI-A-1")).value(QStringLiteral("hasCustom")).toBool(), true);
+
+        QFile ef2(easySnapQml);
+        QVERIFY(ef2.open(QIODevice::ReadOnly));
+        const QString easyMultiText = QString::fromUtf8(ef2.readAll());
+        QVERIFY(easyMultiText.contains(QStringLiteral("\"DP-1\"")));
+        QVERIFY(easyMultiText.contains(QStringLiteral("\"HDMI-A-1\"")));
+
+        // 6. Window alignment detector (used when capturing an open window's size for Easy Resize)
+        QCOMPARE(PlasmaQoL::DesktopGridIO::detectWindowAlignment(320, 180, 1280, 720, 0, 0, 1920, 1080),
+                 QStringLiteral("center"));
+        QCOMPARE(PlasmaQoL::DesktopGridIO::detectWindowAlignment(10, 10, 900, 500, 0, 0, 1920, 1080),
+                 QStringLiteral("top-left"));
+        QCOMPARE(PlasmaQoL::DesktopGridIO::detectWindowAlignment(1010, 570, 900, 500, 0, 0, 1920, 1080),
+                 QStringLiteral("bottom-right"));
+    }
+
+    void paddingChangeKeepsCustomLayouts() {
+        QTemporaryDir root;
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        seedDesktops(kwinPath, 2);
+        const QString custom =
+            QStringLiteral(R"({"layoutDirection":"horizontal","tiles":[{"width":0.4},{"width":0.6}]})");
+        {
+            KConfig cfg(kwinPath, KConfig::SimpleConfig);
+            tilingGroup(cfg, QStringLiteral("uuid-1"), QStringLiteral("monitor-1")).writeEntry("tiles", custom);
+        }
+
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+        QVERIFY(mod.setTilePadding(10));
+        QCOMPARE(mod.tilePadding(), 10);
+
+        const KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        const KConfigGroup saved = tilingGroup(cfg, QStringLiteral("uuid-1"), QStringLiteral("monitor-1"));
+        QCOMPARE(saved.readEntry("tiles", QString()), custom);
+        QCOMPARE(saved.readEntry("padding", -1), 10);
+        QVERIFY(!tilingGroup(cfg, QStringLiteral("uuid-2"), QString()).hasKey("tiles"));
+    }
+
+    void nestedZonesAreConvertedToKWinUnits() {
+        // Left half split again into left/right: KWin stores fractions of the screen, not of the parent.
+        const QString designer = QStringLiteral(
+            R"({"layoutDirection":"vertical","tiles":[{"height":0.5,"layoutDirection":"horizontal","tiles":[{"width":0.5,"layoutDirection":"vertical","tiles":[{"height":0.4},{"height":0.6}]},{"width":0.5}]},{"height":0.5}]})");
+        const QJsonObject kwin =
+            QJsonDocument::fromJson(PlasmaQoL::DesktopGridIO::toKWinTiles(designer).toUtf8()).object();
+        const QJsonArray inner =
+            kwin.value(QStringLiteral("tiles"))[0][QStringLiteral("tiles")][0][QStringLiteral("tiles")].toArray();
+        QCOMPARE(inner.at(0)[QStringLiteral("height")].toDouble(), 0.2);
+        QCOMPARE(inner.at(1)[QStringLiteral("height")].toDouble(), 0.3);
+
+        const auto rects = [](const QString& tiles) {
+            QStringList out;
+            for (const PlasmaQoL::SnapZoneRect& z : PlasmaQoL::DesktopGridIO::flattenSnapZones(tiles)) {
+                out << QStringLiteral("%1,%2 %3x%4")
+                           .arg(z.x, 0, 'f', 3)
+                           .arg(z.y, 0, 'f', 3)
+                           .arg(z.width, 0, 'f', 3)
+                           .arg(z.height, 0, 'f', 3);
+            }
+            return out;
+        };
+        const QString back = PlasmaQoL::DesktopGridIO::fromKWinTiles(PlasmaQoL::DesktopGridIO::toKWinTiles(designer));
+        QCOMPARE(rects(back), rects(designer));
+        QCOMPARE(rects(designer).size(), 4);
+
+        // A split in the parent's own direction becomes one flat row, which is all KWin's tile tree can hold.
+        const QString sameDirection = QStringLiteral(
+            R"({"layoutDirection":"horizontal","tiles":[{"width":0.6,"layoutDirection":"horizontal","tiles":[{"width":0.5},{"width":0.5}]},{"width":0.4}]})");
+        const QJsonArray flat = QJsonDocument::fromJson(PlasmaQoL::DesktopGridIO::toKWinTiles(sameDirection).toUtf8())
+                                    .object()
+                                    .value(QStringLiteral("tiles"))
+                                    .toArray();
+        QCOMPARE(flat.size(), 3);
+        QCOMPARE(flat.at(0)[QStringLiteral("width")].toDouble(), 0.3);
+
+        QVERIFY(PlasmaQoL::DesktopGridIO::toKWinTiles(QStringLiteral("{}")).isEmpty());
+        QVERIFY(PlasmaQoL::DesktopGridIO::fromKWinTiles(
+                    QStringLiteral(R"({"layoutDirection":"floating","tiles":[{"x":0,"y":0,"width":1,"height":1}]})"))
+                    .isEmpty());
+    }
+
+    void presetIsRecognizedAfterKWinRewritesIt() {
+        QCOMPARE(
+            PlasmaQoL::DesktopGridIO::detectTilingPresetId(QStringLiteral(
+                R"({"tiles":[{"width":0.65},{"width":0.35000000000000003,"tiles":[{"height":0.5},{"height":0.5}],"layoutDirection":"vertical"}],"layoutDirection":"horizontal"})")),
+            QStringLiteral("main-and-stack"));
+    }
+
+    void monitorAndDesktopLayoutsStayIndependent() {
+        QTemporaryDir root;
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        seedDesktops(kwinPath, 2);
+        writeOutputs(root.filePath(QStringLiteral("kwinoutputconfig.json")),
+                     R"({"connectorName":"DP-1","uuid":"uuid-dp1"},{"connectorName":"HDMI-A-1","uuid":"uuid-hdmi1"})");
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+
+        const QString halves = columns({0.5, 0.5});
+        const QString quarters = columns({0.25, 0.75});
+        const QString thirds = columns({0.2, 0.8});
+        const QStringList sharedKeys{QStringLiteral("Meta+1"), QStringLiteral("Meta+2")};
+        const QStringList dpKeys{QStringLiteral("Meta+F1"), QString()};
+        const QString d1 = QStringLiteral("uuid-1");
+        const QString d2 = QStringLiteral("uuid-2");
+        const QString dp = QStringLiteral("DP-1");
+        const QString hdmi = QStringLiteral("HDMI-A-1");
+        const auto snap = [&root](const QString& key, const QString& output, const QString& desktop) {
+            return snappedX(root.filePath(QStringLiteral("kwin-scripts/plasmaqol-snap-zones/contents/code/main.js")),
+                            key, output, desktop);
+        };
+
+        // Giving one monitor its own layout and keys leaves the shared ones working everywhere else.
+        QVERIFY(mod.applyMonitorSnapLayout(QStringLiteral("__all__"), halves, sharedKeys));
+        QVERIFY(mod.applyMonitorSnapLayout(dp, quarters, dpKeys));
+        QCOMPARE(snap(QStringLiteral("Meta+2"), hdmi, d1), 504);
+        QCOMPARE(snap(QStringLiteral("Meta+F1"), dp, d1), 4);
+        QCOMPARE(snap(QStringLiteral("Meta+2"), dp, d1), -1);
+
+        // A layout without keys borrows the shared ones by zone number.
+        QVERIFY(mod.applyMonitorSnapLayout(dp, quarters, {}));
+        QCOMPARE(snap(QStringLiteral("Meta+2"), dp, d1), 254);
+        QCOMPARE(mod.monitorSnapLayout(dp).value(QStringLiteral("zoneShortcuts")).toStringList(), sharedKeys);
+
+        // "Current desktop only" stays on that desktop.
+        QVERIFY(mod.applyMonitorSnapLayout(QString(), thirds, sharedKeys, d2));
+        QCOMPARE(snap(QStringLiteral("Meta+2"), hdmi, d2), 204);
+        QCOMPARE(snap(QStringLiteral("Meta+2"), dp, d2), 204);
+        QCOMPARE(snap(QStringLiteral("Meta+2"), hdmi, d1), 504);
+
+        const KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        QVERIFY(tilingGroup(cfg, d1, QStringLiteral("uuid-dp1"))
+                    .readEntry("tiles", QString())
+                    .contains(QLatin1String("0.25")));
+        QVERIFY(tilingGroup(cfg, d2, QStringLiteral("uuid-dp1"))
+                    .readEntry("tiles", QString())
+                    .contains(QLatin1String("0.2}")));
+
+        // Applying to every monitor replaces all of the above, also after a restart.
+        QVERIFY(mod.applyMonitorSnapLayout(QStringLiteral("__all__"), halves, sharedKeys));
+        PlasmaQoL::DesktopGridModule reopened(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+        QCOMPARE(reopened.monitorSnapLayout(dp).value(QStringLiteral("hasCustom")).toBool(), false);
+        QCOMPARE(snap(QStringLiteral("Meta+2"), dp, d2), 504);
+
+        // Presets change the zones but keep the hotkeys.
+        QVERIFY(mod.applyTilingPreset(QStringLiteral("wide-70-30")));
+        QCOMPARE(snap(QStringLiteral("Meta+2"), hdmi, d1), 704);
+    }
+
+    void designerStartsFromTheAppliedLayout() {
+        QTemporaryDir root;
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        seedDesktops(kwinPath, 1);
+        {
+            KConfig cfg(kwinPath, KConfig::SimpleConfig);
+            tilingGroup(cfg, QStringLiteral("uuid-1"), QStringLiteral("monitor-1"))
+                .writeEntry("tiles", columns({0.4, 0.6}));
+        }
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+        const auto firstZone = [&mod] {
+            const QString tiles =
+                mod.monitorSnapLayout(QStringLiteral("__all__")).value(QStringLiteral("tilesJson")).toString();
+            return PlasmaQoL::DesktopGridIO::flattenSnapZones(tiles).value(0).width;
+        };
+        QCOMPARE(firstZone(), 0.4); // made in Plasma's own tile editor
+
+        QVERIFY(mod.applyCustomSnapLayout(columns({0.3, 0.7}), {QStringLiteral("Meta+1")}));
+        QCOMPARE(firstZone(), 0.3);
+        QCOMPARE(mod.monitorSnapLayout(QString()).value(QStringLiteral("zoneShortcuts")).toStringList(),
+                 QStringList{QStringLiteral("Meta+1")});
+    }
+
+    void connectorsSharedByTwoMonitorsHaveNoUuid() {
+        QTemporaryDir root;
+        const QString path = root.filePath(QStringLiteral("kwinoutputconfig.json"));
+        writeOutputs(path, R"({"connectorName":"HDMI-A-1","uuid":"tv"},{"connectorName":"DP-1","uuid":"desk"},)"
+                           R"({"connectorName":"HDMI-A-1","uuid":"projector"})");
+        const QHash<QString, QString> uuids = PlasmaQoL::DesktopGridIO::readKWinOutputUuids(path);
+        QCOMPARE(uuids.value(QStringLiteral("DP-1")), QStringLiteral("desk"));
+        QVERIFY(!uuids.contains(QStringLiteral("HDMI-A-1")));
+    }
+
+    void savingUnderNewNameKeepsTheOriginal() {
+        QTemporaryDir root;
+        PlasmaQoL::DesktopGridModule mod(nullptr, root.filePath(QStringLiteral("kwinrc")),
+                                         root.filePath(QStringLiteral("profiles.json")), false);
+        QVERIFY(mod.saveCustomSnapLayout(QString(), QStringLiteral("Coding"), columns({0.5, 0.5})));
+        const QString id = mod.customSnapLayouts().at(0).toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(mod.saveCustomSnapLayout(id, QStringLiteral("Streaming"), columns({0.3, 0.7})));
+        QCOMPARE(mod.customSnapLayouts().size(), 2);
+        QCOMPARE(mod.customSnapLayouts().at(0).toMap().value(QStringLiteral("name")).toString(),
+                 QStringLiteral("Coding"));
+        QVERIFY(mod.customSnapLayouts().at(1).toMap().value(QStringLiteral("id")).toString() != id);
+
+        QVERIFY(mod.saveCustomSnapLayout(id, QStringLiteral("Coding"), columns({0.4, 0.6})));
+        QCOMPARE(mod.customSnapLayouts().size(), 2);
+        QCOMPARE(mod.customSnapLayouts().at(0).toMap().value(QStringLiteral("id")).toString(), id);
+    }
+
+    void profilesRestoreCustomLayoutsAndHotkeys() {
+        QTemporaryDir root;
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        seedDesktops(kwinPath, 2);
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+        const QStringList keys{QStringLiteral("Meta+1"), QStringLiteral("Meta+2")};
+        QVERIFY(mod.applyMonitorSnapLayout(QString(), columns({0.5, 0.5}), keys));
+        QVERIFY(mod.applyMonitorSnapLayout(QString(), columns({0.3, 0.7}), keys, QStringLiteral("uuid-2")));
+        QVERIFY(mod.saveCurrentAsProfile(QStringLiteral("Mine")));
+
+        // Through the export file and onto recreated desktops, whose UUIDs are new.
+        const QString exported = root.filePath(QStringLiteral("export.json"));
+        QVERIFY(mod.exportProfilesToFile(exported).value(QStringLiteral("ok")).toBool());
+        QVERIFY(mod.importProfilesFromFile(exported).value(QStringLiteral("ok")).toBool());
+        QVERIFY(mod.applyTilingPreset(QStringLiteral("quad-2x2")));
+        QVERIFY(mod.applyGridDimensions(1, 1));
+        QVERIFY(mod.applyProfile(mod.profiles().at(0).toMap().value(QStringLiteral("id")).toString()));
+
+        const QString secondId = mod.desktops().at(1).toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(secondId != QStringLiteral("uuid-2"));
+        const QString js = root.filePath(QStringLiteral("kwin-scripts/plasmaqol-snap-zones/contents/code/main.js"));
+        QCOMPARE(snappedX(js, QStringLiteral("Meta+2"), QStringLiteral("DP-1"), QStringLiteral("uuid-1")), 504);
+        QCOMPARE(snappedX(js, QStringLiteral("Meta+2"), QStringLiteral("DP-1"), secondId), 304);
+    }
+
+    void viewportSettingsWriteOnlyWhatChanged() {
+        QTemporaryDir root;
+        const QString kwinPath = root.filePath(QStringLiteral("kwinrc"));
+        PlasmaQoL::DesktopGridModule mod(nullptr, kwinPath, root.filePath(QStringLiteral("profiles.json")), false);
+        QCOMPARE(mod.viewportSettings().value(QStringLiteral("slideHorizontalGap")).toInt(), 45);
+        QCOMPARE(mod.viewportSettings().value(QStringLiteral("osdEnabled")).toBool(), false);
+
+        QVERIFY(mod.updateViewportSettings({{QStringLiteral("tabBoxDelayMs"), 40}}));
+        const KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        QCOMPARE(cfg.group(QStringLiteral("TabBox")).keyList(), QStringList{QStringLiteral("DelayTime")});
+        QCOMPARE(cfg.groupList(), QStringList{QStringLiteral("TabBox")});
+    }
+
+    void recordedKeysMatchWhatKWinReports_data() {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<Qt::KeyboardModifiers>("mods");
+        QTest::addColumn<QString>("expected");
+        const Qt::KeyboardModifiers metaShift = Qt::MetaModifier | Qt::ShiftModifier;
+        QTest::newRow("symbol") << int(Qt::Key_Exclam) << metaShift << QStringLiteral("Meta+!");
+        QTest::newRow("letter") << int(Qt::Key_W) << metaShift << QStringLiteral("Meta+Shift+W");
+        QTest::newRow("function") << int(Qt::Key_F5) << metaShift << QStringLiteral("Meta+Shift+F5");
+        QTest::newRow("arrow") << int(Qt::Key_Left) << metaShift << QStringLiteral("Meta+Shift+Left");
+        QTest::newRow("space") << int(Qt::Key_Space) << metaShift << QStringLiteral("Meta+Shift+Space");
+        QTest::newRow("backtab") << int(Qt::Key_Backtab) << Qt::KeyboardModifiers(Qt::MetaModifier)
+                                 << QStringLiteral("Meta+Shift+Tab");
+        QTest::newRow("digit") << int(Qt::Key_1) << Qt::KeyboardModifiers(Qt::MetaModifier) << QStringLiteral("Meta+1");
+        QTest::newRow("modifier only") << int(Qt::Key_Shift) << metaShift << QString();
+    }
+
+    void recordedKeysMatchWhatKWinReports() {
+        QFETCH(int, key);
+        QFETCH(Qt::KeyboardModifiers, mods);
+        QFETCH(QString, expected);
+        QCOMPARE(PlasmaQoL::portableKeySequence(key, mods.toInt()), expected);
+    }
+
+    void builtInPresetsRespectKWinsMinimumTileSize() {
+        using IO = PlasmaQoL::DesktopGridIO;
+        for (const auto& preset : IO::builtInTilingPresets()) {
+            for (const auto& zone : IO::flattenSnapZones(preset.tilesJson)) {
+                QVERIFY2(std::min(zone.width, zone.height) >= 0.15, qPrintable(preset.id));
+            }
+        }
+    }
+
+    void easySnapScriptLoadsNextToKWinsOwnTypes() {
+        // KWin exports a "Window" that cannot be created, which must not hide the one from QtQuick.
+        FakeWorkspace workspace;
+        qmlRegisterUncreatableType<QObject>("org.kde.kwin", 3, 0, "Window", QStringLiteral("Managed by KWin"));
+        qmlRegisterSingletonInstance("org.kde.kwin", 3, 0, "Workspace", &workspace);
+        QQmlEngine engine;
+        const auto layout = PlasmaQoL::SnapAssignment{
+            .output = {}, .desktopId = {}, .tilesJson = columns({0.5, 0.5}), .zoneShortcuts = {}};
+        for (const QString& mode : {QStringLiteral("overlay"), QStringLiteral("top-bar")}) {
+            QQmlComponent component(&engine);
+            component.setData(PlasmaQoL::DesktopGridIO::generateEasySnapKWinQml({layout}, mode, 4).toUtf8(), QUrl());
+            const std::unique_ptr<QObject> script(component.create());
+            QVERIFY2(script != nullptr, qPrintable(component.errorString()));
+        }
+    }
+
+  private:
+    static void seedDesktops(const QString& kwinPath, int count) {
+        KConfig cfg(kwinPath, KConfig::SimpleConfig);
+        KConfigGroup d = cfg.group(QStringLiteral("Desktops"));
+        d.writeEntry("Number", count);
+        for (int i = 1; i <= count; ++i) {
+            d.writeEntry(QStringLiteral("Id_%1").arg(i), QStringLiteral("uuid-%1").arg(i));
+        }
+    }
+
+    static void writeOutputs(const QString& path, const QByteArray& entries) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"([{"name":"outputs","data":[)" + entries + "]}]");
+    }
+
+    template <typename Config>
+    static KConfigGroup tilingGroup(Config& cfg, const QString& desktop, const QString& output) {
+        return cfg.group(QStringLiteral("Tiling")).group(desktop).group(output);
+    }
+
+    static QString columns(const QList<double>& widths) {
+        QJsonArray tiles;
+        for (const double w : widths) {
+            tiles.append(QJsonObject{{QStringLiteral("width"), w}});
+        }
+        return QString::fromUtf8(
+            QJsonDocument(QJsonObject{{QStringLiteral("layoutDirection"), QStringLiteral("horizontal")},
+                                      {QStringLiteral("tiles"), tiles}})
+                .toJson(QJsonDocument::Compact));
+    }
+
+    /// Run the generated snap script against a fake 1000 px wide workspace and press `key`.
+    /// Returns the window's new x (zone start + 4 px padding), or -1 if it didn't move.
+    static int snappedX(const QString& scriptPath, const QString& key, const QString& output, const QString& desktop) {
+        QFile f(scriptPath);
+        if (!f.open(QIODevice::ReadOnly)) {
+            return -2;
+        }
+        QJSEngine js;
+        js.evaluate(QStringLiteral(R"(
+            var actions = {}, KWin = { MaximizeArea: 0 };
+            var win = { resizeable: true, output: { name: '%1' }, setMaximize: function() {}, frameGeometry: { x: -1 } };
+            var workspace = {
+                activeWindow: win, currentDesktop: { id: '%2' },
+                clientArea: function() { return { x: 0, y: 0, width: 1000, height: 1000 }; },
+            };
+            function registerShortcut(id, text, key, callback) { actions[key] = callback; }
+        )")
+                        .arg(output, desktop));
+        const QJSValue loaded = js.evaluate(QString::fromUtf8(f.readAll()));
+        if (loaded.isError()) {
+            qWarning() << loaded.toString();
+            return -3;
+        }
+        const QJSValue ran =
+            js.evaluate(QStringLiteral("if (actions['%1']) actions['%1'](); win.frameGeometry.x").arg(key));
+        return ran.toInt();
     }
 };
 

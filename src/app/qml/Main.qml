@@ -23,7 +23,8 @@ Kirigami.ApplicationWindow {
 
     property string currentSection: initialSection || "shares"
 
-    readonly property bool compactSidebar: width < 760
+    // Collapse navigation before the wide toolbars need horizontal scrolling.
+    readonly property bool compactSidebar: width < 1100
     readonly property var currentModuleData: moduleRegistry.moduleById(currentSection)
 
     title: {
@@ -97,46 +98,86 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 Layout.fillHeight: true
-                width: 1
+                implicitWidth: 1
                 color: Qt.rgba(Kirigami.Theme.textColor.r,
                                Kirigami.Theme.textColor.g,
                                Kirigami.Theme.textColor.b, 0.1)
             }
 
-            Loader {
-                id: contentLoader
+            Flickable {
+                id: pageViewport
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.HorizontalFlick
+                interactive: contentWidth > width
+                contentHeight: height
+                // Keep multi-column editors accessible below their toolbar widths.
+                contentWidth: Math.max(width, minimumPageWidth)
+                readonly property int minimumPageWidth: {
+                    switch (root.currentSection) {
+                    case "desktop-grid":
+                    case "quick-tiling":
+                    case "easy-resize":
+                    case "shortcuts":
+                    case "start-menu":
+                        return 960
+                    case "terminal-keys":
+                    case "widgets":
+                        return 800
+                    default:
+                        return 0
+                    }
+                }
 
-                sourceComponent: {
-                    if (root.currentSection === "shares") {
-                        return sharesPageComponent
+                Controls.ScrollBar.horizontal: Controls.ScrollBar {
+                    id: horizontalBar
+                    policy: pageViewport.interactive ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+                }
+
+                Loader {
+                    id: contentLoader
+                    width: pageViewport.contentWidth
+                    height: pageViewport.height - (pageViewport.interactive ? horizontalBar.height : 0)
+                    onLoaded: pageViewport.contentX = 0
+
+                    sourceComponent: {
+                        if (root.currentSection === "shares") {
+                            return sharesPageComponent
+                        }
+                        if (root.currentSection === "desktop-grid") {
+                            return desktopGridPageComponent
+                        }
+                        if (root.currentSection === "quick-tiling") {
+                            return quickTilingPageComponent
+                        }
+                        if (root.currentSection === "easy-resize") {
+                            return easyResizePageComponent
+                        }
+                        if (root.currentSection === "shortcuts") {
+                            return shortcutsPageComponent
+                        }
+                        if (root.currentSection === "start-menu") {
+                            return startMenuPageComponent
+                        }
+                        if (root.currentSection === "title-bars") {
+                            return titleBarsPageComponent
+                        }
+                        if (root.currentSection === "terminal-keys") {
+                            return terminalKeysPageComponent
+                        }
+                        if (root.currentSection === "widgets") {
+                            return widgetsPageComponent
+                        }
+                        if (root.currentSection === "settings") {
+                            return settingsPageComponent
+                        }
+                        if (root.currentSection === "about") {
+                            return aboutPageComponent
+                        }
+                        return comingSoonPageComponent
                     }
-                    if (root.currentSection === "desktop-grid") {
-                        return desktopGridPageComponent
-                    }
-                    if (root.currentSection === "shortcuts") {
-                        return shortcutsPageComponent
-                    }
-                    if (root.currentSection === "start-menu") {
-                        return startMenuPageComponent
-                    }
-                    if (root.currentSection === "title-bars") {
-                        return titleBarsPageComponent
-                    }
-                    if (root.currentSection === "terminal-keys") {
-                        return terminalKeysPageComponent
-                    }
-                    if (root.currentSection === "widgets") {
-                        return widgetsPageComponent
-                    }
-                    if (root.currentSection === "settings") {
-                        return settingsPageComponent
-                    }
-                    if (root.currentSection === "about") {
-                        return aboutPageComponent
-                    }
-                    return comingSoonPageComponent
                 }
             }
         }
@@ -153,6 +194,22 @@ Kirigami.ApplicationWindow {
     Component {
         id: desktopGridPageComponent
         DesktopGrid.DesktopGridPage {
+            controller: desktopGridModule
+            shortcutsController: shortcutsModule
+        }
+    }
+
+    Component {
+        id: quickTilingPageComponent
+        DesktopGrid.QuickTilingPage {
+            controller: desktopGridModule
+            shortcutsController: shortcutsModule
+        }
+    }
+
+    Component {
+        id: easyResizePageComponent
+        DesktopGrid.EasyResizePage {
             controller: desktopGridModule
         }
     }

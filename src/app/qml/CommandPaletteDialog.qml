@@ -35,8 +35,12 @@ Controls.Dialog {
         var list = [
             { title: i18n("Go to Network Shares"), category: i18n("Navigate"), icon: "network-server-symbolic",
               run: function() { root.navigateRequested("shares") } },
-            { title: i18n("Go to Desktop Grid Hub"), category: i18n("Navigate"), icon: "preferences-desktop-virtualdesktops",
+            { title: i18n("Go to Desktop Grid & Viewports"), category: i18n("Navigate"), icon: "preferences-desktop-virtualdesktops",
               run: function() { root.navigateRequested("desktop-grid") } },
+            { title: i18n("Go to Quick Tiling & Snap Zones"), category: i18n("Navigate"), icon: "view-split-left-right",
+              run: function() { root.navigateRequested("quick-tiling") } },
+            { title: i18n("Go to Easy Window Resize"), category: i18n("Navigate"), icon: "transform-scale",
+              run: function() { root.navigateRequested("easy-resize") } },
             { title: i18n("Go to Shortcuts Hub"), category: i18n("Navigate"), icon: "configure-shortcuts",
               run: function() { root.navigateRequested("shortcuts") } },
             { title: i18n("Go to Start Menu Organizer"), category: i18n("Navigate"), icon: "start-here-kde-symbolic",
@@ -220,7 +224,7 @@ Controls.Dialog {
 
         Rectangle {
             Layout.fillWidth: true
-            height: 1
+            implicitHeight: 1
             color: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.12)
         }
 

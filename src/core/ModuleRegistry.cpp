@@ -87,10 +87,32 @@ void ModuleRegistry::registerDefaultModules() {
     registerModule(ModuleInfo{
         .id = QStringLiteral("desktop-grid"),
         .name = i18n("Desktop Grid"),
-        .subtitle = i18n("Virtual desktop grids and window snap layouts"),
-        .description = i18n("Configure virtual desktop grids, window resize/snap layouts, hotkeys, and saveable "
-                            "profiles through KWin."),
+        .subtitle = i18n("Virtual desktops, Overview, Alt+Tab & viewports"),
+        .description = i18n("Manage virtual desktop grids, switch hotkeys, Overview & Alt+Tab viewports, "
+                            "animations, and saveable profiles through KWin."),
         .iconName = QStringLiteral("view-grid-symbolic"),
+        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("quick-tiling"),
+        .name = i18n("Quick Tiling & Snap Zones"),
+        .subtitle = i18n("Create custom snap zones, layouts, and tiling hotkeys"),
+        .description = i18n("Design custom Plasma 6 snap-zone layouts, adjust tile padding, and bind quick-tile "
+                            "and snap-to-zone hotkeys."),
+        .iconName = QStringLiteral("view-split-left-right"),
+        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("easy-resize"),
+        .name = i18n("Easy Window Resize"),
+        .subtitle = i18n("Custom window size presets bound to global hotkeys"),
+        .description = i18n("Configure custom pixel or percentage window sizes and alignments and trigger each "
+                            "one instantly with a global KWin 6 hotkey."),
+        .iconName = QStringLiteral("transform-scale"),
         .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });

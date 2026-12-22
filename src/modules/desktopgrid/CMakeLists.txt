@@ -10,6 +10,12 @@ qt_add_library(plasmaqol_desktopgrid STATIC
 set_source_files_properties(qml/DesktopGridPage.qml
     PROPERTIES QT_RESOURCE_ALIAS DesktopGridPage.qml
 )
+set_source_files_properties(qml/QuickTilingPage.qml
+    PROPERTIES QT_RESOURCE_ALIAS QuickTilingPage.qml
+)
+set_source_files_properties(qml/EasyResizePage.qml
+    PROPERTIES QT_RESOURCE_ALIAS EasyResizePage.qml
+)
 
 qt_add_qml_module(plasmaqol_desktopgrid
     URI io.github.joshjarm.plasmaqol.desktopgrid
@@ -18,6 +24,8 @@ qt_add_qml_module(plasmaqol_desktopgrid
     OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/qml/io/github/joshjarm/plasmaqol/desktopgrid"
     QML_FILES
         qml/DesktopGridPage.qml
+        qml/QuickTilingPage.qml
+        qml/EasyResizePage.qml
 )
 
 target_include_directories(plasmaqol_desktopgrid

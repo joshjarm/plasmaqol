@@ -17,7 +17,7 @@ class TestModuleRegistry : public QObject {
         PlasmaQoL::ModuleRegistry registry;
         registry.registerDefaultModules();
 
-        QCOMPARE(registry.rowCount(), 7);
+        QCOMPARE(registry.rowCount(), 9);
         QCOMPARE(registry.indexOf(QStringLiteral("shares")), 0);
 
         const QVariantMap shares = registry.moduleById(QStringLiteral("shares"));
@@ -26,6 +26,12 @@ class TestModuleRegistry : public QObject {
 
         const QVariantMap grid = registry.moduleById(QStringLiteral("desktop-grid"));
         QCOMPARE(grid.value(QStringLiteral("isReady")).toBool(), true);
+
+        const QVariantMap tiling = registry.moduleById(QStringLiteral("quick-tiling"));
+        QCOMPARE(tiling.value(QStringLiteral("isReady")).toBool(), true);
+
+        const QVariantMap resize = registry.moduleById(QStringLiteral("easy-resize"));
+        QCOMPARE(resize.value(QStringLiteral("isReady")).toBool(), true);
 
         const QVariantMap widgets = registry.moduleById(QStringLiteral("widgets"));
         QCOMPARE(widgets.value(QStringLiteral("isReady")).toBool(), true);

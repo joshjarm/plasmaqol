@@ -4,22 +4,32 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QUuid>
 
 #include <KLocalizedString>
 
+#include "KWinSession.h"
+#include "KeyCapture.h"
 #include "ModuleRegistry.h"
 
 struct PlasmaQoLKWinDesktopData {
@@ -112,12 +122,29 @@ DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPat
     rebuildProfilesVariantList();
 
     const QFileInfo profFi(m_profilesPath);
+    const QFileInfo kwinFi(m_kwinRcPath);
+    m_kwinOutputConfigPath = kwinFi.dir().filePath(QStringLiteral("kwinoutputconfig.json"));
     m_resizePresetsPath = profFi.dir().filePath(QStringLiteral("window-resize-presets.json"));
+    m_snapLayoutsPath = profFi.dir().filePath(QStringLiteral("snap-layouts.json"));
+    m_snapAssignmentsPath = profFi.dir().filePath(QStringLiteral("applied-snap-layouts.json"));
+    m_desktopBarConfigPath = profFi.dir().filePath(QStringLiteral("desktop-bar.json"));
     const QString dataLoc = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     m_kwinScriptsDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/scripts"))
                                                        : profFi.dir().filePath(QStringLiteral("kwin-scripts"));
+    m_kwinTabBoxDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/tabbox"))
+                                                      : profFi.dir().filePath(QStringLiteral("kwin-tabbox"));
     m_resizePresets = DesktopGridIO::loadResizePresets(m_resizePresetsPath);
     rebuildResizePresetsVariantList();
+    m_customSnapLayouts = DesktopGridIO::loadCustomSnapLayouts(m_snapLayoutsPath);
+    rebuildCustomSnapLayoutsVariantList();
+    m_snapAssignments = DesktopGridIO::loadSnapAssignments(m_snapAssignmentsPath);
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        connect(guiApp, &QGuiApplication::screenAdded, this, &DesktopGridModule::rebuildMonitorsVariantList);
+        connect(guiApp, &QGuiApplication::screenRemoved, this, &DesktopGridModule::rebuildMonitorsVariantList);
+    }
+    rebuildMonitorsVariantList();
 
     refresh();
 }
@@ -197,9 +224,9 @@ bool DesktopGridModule::readLiveDbusState(DesktopGridState& state) const {
     const bool liveWrap = readDbusProp(QStringLiteral("navigationWrappingAround")).toBool();
 
     // Preserve tiling metadata already read from kwinrc for matching desktop IDs.
-    QHash<QString, QPair<QString, int>> tilingByDesktop;
+    QHash<QString, VirtualDesktopItem> tilingByDesktop;
     for (const VirtualDesktopItem& existing : state.desktops) {
-        tilingByDesktop.insert(existing.id, {existing.tilingPresetId, existing.tilePadding});
+        tilingByDesktop.insert(existing.id, existing);
     }
 
     QVector<VirtualDesktopItem> merged;
@@ -211,9 +238,10 @@ bool DesktopGridModule::readLiveDbusState(DesktopGridState& state) const {
         item.name = d.name.trimmed().isEmpty() ? i18n("Desktop %1", d.position + 1) : d.name.trimmed();
         item.isCurrent = (d.id == currentId);
         if (tilingByDesktop.contains(d.id)) {
-            const auto& [presetId, pad] = tilingByDesktop.value(d.id);
-            item.tilingPresetId = presetId;
-            item.tilePadding = pad;
+            const VirtualDesktopItem known = tilingByDesktop.value(d.id);
+            item.tilingPresetId = known.tilingPresetId;
+            item.tilesJson = known.tilesJson;
+            item.tilePadding = known.tilePadding;
         } else {
             item.tilingPresetId = QStringLiteral("ultrawide-focus");
             item.tilePadding = state.tilePadding;
@@ -307,12 +335,15 @@ void DesktopGridModule::refresh() {
 
     m_state = std::move(loaded);
     rebuildDesktopVariantList();
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
 
     if (m_registry != nullptr) {
         m_registry->setBadgeCount(QStringLiteral("desktop-grid"), desktopCount());
+        m_registry->setBadgeCount(QStringLiteral("easy-resize"), resizePresetCount());
     }
 
     Q_EMIT stateChanged();
+    Q_EMIT viewportSettingsChanged();
 }
 
 bool DesktopGridModule::setRows(int rows) {
@@ -547,27 +578,20 @@ bool DesktopGridModule::applyTilingPreset(const QString& presetId, const QString
         return false;
     }
 
-    QStringList targets;
-    if (!targetDesktopId.trimmed().isEmpty()) {
-        targets.append(targetDesktopId.trimmed());
-    } else {
-        for (const VirtualDesktopItem& d : m_state.desktops) {
-            targets.append(d.id);
-        }
-    }
-
-    QString err;
-    if (!DesktopGridIO::applyTilingLayout(m_kwinRcPath, targets, tilesJson, m_state.tilePadding, &err)) {
-        Q_EMIT statusBannerRequested(err, true);
+    // Keep the zone hotkeys: they carry over to the preset's zones by number.
+    const QString target = targetDesktopId.trimmed();
+    const SnapAssignment current = effectiveSnapLayout(QString(), target.isEmpty() ? currentDesktopId() : target);
+    if (!applySnapAssignments({SnapAssignment{
+            .output = QString(),
+            .desktopId = target,
+            .tilesJson = tilesJson,
+            .zoneShortcuts = current.zoneShortcuts,
+        }})) {
         return false;
     }
-
-    reconfigureKWin();
-    Q_EMIT statusBannerRequested(targetDesktopId.isEmpty()
-                                     ? i18n("Applied tiling preset to all virtual desktops and reloaded KWin.")
-                                     : i18n("Applied tiling preset to desktop and reloaded KWin."),
+    Q_EMIT statusBannerRequested(target.isEmpty() ? i18n("Applied tiling preset to all virtual desktops.")
+                                                  : i18n("Applied tiling preset to desktop."),
                                  false);
-    refresh();
     return true;
 }
 
@@ -577,26 +601,138 @@ bool DesktopGridModule::setTilePadding(int padding) {
         return true;
     }
 
-    QString tilesJson = DesktopGridIO::tilesJsonForPreset(m_state.activeTilingPresetId);
-    if (tilesJson.isEmpty()) {
-        tilesJson = DesktopGridIO::tilesJsonForPreset(QStringLiteral("ultrawide-focus"));
-    }
-
-    QStringList allIds;
-    for (const VirtualDesktopItem& d : m_state.desktops) {
-        allIds.append(d.id);
-    }
-
     QString err;
-    if (!DesktopGridIO::applyTilingLayout(m_kwinRcPath, allIds, tilesJson, clamped, &err)) {
+    if (!DesktopGridIO::applyTilePadding(m_kwinRcPath, desktopIds(), clamped, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    m_state.tilePadding = clamped;
+    if (!installSnapScripts(&err)) {
         Q_EMIT statusBannerRequested(err, true);
         return false;
     }
 
-    reconfigureKWin();
-    Q_EMIT statusBannerRequested(i18n("Updated Plasma Quick Tiling padding to %1 px.", clamped), false);
+    const bool live = runLiveTiles(
+        {LiveTilesJob{.output = QString(), .desktopIds = desktopIds(), .tilesJson = {}, .padding = clamped}});
     refresh();
+    Q_EMIT statusBannerRequested(live ? i18n("Updated Plasma Quick Tiling padding to %1 px.", clamped)
+                                      : i18n("Saved the new padding. It takes effect the next time you log in."),
+                                 false);
     return true;
+}
+
+QStringList DesktopGridModule::desktopIds() const {
+    QStringList ids;
+    for (const VirtualDesktopItem& d : m_state.desktops) {
+        ids.append(d.id);
+    }
+    return ids;
+}
+
+SnapAssignment DesktopGridModule::effectiveSnapLayout(const QString& output, const QString& desktopId) const {
+    SnapAssignment out{.output = output, .desktopId = desktopId, .tilesJson = {}, .zoneShortcuts = {}};
+    for (const SnapAssignment& a : m_snapAssignments | std::views::reverse) {
+        const bool matches =
+            (a.output.isEmpty() || a.output == output) && (a.desktopId.isEmpty() || a.desktopId == desktopId);
+        if (!matches) {
+            continue;
+        }
+        if (out.tilesJson.isEmpty()) {
+            out.tilesJson = a.tilesJson;
+        }
+        if (a.hasShortcuts()) {
+            out.zoneShortcuts = a.zoneShortcuts;
+            break;
+        }
+    }
+    return out;
+}
+
+bool DesktopGridModule::applySnapAssignments(const QVector<SnapAssignment>& added, bool replaceAll) {
+    const QHash<QString, QString> uuids = DesktopGridIO::readKWinOutputUuids(m_kwinOutputConfigPath);
+    const QStringList allIds = desktopIds();
+    QVector<SnapAssignment> next = replaceAll ? QVector<SnapAssignment>{} : m_snapAssignments;
+    next.removeIf([&allIds](const SnapAssignment& a) {
+        return !a.desktopId.isEmpty() && !allIds.contains(a.desktopId); // the desktop was removed
+    });
+
+    QString err;
+    QStringList unsavedOutputs;
+    QVector<LiveTilesJob> jobs;
+    for (const SnapAssignment& a : added) {
+        const QStringList ids = a.desktopId.isEmpty() ? allIds : QStringList{a.desktopId};
+        DesktopGridIO::recordSnapAssignment(next, a);
+        jobs.append(LiveTilesJob{
+            .output = a.output,
+            .desktopIds = ids,
+            .tilesJson = a.tilesJson,
+            .padding = m_state.tilePadding,
+        });
+        if (!a.output.isEmpty() && !uuids.contains(a.output)) {
+            unsavedOutputs.append(a.output); // the running KWin saves it under the right UUID instead
+            continue;
+        }
+        if (!DesktopGridIO::applyTilingLayout(m_kwinRcPath, ids, a.tilesJson, m_state.tilePadding, &err,
+                                              uuids.value(a.output))) {
+            Q_EMIT statusBannerRequested(err, true);
+            return false;
+        }
+    }
+
+    if (!DesktopGridIO::saveSnapAssignments(m_snapAssignmentsPath, next, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    m_snapAssignments = std::move(next);
+
+    const bool scriptsOk = installSnapScripts(&err);
+    const bool live = runLiveTiles(jobs);
+    rebuildMonitorsVariantList();
+    refresh();
+
+    if (!scriptsOk) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    if (!live) {
+        Q_EMIT statusBannerRequested(
+            unsavedOutputs.isEmpty()
+                ? i18n("Saved the layout, but KWin did not respond. Shift+drag uses it the next time you log in.")
+                : i18n("KWin did not respond, so the Shift+drag layout for %1 could not be saved.",
+                       unsavedOutputs.join(QStringLiteral(", "))),
+            true);
+        return false;
+    }
+    return true;
+}
+
+bool DesktopGridModule::installSnapScripts(QString* errorOut) {
+    const QString snapId = QString::fromLatin1(DesktopGridIO::kSnapZonesScriptPluginId);
+    const bool hasHotkeys =
+        std::ranges::any_of(m_snapAssignments, [](const SnapAssignment& a) { return a.hasShortcuts(); });
+    if (hasHotkeys || QDir(m_kwinScriptsDir).exists(snapId)) {
+        if (!DesktopGridIO::installSnapZonesKWinScript(m_kwinScriptsDir, m_kwinRcPath, m_snapAssignments,
+                                                       m_state.tilePadding, errorOut)) {
+            return false;
+        }
+        reloadKWinScript(snapId, QStringLiteral("PlasmaQoL_SnapZone_"), QStringLiteral("/contents/code/main.js"));
+    }
+
+    const bool easySnap = m_viewport.easySnapMode != QLatin1StringView("off");
+    const QString easyId = QString::fromLatin1(DesktopGridIO::kEasySnapScriptPluginId);
+    if (easySnap || QDir(m_kwinScriptsDir).exists(easyId)) {
+        if (!DesktopGridIO::installEasySnapKWinScript(m_kwinScriptsDir, m_kwinRcPath, m_snapAssignments,
+                                                      m_viewport.easySnapMode, m_state.tilePadding, errorOut)) {
+            return false;
+        }
+        reloadKWinScript(easyId, QString(), easySnap ? QStringLiteral("/contents/ui/main.qml") : QString());
+    }
+    return true;
+}
+
+bool DesktopGridModule::runLiveTiles(const QVector<LiveTilesJob>& jobs) const {
+    return !m_useDbus || KWinSession::runOnce(QStringLiteral("plasmaqol-live-tiles"),
+                                              DesktopGridIO::generateLiveTilesKWinScript(jobs).toUtf8());
 }
 
 bool DesktopGridModule::saveCurrentAsProfile(const QString& profileName) {
@@ -615,6 +751,27 @@ bool DesktopGridModule::saveCurrentAsProfile(const QString& profileName) {
     prof.tilePadding = m_state.tilePadding;
     for (const VirtualDesktopItem& d : m_state.desktops) {
         prof.desktopNames.append(d.name);
+    }
+
+    const QStringList ids = desktopIds();
+    for (SnapAssignment a : std::as_const(m_snapAssignments)) {
+        if (!a.desktopId.isEmpty()) {
+            const qsizetype position = ids.indexOf(a.desktopId);
+            if (position < 0) {
+                continue;
+            }
+            a.desktopId = QString::number(position);
+        }
+        prof.snapLayouts.append(a);
+    }
+    if (prof.snapLayouts.isEmpty() && prof.tilingPresetId == QLatin1StringView("custom")) {
+        // Tiles edited in Plasma itself never went through PlasmaQoL, so take them from KWin's settings.
+        for (const VirtualDesktopItem& d : m_state.desktops) {
+            if (d.isCurrent && !d.tilesJson.isEmpty()) {
+                prof.snapLayouts.append(
+                    SnapAssignment{.output = {}, .desktopId = {}, .tilesJson = d.tilesJson, .zoneShortcuts = {}});
+            }
+        }
     }
 
     // Replace existing profile with the same name (case-insensitive) if one exists.
@@ -675,14 +832,33 @@ bool DesktopGridModule::applyProfile(const QString& profileId) {
     setRows(prof.rows);
     setWrapAround(prof.wrapAround);
 
-    const QString tilesJson = DesktopGridIO::tilesJsonForPreset(prof.tilingPresetId);
-    if (!tilesJson.isEmpty()) {
-        QStringList allIds;
-        for (const VirtualDesktopItem& d : m_state.desktops) {
-            allIds.append(d.id);
+    QVector<SnapAssignment> layouts;
+    const QStringList ids = desktopIds();
+    for (SnapAssignment a : prof.snapLayouts) {
+        if (!a.desktopId.isEmpty()) {
+            a.desktopId = ids.value(a.desktopId.toInt());
+            if (a.desktopId.isEmpty()) {
+                continue;
+            }
         }
-        DesktopGridIO::applyTilingLayout(m_kwinRcPath, allIds, tilesJson, prof.tilePadding);
-        reconfigureKWin();
+        layouts.append(a);
+    }
+    const bool hasOwnLayouts = !layouts.isEmpty();
+    const QString presetTiles = DesktopGridIO::tilesJsonForPreset(prof.tilingPresetId);
+    if (!hasOwnLayouts && !presetTiles.isEmpty()) {
+        // Saved before profiles stored layouts: keep the current zone hotkeys.
+        layouts.append(SnapAssignment{
+            .output = {},
+            .desktopId = {},
+            .tilesJson = presetTiles,
+            .zoneShortcuts = effectiveSnapLayout(QString(), currentDesktopId()).zoneShortcuts,
+        });
+    }
+    if (!setTilePadding(prof.tilePadding)) {
+        return false;
+    }
+    if (!layouts.isEmpty() && !applySnapAssignments(layouts, hasOwnLayouts)) {
+        return false;
     }
 
     refresh();
@@ -865,29 +1041,531 @@ bool DesktopGridModule::applyResizePresetsToKWin() {
         return false;
     }
 
-    if (m_useDbus) {
-        QDBusConnection bus = QDBusConnection::sessionBus();
-        if (bus.isConnected()) {
-            // Unload existing script instance (if loaded) and restart KWin scripting so updated hotkeys take effect.
-            QDBusMessage unloadMsg = QDBusMessage::createMethodCall(
-                QString::fromLatin1(kKWinService), QStringLiteral("/Scripting"),
-                QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("unloadScript"));
-            unloadMsg << QString::fromLatin1(DesktopGridIO::kResizeScriptPluginId);
-            bus.call(unloadMsg, QDBus::Block, 1500);
-
-            reconfigureKWin();
-
-            QDBusMessage startMsg =
-                QDBusMessage::createMethodCall(QString::fromLatin1(kKWinService), QStringLiteral("/Scripting"),
-                                               QStringLiteral("org.kde.kwin.Scripting"), QStringLiteral("start"));
-            bus.asyncCall(startMsg);
-        }
-    }
+    reloadKWinScript(QString::fromLatin1(DesktopGridIO::kResizeScriptPluginId), QStringLiteral("PlasmaQoL_Resize_"),
+                     QStringLiteral("/contents/code/main.js"));
 
     Q_EMIT statusBannerRequested(i18np("Applied 1 Easy Window Resize hotkey preset to KWin.",
                                        "Applied %1 Easy Window Resize hotkey presets to KWin.", m_resizePresets.size()),
                                  false);
     return true;
+}
+
+void DesktopGridModule::reloadKWinScript(const QString& pluginId, const QString& actionPrefix,
+                                         const QString& relativeFile) const {
+    if (!m_useDbus) {
+        return;
+    }
+    reconfigureKWin();
+    const QString file = relativeFile.isEmpty() ? QString() : QDir(m_kwinScriptsDir).filePath(pluginId + relativeFile);
+    KWinSession::reloadScript(pluginId, file, actionPrefix);
+}
+
+QVariantMap DesktopGridModule::viewportSettings() const {
+    return {
+        {QStringLiteral("overviewLayoutMode"), m_viewport.overviewLayoutMode},
+        {QStringLiteral("overviewIgnoreMinimized"), m_viewport.overviewIgnoreMinimized},
+        {QStringLiteral("overviewScreenEdge"), m_viewport.overviewScreenEdge},
+        {QStringLiteral("switchAnimation"), m_viewport.switchAnimation},
+        {QStringLiteral("slideHorizontalGap"), m_viewport.slideHorizontalGap},
+        {QStringLiteral("slideVerticalGap"), m_viewport.slideVerticalGap},
+        {QStringLiteral("slideBackground"), m_viewport.slideBackground},
+        {QStringLiteral("osdEnabled"), m_viewport.osdEnabled},
+        {QStringLiteral("osdDurationMs"), m_viewport.osdDurationMs},
+        {QStringLiteral("osdTextOnly"), m_viewport.osdTextOnly},
+        {QStringLiteral("tabBoxLayout"), m_viewport.tabBoxLayout},
+        {QStringLiteral("tabBoxCurrentDesktopOnly"), m_viewport.tabBoxCurrentDesktopOnly},
+        {QStringLiteral("tabBoxCurrentScreenOnly"), m_viewport.tabBoxCurrentScreenOnly},
+        {QStringLiteral("tabBoxOneWindowPerApp"), m_viewport.tabBoxOneWindowPerApp},
+        {QStringLiteral("tabBoxHighlightWindows"), m_viewport.tabBoxHighlightWindows},
+        {QStringLiteral("tabBoxShowDesktop"), m_viewport.tabBoxShowDesktop},
+        {QStringLiteral("tabBoxDelayMs"), m_viewport.tabBoxDelayMs},
+        {QStringLiteral("tabBoxSwitchingMode"), m_viewport.tabBoxSwitchingMode},
+        {QStringLiteral("tabBoxOrderMinimized"), m_viewport.tabBoxOrderMinimized},
+        {QStringLiteral("tabBoxAltLayout"), m_viewport.tabBoxAltLayout},
+        {QStringLiteral("tabBoxAltCurrentDesktopOnly"), m_viewport.tabBoxAltCurrentDesktopOnly},
+        {QStringLiteral("tabBoxAltOneWindowPerApp"), m_viewport.tabBoxAltOneWindowPerApp},
+        {QStringLiteral("tabBoxAltSwitchingMode"), m_viewport.tabBoxAltSwitchingMode},
+        {QStringLiteral("tabBoxCustomStyle"), m_viewport.tabBoxCustomStyle},
+        {QStringLiteral("tabBoxCustomPosition"), m_viewport.tabBoxCustomPosition},
+        {QStringLiteral("tabBoxCustomThumbWidth"), m_viewport.tabBoxCustomThumbWidth},
+        {QStringLiteral("tabBoxCustomShowNumbers"), m_viewport.tabBoxCustomShowNumbers},
+        {QStringLiteral("tabBoxCustomShowClose"), m_viewport.tabBoxCustomShowClose},
+        {QStringLiteral("tabBoxCustomDimMinimized"), m_viewport.tabBoxCustomDimMinimized},
+        {QStringLiteral("desktopBarEdge"), m_viewport.desktopBarEdge},
+        {QStringLiteral("easySnapMode"), m_viewport.easySnapMode},
+        {QStringLiteral("electricBorderTiling"), m_viewport.electricBorderTiling},
+    };
+}
+
+bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
+    DesktopViewportSettings next = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    if (updates.contains(QStringLiteral("overviewLayoutMode"))) {
+        next.overviewLayoutMode = std::clamp(updates.value(QStringLiteral("overviewLayoutMode")).toInt(), 0, 2);
+    }
+    if (updates.contains(QStringLiteral("overviewIgnoreMinimized"))) {
+        next.overviewIgnoreMinimized = updates.value(QStringLiteral("overviewIgnoreMinimized")).toBool();
+    }
+    if (updates.contains(QStringLiteral("overviewScreenEdge"))) {
+        next.overviewScreenEdge = updates.value(QStringLiteral("overviewScreenEdge")).toInt();
+    }
+    if (updates.contains(QStringLiteral("switchAnimation"))) {
+        next.switchAnimation = updates.value(QStringLiteral("switchAnimation")).toString().trimmed();
+    }
+    if (updates.contains(QStringLiteral("slideHorizontalGap"))) {
+        next.slideHorizontalGap =
+            std::clamp(updates.value(QStringLiteral("slideHorizontalGap")).toInt(), 0, DesktopGridIO::kMaxSlideGap);
+    }
+    if (updates.contains(QStringLiteral("slideVerticalGap"))) {
+        next.slideVerticalGap =
+            std::clamp(updates.value(QStringLiteral("slideVerticalGap")).toInt(), 0, DesktopGridIO::kMaxSlideGap);
+    }
+    if (updates.contains(QStringLiteral("slideBackground"))) {
+        next.slideBackground = updates.value(QStringLiteral("slideBackground")).toBool();
+    }
+    if (updates.contains(QStringLiteral("osdEnabled"))) {
+        next.osdEnabled = updates.value(QStringLiteral("osdEnabled")).toBool();
+    }
+    if (updates.contains(QStringLiteral("osdDurationMs"))) {
+        next.osdDurationMs = std::clamp(updates.value(QStringLiteral("osdDurationMs")).toInt(), 250, 4000);
+    }
+    if (updates.contains(QStringLiteral("osdTextOnly"))) {
+        next.osdTextOnly = updates.value(QStringLiteral("osdTextOnly")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxLayout"))) {
+        next.tabBoxLayout = updates.value(QStringLiteral("tabBoxLayout")).toString().trimmed();
+    }
+    if (updates.contains(QStringLiteral("tabBoxCurrentDesktopOnly"))) {
+        next.tabBoxCurrentDesktopOnly = updates.value(QStringLiteral("tabBoxCurrentDesktopOnly")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxCurrentScreenOnly"))) {
+        next.tabBoxCurrentScreenOnly = updates.value(QStringLiteral("tabBoxCurrentScreenOnly")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxOneWindowPerApp"))) {
+        next.tabBoxOneWindowPerApp = updates.value(QStringLiteral("tabBoxOneWindowPerApp")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxHighlightWindows"))) {
+        next.tabBoxHighlightWindows = updates.value(QStringLiteral("tabBoxHighlightWindows")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxShowDesktop"))) {
+        next.tabBoxShowDesktop = updates.value(QStringLiteral("tabBoxShowDesktop")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxDelayMs"))) {
+        next.tabBoxDelayMs = std::clamp(updates.value(QStringLiteral("tabBoxDelayMs")).toInt(), 0, 500);
+    }
+    if (updates.contains(QStringLiteral("tabBoxSwitchingMode"))) {
+        next.tabBoxSwitchingMode = std::clamp(updates.value(QStringLiteral("tabBoxSwitchingMode")).toInt(), 0, 1);
+    }
+    if (updates.contains(QStringLiteral("tabBoxOrderMinimized"))) {
+        next.tabBoxOrderMinimized = std::clamp(updates.value(QStringLiteral("tabBoxOrderMinimized")).toInt(), 0, 1);
+    }
+    if (updates.contains(QStringLiteral("tabBoxAltLayout"))) {
+        next.tabBoxAltLayout = updates.value(QStringLiteral("tabBoxAltLayout")).toString().trimmed();
+    }
+    if (updates.contains(QStringLiteral("tabBoxAltCurrentDesktopOnly"))) {
+        next.tabBoxAltCurrentDesktopOnly = updates.value(QStringLiteral("tabBoxAltCurrentDesktopOnly")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxAltOneWindowPerApp"))) {
+        next.tabBoxAltOneWindowPerApp = updates.value(QStringLiteral("tabBoxAltOneWindowPerApp")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxAltSwitchingMode"))) {
+        next.tabBoxAltSwitchingMode = std::clamp(updates.value(QStringLiteral("tabBoxAltSwitchingMode")).toInt(), 0, 1);
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomStyle"))) {
+        const QString st = updates.value(QStringLiteral("tabBoxCustomStyle")).toString().trimmed().toLower();
+        if (st == QLatin1StringView("grid") || st == QLatin1StringView("list") || st == QLatin1StringView("dock")) {
+            next.tabBoxCustomStyle = st;
+        }
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomPosition"))) {
+        const QString pos = updates.value(QStringLiteral("tabBoxCustomPosition")).toString().trimmed().toLower();
+        if (pos == QLatin1StringView("center") || pos == QLatin1StringView("top") ||
+            pos == QLatin1StringView("bottom") || pos == QLatin1StringView("left") ||
+            pos == QLatin1StringView("right")) {
+            next.tabBoxCustomPosition = pos;
+        }
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomThumbWidth"))) {
+        next.tabBoxCustomThumbWidth =
+            std::clamp(updates.value(QStringLiteral("tabBoxCustomThumbWidth")).toInt(), 160, 340);
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomShowNumbers"))) {
+        next.tabBoxCustomShowNumbers = updates.value(QStringLiteral("tabBoxCustomShowNumbers")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomShowClose"))) {
+        next.tabBoxCustomShowClose = updates.value(QStringLiteral("tabBoxCustomShowClose")).toBool();
+    }
+    if (updates.contains(QStringLiteral("tabBoxCustomDimMinimized"))) {
+        next.tabBoxCustomDimMinimized = updates.value(QStringLiteral("tabBoxCustomDimMinimized")).toBool();
+    }
+    if (updates.contains(QStringLiteral("desktopBarEdge"))) {
+        const QString edge = updates.value(QStringLiteral("desktopBarEdge")).toString().trimmed().toLower();
+        if (edge == QLatin1StringView("top") || edge == QLatin1StringView("bottom") ||
+            edge == QLatin1StringView("left") || edge == QLatin1StringView("right")) {
+            next.desktopBarEdge = edge;
+        }
+    }
+    if (updates.contains(QStringLiteral("easySnapMode"))) {
+        const QString mode = updates.value(QStringLiteral("easySnapMode")).toString().trimmed().toLower();
+        if (mode == QLatin1StringView("off") || mode == QLatin1StringView("top-bar") ||
+            mode == QLatin1StringView("overlay")) {
+            next.easySnapMode = mode;
+        }
+    }
+    if (updates.contains(QStringLiteral("electricBorderTiling"))) {
+        next.electricBorderTiling = updates.value(QStringLiteral("electricBorderTiling")).toBool();
+    }
+
+    QString err;
+    const bool usesCustomTabBox = next.tabBoxLayout == QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId) ||
+                                  next.tabBoxAltLayout == QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomStyle")) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomPosition")) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomThumbWidth")) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomShowNumbers")) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomShowClose")) ||
+                                  updates.contains(QStringLiteral("tabBoxCustomDimMinimized"));
+    if (usesCustomTabBox && !DesktopGridIO::installCustomTabBoxTheme(m_kwinTabBoxDir, next, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    if (!DesktopGridIO::writeViewportSettings(m_kwinRcPath, m_desktopBarConfigPath, next, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    m_viewport = std::move(next);
+    reconfigureKWin();
+    Q_EMIT viewportSettingsChanged();
+    Q_EMIT statusBannerRequested(i18n("Updated Plasma viewport & switcher settings and reloaded KWin."), false);
+    return true;
+}
+
+void DesktopGridModule::rebuildCustomSnapLayoutsVariantList() {
+    QVariantList list;
+    list.reserve(m_customSnapLayouts.size());
+    for (const CustomSnapLayout& layout : m_customSnapLayouts) {
+        const QVector<SnapZoneRect> zones = DesktopGridIO::flattenSnapZones(layout.tilesJson);
+        list.append(QVariantMap{
+            {QStringLiteral("id"), layout.id},
+            {QStringLiteral("name"), layout.name},
+            {QStringLiteral("tilesJson"), layout.tilesJson},
+            {QStringLiteral("zoneShortcuts"), layout.zoneShortcuts},
+            {QStringLiteral("zoneCount"), static_cast<int>(zones.size())},
+        });
+    }
+    m_customSnapLayoutsVariant = std::move(list);
+}
+
+QString DesktopGridModule::tilesJsonForPreset(const QString& presetId) const {
+    return DesktopGridIO::tilesJsonForPreset(presetId);
+}
+
+QVariantList DesktopGridModule::previewSnapZones(const QString& tilesJson) const {
+    const QVector<SnapZoneRect> zones = DesktopGridIO::flattenSnapZones(tilesJson);
+    QVariantList out;
+    out.reserve(zones.size());
+    for (const SnapZoneRect& z : zones) {
+        out.append(QVariantMap{
+            {QStringLiteral("index"), z.index},
+            {QStringLiteral("x"), z.x},
+            {QStringLiteral("y"), z.y},
+            {QStringLiteral("width"), z.width},
+            {QStringLiteral("height"), z.height},
+        });
+    }
+    return out;
+}
+
+bool DesktopGridModule::applyCustomSnapLayout(const QString& tilesJson, const QStringList& zoneShortcuts,
+                                              const QString& targetDesktopId) {
+    return applyMonitorSnapLayout(QString(), tilesJson, zoneShortcuts, targetDesktopId);
+}
+
+bool DesktopGridModule::saveCustomSnapLayout(const QString& id, const QString& name, const QString& tilesJson,
+                                             const QStringList& zoneShortcuts) {
+    const QString cleanName = name.trimmed();
+    if (cleanName.isEmpty()) {
+        Q_EMIT statusBannerRequested(i18n("Enter a name for the custom snap zone layout."), true);
+        return false;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(tilesJson.toUtf8());
+    if (!doc.isObject() || doc.object().value(QStringLiteral("tiles")).toArray().isEmpty()) {
+        Q_EMIT statusBannerRequested(i18n("Snap zone layout must contain at least one tile zone."), true);
+        return false;
+    }
+
+    // Only the name decides what is overwritten: saving an opened layout under a new name makes a copy.
+    const auto sameName = [&cleanName](const CustomSnapLayout& l) {
+        return QString::compare(l.name, cleanName, Qt::CaseInsensitive) == 0;
+    };
+    const auto existing = std::ranges::find_if(m_customSnapLayouts, sameName);
+    const bool idTaken =
+        std::ranges::any_of(m_customSnapLayouts, [&id](const CustomSnapLayout& l) { return l.id == id.trimmed(); });
+
+    CustomSnapLayout layout;
+    layout.id = id.trimmed();
+    if (existing != m_customSnapLayouts.end()) {
+        layout.id = existing->id;
+    } else if (layout.id.isEmpty() || idTaken) {
+        layout.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    layout.name = cleanName;
+    layout.tilesJson = QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+    layout.zoneShortcuts = zoneShortcuts;
+
+    if (existing != m_customSnapLayouts.end()) {
+        *existing = std::move(layout);
+    } else {
+        m_customSnapLayouts.push_back(std::move(layout));
+    }
+
+    QString err;
+    if (!DesktopGridIO::saveCustomSnapLayouts(m_snapLayoutsPath, m_customSnapLayouts, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    rebuildCustomSnapLayoutsVariantList();
+    Q_EMIT customSnapLayoutsChanged();
+    Q_EMIT statusBannerRequested(i18n("Saved custom snap zone layout \"%1\".", cleanName), false);
+    return true;
+}
+
+bool DesktopGridModule::deleteCustomSnapLayout(const QString& layoutId) {
+    const qsizetype removed =
+        m_customSnapLayouts.removeIf([&layoutId](const CustomSnapLayout& l) { return l.id == layoutId; });
+    if (removed == 0) {
+        return false;
+    }
+    QString err;
+    if (!DesktopGridIO::saveCustomSnapLayouts(m_snapLayoutsPath, m_customSnapLayouts, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    rebuildCustomSnapLayoutsVariantList();
+    Q_EMIT customSnapLayoutsChanged();
+    return true;
+}
+
+bool DesktopGridModule::applyEasySnap(const QString& mode, bool electricBorderTiling, const QString& tilesJson) {
+    const QString cleanMode = mode.trimmed().toLower();
+    if (cleanMode != QLatin1StringView("off") && cleanMode != QLatin1StringView("top-bar") &&
+        cleanMode != QLatin1StringView("overlay")) {
+        Q_EMIT statusBannerRequested(i18n("Unknown Easy Snap mode \"%1\".", mode), true);
+        return false;
+    }
+
+    DesktopViewportSettings next = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    next.easySnapMode = cleanMode;
+    next.electricBorderTiling = electricBorderTiling;
+
+    QString err;
+    if (!DesktopGridIO::writeViewportSettings(m_kwinRcPath, m_desktopBarConfigPath, next, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    m_viewport = std::move(next);
+
+    const bool hasSharedLayout = std::ranges::any_of(
+        m_snapAssignments, [](const SnapAssignment& a) { return a.output.isEmpty() && a.desktopId.isEmpty(); });
+    if (cleanMode != QLatin1StringView("off") && !hasSharedLayout) {
+        // Nothing covers every monitor yet, so use the given layout wherever no other one applies.
+        const QString tiles = tilesJson.trimmed().isEmpty()
+                                  ? DesktopGridIO::tilesJsonForPreset(QStringLiteral("ultrawide-focus"))
+                                  : tilesJson.trimmed();
+        m_snapAssignments.prepend(
+            SnapAssignment{.output = {}, .desktopId = {}, .tilesJson = tiles, .zoneShortcuts = {}});
+        if (!DesktopGridIO::saveSnapAssignments(m_snapAssignmentsPath, m_snapAssignments, &err)) {
+            Q_EMIT statusBannerRequested(err, true);
+            return false;
+        }
+    }
+    if (!installSnapScripts(&err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+
+    Q_EMIT viewportSettingsChanged();
+    if (cleanMode == QLatin1StringView("top-bar")) {
+        Q_EMIT statusBannerRequested(
+            i18n("Easy Snap enabled (Top-Edge Snap Bar) — drag any window to the top edge without holding Shift."),
+            false);
+    } else if (cleanMode == QLatin1StringView("overlay")) {
+        Q_EMIT statusBannerRequested(i18n("Easy Snap enabled (Full-Screen Overlay) — drag any window directly into "
+                                          "your custom zones without Shift."),
+                                     false);
+    } else {
+        Q_EMIT statusBannerRequested(i18n("Easy Snap disabled (classic Shift+drag tiling active)."), false);
+    }
+    return true;
+}
+
+QString DesktopGridModule::formatKeyEvent(int key, int modifiers) const {
+    return portableKeySequence(key, modifiers);
+}
+
+void DesktopGridModule::rebuildMonitorsVariantList() {
+    const QHash<QString, QString> uuids = DesktopGridIO::readKWinOutputUuids(m_kwinOutputConfigPath);
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    const QScreen* primary = QGuiApplication::primaryScreen();
+
+    QVariantList list;
+    int idx = 1;
+    for (const QScreen* scr : screens) {
+        if (scr == nullptr) {
+            continue;
+        }
+        const QString name = scr->name().trimmed();
+        const QRect geo = scr->geometry();
+        const QString modelStr = scr->model().trimmed();
+        const QString label = modelStr.isEmpty() ? i18n("Monitor %1 (%2)", idx, name) : i18n("%1 (%2)", modelStr, name);
+        list.append(QVariantMap{
+            {QStringLiteral("index"), idx},
+            {QStringLiteral("name"), name},
+            {QStringLiteral("label"), label},
+            {QStringLiteral("width"), geo.width()},
+            {QStringLiteral("height"), geo.height()},
+            {QStringLiteral("resolution"), QStringLiteral("%1×%2").arg(geo.width()).arg(geo.height())},
+            {QStringLiteral("isPrimary"), scr == primary},
+            {QStringLiteral("outputUuid"), uuids.value(name)},
+            {QStringLiteral("hasCustomLayout"),
+             std::ranges::any_of(m_snapAssignments, [&name](const SnapAssignment& a) { return a.output == name; })},
+        });
+        ++idx;
+    }
+    m_monitorsVariant = std::move(list);
+    Q_EMIT monitorsChanged();
+}
+
+QVariantMap DesktopGridModule::monitorSnapLayout(const QString& outputName) const {
+    const QString output = outputName == QLatin1StringView("__all__") ? QString() : outputName.trimmed();
+    const SnapAssignment layout = effectiveSnapLayout(output, currentDesktopId());
+
+    QString tilesJson = layout.tilesJson;
+    if (tilesJson.isEmpty()) {
+        for (const VirtualDesktopItem& d : m_state.desktops) {
+            if (d.isCurrent) {
+                tilesJson = d.tilesJson;
+            }
+        }
+    }
+    if (tilesJson.isEmpty()) {
+        tilesJson = DesktopGridIO::tilesJsonForPreset(QStringLiteral("ultrawide-focus")); // KWin's default
+    }
+
+    const bool hasCustom = std::ranges::any_of(m_snapAssignments, [&output, this](const SnapAssignment& a) {
+        return a.output == output && (a.desktopId.isEmpty() || a.desktopId == currentDesktopId());
+    });
+    return {
+        {QStringLiteral("hasCustom"), hasCustom},
+        {QStringLiteral("tilesJson"), tilesJson},
+        {QStringLiteral("zoneShortcuts"), layout.zoneShortcuts},
+    };
+}
+
+bool DesktopGridModule::applyMonitorSnapLayout(const QString& outputName, const QString& tilesJson,
+                                               const QStringList& zoneShortcuts, const QString& targetDesktopId) {
+    if (DesktopGridIO::flattenSnapZones(tilesJson).isEmpty()) {
+        Q_EMIT statusBannerRequested(i18n("Snap zone layout must contain at least one tile zone."), true);
+        return false;
+    }
+
+    const QString output = outputName == QLatin1StringView("__all__") ? QString() : outputName.trimmed();
+    if (!applySnapAssignments({SnapAssignment{
+            .output = output,
+            .desktopId = targetDesktopId.trimmed(),
+            .tilesJson = tilesJson,
+            .zoneShortcuts = zoneShortcuts,
+        }})) {
+        return false;
+    }
+    Q_EMIT statusBannerRequested(output.isEmpty()
+                                     ? i18n("Applied custom snap zones to KWin (Shift+drag or use your zone hotkeys).")
+                                     : i18n("Applied custom snap zones specifically to monitor %1.", output),
+                                 false);
+    return true;
+}
+
+void DesktopGridModule::captureWindowSize() {
+    if (m_capturingWindow) {
+        return;
+    }
+    if (!m_useDbus) {
+        Q_EMIT statusBannerRequested(i18n("Window picking requires a live KWin session."), true);
+        return;
+    }
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        Q_EMIT statusBannerRequested(i18n("Could not connect to KWin over session D-Bus."), true);
+        return;
+    }
+
+    m_capturingWindow = true;
+    Q_EMIT capturingWindowChanged();
+    Q_EMIT statusBannerRequested(i18n("Click any open window on your desktop to capture its exact size…"), false);
+
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(QString::fromLatin1(kKWinService), QStringLiteral("/KWin"),
+                                       QStringLiteral("org.kde.KWin"), QStringLiteral("queryWindowInfo"));
+    const QDBusPendingCall call = bus.asyncCall(msg, 30000);
+    auto* watcher = new QDBusPendingCallWatcher(call, this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        m_capturingWindow = false;
+        Q_EMIT capturingWindowChanged();
+
+        const QDBusPendingReply<QVariantMap> reply = *w;
+        if (reply.isError()) {
+            Q_EMIT statusBannerRequested(i18n("Window capture cancelled."), false);
+            return;
+        }
+        const QVariantMap info = reply.value();
+        const int winW = static_cast<int>(std::lround(info.value(QStringLiteral("width")).toDouble()));
+        const int winH = static_cast<int>(std::lround(info.value(QStringLiteral("height")).toDouble()));
+        const int winX = static_cast<int>(std::lround(info.value(QStringLiteral("x")).toDouble()));
+        const int winY = static_cast<int>(std::lround(info.value(QStringLiteral("y")).toDouble()));
+        if (winW <= 0 || winH <= 0) {
+            Q_EMIT statusBannerRequested(i18n("No window selected."), true);
+            return;
+        }
+
+        // Find the monitor containing this window so we can infer its closest alignment
+        QRect screenGeo(0, 0, 1920, 1080);
+        const QPoint center(winX + (winW / 2), winY + (winH / 2));
+        for (const QScreen* scr : QGuiApplication::screens()) {
+            if (scr != nullptr && scr->geometry().contains(center)) {
+                screenGeo = scr->availableGeometry();
+                break;
+            }
+        }
+        const QString alignment = DesktopGridIO::detectWindowAlignment(
+            winX, winY, winW, winH, screenGeo.x(), screenGeo.y(), screenGeo.width(), screenGeo.height());
+
+        QString appTitle = info.value(QStringLiteral("resourceClass")).toString().trimmed();
+        if (appTitle.isEmpty()) {
+            appTitle = info.value(QStringLiteral("caption")).toString().trimmed();
+        }
+        if (!appTitle.isEmpty()) {
+            appTitle[0] = appTitle[0].toUpper();
+            if (appTitle.size() > 20) {
+                appTitle.truncate(20);
+            }
+        } else {
+            appTitle = i18n("Window");
+        }
+
+        const QString suggestedName = i18n("%1 (%2×%3)", appTitle, winW, winH);
+        Q_EMIT windowSizeCaptured(QVariantMap{
+            {QStringLiteral("width"), winW},
+            {QStringLiteral("height"), winH},
+            {QStringLiteral("x"), winX},
+            {QStringLiteral("y"), winY},
+            {QStringLiteral("alignment"), alignment},
+            {QStringLiteral("suggestedName"), suggestedName},
+            {QStringLiteral("caption"), info.value(QStringLiteral("caption")).toString()},
+        });
+        Q_EMIT statusBannerRequested(i18n("Captured %1×%2 from \"%3\" (%4).", winW, winH, appTitle, alignment), false);
+    });
 }
 
 } // namespace PlasmaQoL
