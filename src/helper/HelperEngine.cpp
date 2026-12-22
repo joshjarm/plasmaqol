@@ -592,8 +592,10 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
     }
 
     const QString server = shareObj.value(QStringLiteral("server")).toString().trimmed();
-    if (server.isEmpty() || server.size() > 255 || containsControlOrNewline(server) ||
-        server.contains(QLatin1Char('/')) || server.contains(QLatin1Char('\\')) || server.contains(QLatin1Char(' '))) {
+    // A leading "-" would let mount tools read the address as an option.
+    if (server.isEmpty() || server.size() > 255 || server.startsWith(QLatin1Char('-')) ||
+        containsControlOrNewline(server) || server.contains(QLatin1Char('/')) || server.contains(QLatin1Char('\\')) ||
+        server.contains(QLatin1Char(' '))) {
         out.error = QStringLiteral("Invalid server address in write_share_units");
         return out;
     }
@@ -748,8 +750,9 @@ SynthesizedUnits HelperEngine::synthesizeShareUnits(const QJsonObject& shareObj)
         }
     } else if (protocol == QLatin1StringView("sshfs")) {
         const QString sshUser = authObj.value(QStringLiteral("username")).toString().trimmed();
-        if (!sshUser.isEmpty() && (containsControlOrNewline(sshUser) || sshUser.contains(QLatin1Char(' ')) ||
-                                   sshUser.contains(QLatin1Char('@')) || sshUser.contains(QLatin1Char(':')))) {
+        if (!sshUser.isEmpty() && (sshUser.startsWith(QLatin1Char('-')) || containsControlOrNewline(sshUser) ||
+                                   sshUser.contains(QLatin1Char(' ')) || sshUser.contains(QLatin1Char('@')) ||
+                                   sshUser.contains(QLatin1Char(':')))) {
             out.error = QStringLiteral("Invalid SSH username in write_share_units");
             return out;
         }

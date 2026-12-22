@@ -18,7 +18,7 @@ Version 0.1.0 uses helper protocol v2.
   - Share IDs must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
   - Unit names must match `^[A-Za-z0-9_.:\\-]+\.(mount|automount)$` (no `/` or `..`).
   - Mount points must be canonical absolute paths outside system roots (`/`, `/etc`, `/usr`, `/var`, `/var/mnt`, `/mnt`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/root`).
-  - Protocols are limited to `cifs`, `nfs` and `sshfs`. The helper picks the filesystem type and base options for each one.
+  - Protocols are limited to `cifs`, `nfs` and `sshfs`. The helper picks the filesystem type and base options for each one. Server and SSH user names cannot start with `-`, which mount tools could read as an option.
   - Extra mount options are checked against an explicit allowlist and strict value regex (blocking `credentials=`, `password=`, `username=`, commas, spaces, or newlines).
   - `remove_mount_dir_if_empty` uses `rmdir()` only — **never** `rm -rf`.
 - **Secret isolation & AES-256-GCM encryption:**

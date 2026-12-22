@@ -139,6 +139,21 @@ class TestHelperTransactions : public QObject {
         injectTx.addWriteShareUnits(injectedShare);
         QVERIFY(!engine.executeTransaction(injectTx.toJsonBytes()).ok);
 
+        // Rejects a server or SSH user that mount tools would read as an option
+        const auto sshfsAccepted = [&engine](const QString& server, const QString& user) {
+            QJsonObject share = makeValidShareJson(QStringLiteral("ssh-1"), QStringLiteral("/var/mnt/ssh"));
+            share.insert(QStringLiteral("protocol"), QStringLiteral("sshfs"));
+            share.insert(QStringLiteral("server"), server);
+            share.insert(QStringLiteral("shareName"), QStringLiteral("/srv"));
+            share.insert(QStringLiteral("auth"), QJsonObject{{QStringLiteral("username"), user}});
+            PlasmaQoL::Transaction tx(QStringLiteral("SSHFS share"));
+            tx.addWriteShareUnits(share);
+            return engine.executeTransaction(tx.toJsonBytes()).ok;
+        };
+        QVERIFY(!sshfsAccepted(QStringLiteral("-oProxyCommand=evil"), QString()));
+        QVERIFY(!sshfsAccepted(QStringLiteral("nas.local"), QStringLiteral("-oProxyCommand=evil")));
+        QVERIFY(sshfsAccepted(QStringLiteral("my-nas.local"), QStringLiteral("backup-user")));
+
         // Rejects fstab markerDate newline injection (S2)
         PlasmaQoL::Transaction fstabInjTx(QStringLiteral("fstab markerDate injection"));
         fstabInjTx.addCommentFstabLine(1, QStringLiteral("//nas/a /var/mnt/a cifs guest 0 0"),
