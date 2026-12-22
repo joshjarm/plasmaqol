@@ -18,8 +18,8 @@ BuildRequires:  cmake(Qt6Network)
 BuildRequires:  cmake(Qt6Qml)
 BuildRequires:  cmake(Qt6Quick)
 BuildRequires:  cmake(Qt6QuickControls2)
-BuildRequires:  cmake(Qt6Svg)
 BuildRequires:  cmake(Qt6Widgets)
+BuildRequires:  cmake(Qt6Xml)
 BuildRequires:  cmake(KF6Config)
 BuildRequires:  cmake(KF6CoreAddons)
 BuildRequires:  cmake(KF6DBusAddons)
@@ -34,6 +34,7 @@ BuildRequires:  cmake(KDSoapWSDiscoveryClient)
 
 Requires:       cifs-utils
 Requires:       polkit
+Requires:       qt6-qtsvg
 Requires:       samba-client
 
 %description
@@ -46,7 +47,7 @@ polkit helper.
 %autosetup -n %{name}-%{version}
 
 %build
-%cmake -GNinja \
+%cmake \
     -DBUILD_TESTING=OFF \
     -DPLASMAQOL_ENABLE_FAKE_ROOT=OFF
 %cmake_build
@@ -62,10 +63,13 @@ sed -i 's|/usr/local/libexec/plasmaqol/plasmaqol-helper|%{_libexecdir}/plasmaqol
 %license LICENSE
 %doc README.md docs/architecture.md docs/security-model.md
 %{_bindir}/plasmaqol
+%dir %{_libexecdir}/plasmaqol
 %{_libexecdir}/plasmaqol/plasmaqol-helper
 %{_datadir}/applications/io.github.joshjarm.plasmaqol.desktop
 %{_datadir}/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg
 %{_datadir}/knotifications6/plasmaqol.notifyrc
+%{_datadir}/krunner/dbusplugins/plasma-runner-plasmaqol.desktop
+%{_datadir}/metainfo/io.github.joshjarm.plasmaqol.metainfo.xml
 %{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
 
 %changelog

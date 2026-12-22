@@ -59,6 +59,7 @@ qt_add_qml_module(plasmaqol
     URI io.github.joshjarm.plasmaqol
     VERSION 1.0
     RESOURCE_PREFIX /qt/qml
+    IMPORT_PATH "${CMAKE_BINARY_DIR}/qml"
     QML_FILES
         qml/Main.qml
         qml/Sidebar.qml
@@ -94,7 +95,6 @@ target_link_libraries(plasmaqol
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::Widgets
-        Qt6::Svg
         KF6::CoreAddons
         KF6::DBusAddons
         KF6::I18n

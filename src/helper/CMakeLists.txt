@@ -27,6 +27,7 @@ target_link_libraries(plasmaqol-helper
         plasmaqol_helper_core
 )
 
-install(TARGETS plasmaqol-helper
-    DESTINATION ${KDE_INSTALL_LIBEXECDIR}/plasmaqol
-)
+# The broker and polkit use <prefix>/libexec, even on multilib systems.
+if(NOT PLASMAQOL_ENABLE_FAKE_ROOT)
+    install(TARGETS plasmaqol-helper DESTINATION libexec/plasmaqol)
+endif()

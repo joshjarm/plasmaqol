@@ -14,17 +14,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Fedora Qt 6 / KF6 build dependencies
         run: |
           dnf install -y \
             gcc-c++ cmake ninja-build extra-cmake-modules clang-tools-extra git \
-            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg-devel qt6-qttools-devel \
+            qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg qt6-qttools-devel \
             kf6-kirigami-devel kf6-kcoreaddons-devel kf6-kconfig-devel kf6-ki18n-devel \
             kf6-kiconthemes-devel kf6-kdbusaddons-devel kf6-kio-devel \
             kf6-knotifications-devel kf6-kstatusnotifieritem-devel kf6-kdnssd-devel \
-            kdsoap-ws-discovery-client-devel
+            kdsoap-ws-discovery-client-devel appstream python3
 
       - name: Check C++ formatting (clang-format)
         run: |
@@ -38,7 +38,7 @@ jobs:
 
       - name: Run unit & helper tests
         run: |
-          QT_QPA_PLATFORM=offscreen ctest --preset dev --output-on-failure
+          QT_QPA_PLATFORM=offscreen ctest --preset dev --no-tests=error --output-on-failure
 
       - name: Static analysis (clang-tidy)
         run: |
@@ -52,8 +52,17 @@ jobs:
 
       - name: Validate packaging scripts and polkit policy
         run: |
-          bash -n packaging/install.sh packaging/uninstall.sh
+          for script in packaging/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
           python3 -c 'import xml.etree.ElementTree as ET; ET.parse("packaging/io.github.joshjarm.plasmaqol.policy")'
-          printf '{"version":2,"ops":[{"op":"ping"}]}\n' \
-            | PLASMAQOL_ROOT=/tmp ./build/release/bin/plasmaqol-helper \
-            | grep -q '"fakeRootEnabled":false'
+          bash tests/packaging.sh
+
+      - name: Check staged release files and AppStream metadata
+        run: |
+          DESTDIR="$PWD/stage" cmake --install build/release --prefix /usr
+          test -x stage/usr/libexec/plasmaqol/plasmaqol-helper
+          test -s stage/usr/share/krunner/dbusplugins/plasma-runner-plasmaqol.desktop
+          appstreamcli validate --no-net stage/usr/share/metainfo/io.github.joshjarm.plasmaqol.metainfo.xml
+          DESTDIR="$PWD/stage-dev" cmake --install build/dev --prefix /usr
+          test -z "$(find stage-dev -name plasmaqol-helper -print -quit)"

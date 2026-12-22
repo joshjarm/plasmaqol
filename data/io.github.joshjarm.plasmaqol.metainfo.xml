@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.joshjarm.plasmaqol</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>PlasmaQoL</name>
+  <summary>Manage network shares and customize your KDE Plasma desktop</summary>
+  <description>
+    <p>Connect to SMB shares, choose when to mount them, and diagnose connection
+    problems. PlasmaQoL shows the systemd units it will create before asking for
+    administrator approval.</p>
+    <p>Organize application launchers, edit keyboard shortcuts and window rules,
+    and save desktop layouts and Konsole profiles for reuse.</p>
+  </description>
+  <launchable type="desktop-id">io.github.joshjarm.plasmaqol.desktop</launchable>
+  <url type="homepage">https://github.com/joshjarm/plasmaqol</url>
+  <url type="bugtracker">https://github.com/joshjarm/plasmaqol/issues</url>
+  <developer id="io.github.joshjarm"><name>Joshua J</name></developer>
+  <provides><binary>plasmaqol</binary></provides>
+</component>

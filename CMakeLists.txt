@@ -21,6 +21,10 @@ option(PLASMAQOL_ENABLE_FAKE_ROOT
 find_package(ECM 6.0.0 REQUIRED NO_MODULE)
 list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
 
+# ECM's default metadata test reads host paths from install_manifest.txt,
+# which misses both uninstalled and DESTDIR builds. Test our source directly.
+option(BUILD_TESTING "Build the test suite" ON)
+set(KDE_SKIP_TEST_SETTINGS TRUE)
 include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
@@ -38,7 +42,6 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Quick
     QuickControls2
     Widgets
-    Svg
     Xml
 )
 
@@ -60,6 +63,11 @@ find_package(KDSoapWSDiscoveryClient REQUIRED)
 if(BUILD_TESTING)
     find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
     enable_testing()
+    find_program(APPSTREAMCLI appstreamcli)
+    if(APPSTREAMCLI)
+        add_test(NAME appstreamtest COMMAND "${APPSTREAMCLI}" validate --no-net
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/io.github.joshjarm.plasmaqol.metainfo.xml")
+    endif()
 endif()
 
 add_subdirectory(src/core)
@@ -82,6 +90,12 @@ install(FILES data/io.github.joshjarm.plasmaqol.desktop
 )
 install(FILES data/icons/io.github.joshjarm.plasmaqol.svg
     DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps
+)
+install(FILES data/plasma-runner-plasmaqol.desktop
+    DESTINATION ${KDE_INSTALL_DATADIR}/krunner/dbusplugins
+)
+install(FILES data/io.github.joshjarm.plasmaqol.metainfo.xml
+    DESTINATION ${KDE_INSTALL_METAINFODIR}
 )
 install(FILES data/plasmaqol.notifyrc
     DESTINATION ${KDE_INSTALL_KNOTIFYRCDIR}

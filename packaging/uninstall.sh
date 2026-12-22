@@ -24,33 +24,46 @@ for arg in "$@"; do
     esac
 done
 
-run() {
-    if [[ "${DRY_RUN}" -eq 1 ]]; then
-        echo "[dry-run] $*"
-    else
-        "$@"
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/install-state.sh"
+
+remove_owned() {
+    local path=$1
+    shift
+    if owns_file "$path"; then
+        run "$@" rm -f -- "$path"
+    elif [[ -e "$path" || -L "$path" ]]; then
+        echo "    Keeping modified or untracked file: $path"
     fi
+    run rm -f -- "$RECEIPTS/${path##*/}"
 }
 
-echo "==> Removing user files from ~/.local and ~/.config/autostart"
-run rm -f "${HOME}/.local/bin/plasmaqol"
-run rm -f "${HOME}/.local/share/applications/io.github.joshjarm.plasmaqol.desktop"
-run rm -f "${HOME}/.local/share/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg"
-run rm -f "${HOME}/.local/share/knotifications6/plasmaqol.notifyrc"
-run rm -f "${HOME}/.config/autostart/io.github.joshjarm.plasmaqol.desktop"
+echo "==> Removing installed user files"
+remove_owned "${HOME}/.local/bin/plasmaqol"
+remove_owned "${HOME}/.local/share/applications/io.github.joshjarm.plasmaqol.desktop"
+remove_owned "${HOME}/.local/share/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg"
+remove_owned "${HOME}/.local/share/knotifications6/plasmaqol.notifyrc"
+remove_owned "${HOME}/.local/share/krunner/dbusplugins/plasma-runner-plasmaqol.desktop"
+remove_owned "${HOME}/.local/share/metainfo/io.github.joshjarm.plasmaqol.metainfo.xml"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     run update-desktop-database "${HOME}/.local/share/applications" || true
 fi
 
 echo "==> Removing privileged helper and polkit policy (requires sudo)"
-run sudo rm -f /usr/local/libexec/plasmaqol/plasmaqol-helper
-run sudo rmdir /usr/local/libexec/plasmaqol 2>/dev/null || true
-run sudo rm -f /etc/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+HELPER_PATH=/usr/local/libexec/plasmaqol/plasmaqol-helper
+POLICY_PATH=/usr/share/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+remove_owned "$POLICY_PATH" sudo
+remove_owned "$HELPER_PATH" sudo
+run rmdir "$RECEIPTS" 2>/dev/null || true
 
 if [[ "${PURGE_POLKIT_RULE}" -eq 1 ]]; then
     run sudo rm -f /etc/polkit-1/rules.d/50-plasmaqol.rules
 fi
 
-echo "PlasmaQoL binaries and polkit action removed."
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "Uninstall preview complete."
+else
+    echo "PlasmaQoL uninstall complete."
+fi
 echo "Note: Your existing shares, credentials, and backups in /etc/plasmaqol/ were kept intact."
