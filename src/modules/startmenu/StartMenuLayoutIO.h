@@ -49,6 +49,10 @@ class StartMenuLayoutIO {
     static bool createCustomCategory(const QString& menuFilePath, const QString& desktopDirsPath, const QString& name,
                                      const QString& iconName, QString* errorOut = nullptr);
 
+    /// Create or update a category from a snapshot. Applications it already contains here stay in it.
+    static bool restoreCustomCategory(const QString& menuFilePath, const QString& desktopDirsPath,
+                                      const CustomMenuCategory& wanted, QString* errorOut = nullptr);
+
     /// Delete a custom category from applications-kmenuedit.menu and remove its .directory file if safe.
     static bool deleteCustomCategory(const QString& menuFilePath, const QString& desktopDirsPath, const QString& name,
                                      QString* errorOut = nullptr);
@@ -70,6 +74,9 @@ class StartMenuLayoutIO {
     /// Revert a built-in category's user .directory override back to Plasma defaults.
     static bool revertBuiltInCategoryOverride(const QString& desktopDirsPath, const QString& categoryLabel,
                                               QString* errorOut = nullptr);
+
+    /// Labels of the built-in Kickoff categories whose name and icon can be changed.
+    static QStringList builtInCategoryLabels();
 
     /// Standard KDE .directory filename for a built-in Kickoff category label (e.g. "Games" -> "kf5-games.directory").
     static QString directoryFileForBuiltInCategory(const QString& categoryLabel);

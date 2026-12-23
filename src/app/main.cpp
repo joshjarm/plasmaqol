@@ -164,6 +164,14 @@ int main(int argc, char* argv[]) {
         }
         std::printf("Restored %d module(s): %s\n", res.value(QStringLiteral("restoredModules")).toInt(),
                     qPrintable(res.value(QStringLiteral("restoredNames")).toStringList().join(QStringLiteral(", "))));
+        const int skipped = res.value(QStringLiteral("skipped")).toInt();
+        if (skipped > 0) {
+            std::printf("Note: %d item(s) were skipped, for example because their application is not installed.\n",
+                        skipped);
+        }
+        if (res.value(QStringLiteral("commands")).toInt() > 0) {
+            std::printf("Note: restored custom commands respond to their keys after the next login.\n");
+        }
         const int sharesInBundle = res.value(QStringLiteral("sharesInBundle")).toInt();
         if (sharesInBundle > 0) {
             std::printf("Note: %d network share(s) in this snapshot require interactive password entry in the GUI.\n",

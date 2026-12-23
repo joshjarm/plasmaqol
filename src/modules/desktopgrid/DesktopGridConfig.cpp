@@ -150,33 +150,6 @@ bool sameZones(const QVector<SnapZoneRect>& a, const QVector<SnapZoneRect>& b) {
     });
 }
 
-QJsonObject assignmentToJson(const SnapAssignment& a) {
-    return {
-        {QStringLiteral("output"), a.output},
-        {QStringLiteral("desktop"), a.desktopId},
-        {QStringLiteral("tilesJson"), a.tilesJson},
-        {QStringLiteral("zoneShortcuts"), QJsonArray::fromStringList(a.zoneShortcuts)},
-    };
-}
-
-QVector<SnapAssignment> assignmentsFromJson(const QJsonArray& arr) {
-    QVector<SnapAssignment> out;
-    for (const auto& val : arr) {
-        const QJsonObject obj = val.toObject();
-        SnapAssignment a;
-        a.output = obj.value(QStringLiteral("output")).toString().trimmed();
-        a.desktopId = obj.value(QStringLiteral("desktop")).toString().trimmed();
-        a.tilesJson = obj.value(QStringLiteral("tilesJson")).toString().trimmed();
-        for (const auto& key : obj.value(QStringLiteral("zoneShortcuts")).toArray()) {
-            a.zoneShortcuts.append(key.toString().trimmed());
-        }
-        if (!DesktopGridIO::flattenSnapZones(a.tilesJson).isEmpty()) {
-            out.append(a);
-        }
-    }
-    return out;
-}
-
 /// Layout table shared by both generated KWin scripts, as a JavaScript array literal.
 QString assignmentsToScript(const QVector<SnapAssignment>& assignments) {
     QJsonArray layouts;
@@ -749,11 +722,7 @@ QByteArray DesktopGridIO::exportProfilesToJson(const QVector<DesktopGridProfile>
         obj.insert(QStringLiteral("desktopNames"), QJsonArray::fromStringList(prof.desktopNames));
         obj.insert(QStringLiteral("tilingPresetId"), prof.tilingPresetId);
         obj.insert(QStringLiteral("tilePadding"), std::clamp(prof.tilePadding, 0, kMaxPadding));
-        QJsonArray snapLayouts;
-        for (const SnapAssignment& a : prof.snapLayouts) {
-            snapLayouts.append(assignmentToJson(a));
-        }
-        obj.insert(QStringLiteral("snapLayouts"), snapLayouts);
+        obj.insert(QStringLiteral("snapLayouts"), snapAssignmentsToJson(prof.snapLayouts));
         arr.append(obj);
     }
 
@@ -818,7 +787,7 @@ DesktopGridImportResult DesktopGridIO::parseProfilesJson(const QByteArray& jsonB
         prof.wrapAround = obj.value(QStringLiteral("wrapAround")).toBool(false);
         prof.tilingPresetId = obj.value(QStringLiteral("tilingPresetId")).toString(QStringLiteral("ultrawide-focus"));
         prof.tilePadding = std::clamp(obj.value(QStringLiteral("tilePadding")).toInt(4), 0, kMaxPadding);
-        prof.snapLayouts = assignmentsFromJson(obj.value(QStringLiteral("snapLayouts")).toArray());
+        prof.snapLayouts = snapAssignmentsFromJson(obj.value(QStringLiteral("snapLayouts")).toArray());
         result.profiles.push_back(std::move(prof));
     }
 
@@ -876,21 +845,24 @@ QVector<WindowResizePreset> DesktopGridIO::builtInResizePresets() {
     };
 }
 
-QVector<WindowResizePreset> DesktopGridIO::loadResizePresets(const QString& presetsPath) {
-    if (presetsPath.isEmpty() || !QFileInfo::exists(presetsPath)) {
-        return builtInResizePresets();
+QJsonArray DesktopGridIO::resizePresetsToJson(const QVector<WindowResizePreset>& presets) {
+    QJsonArray arr;
+    for (const WindowResizePreset& p : presets) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), p.id},
+            {QStringLiteral("name"), p.name},
+            {QStringLiteral("width"), p.width},
+            {QStringLiteral("height"), p.height},
+            {QStringLiteral("percentage"), p.percentage},
+            {QStringLiteral("position"), p.position},
+            {QStringLiteral("shortcut"), p.shortcut},
+        });
     }
-    QFile f(presetsPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        return builtInResizePresets();
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject()) {
-        return builtInResizePresets();
-    }
+    return arr;
+}
 
+QVector<WindowResizePreset> DesktopGridIO::resizePresetsFromJson(const QJsonArray& arr) {
     QVector<WindowResizePreset> out;
-    const QJsonArray arr = doc.object().value(QStringLiteral("presets")).toArray();
     for (const auto& val : arr) {
         if (!val.isObject()) {
             continue;
@@ -920,6 +892,21 @@ QVector<WindowResizePreset> DesktopGridIO::loadResizePresets(const QString& pres
     return out;
 }
 
+QVector<WindowResizePreset> DesktopGridIO::loadResizePresets(const QString& presetsPath) {
+    if (presetsPath.isEmpty() || !QFileInfo::exists(presetsPath)) {
+        return builtInResizePresets();
+    }
+    QFile f(presetsPath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        return builtInResizePresets();
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) {
+        return builtInResizePresets();
+    }
+    return resizePresetsFromJson(doc.object().value(QStringLiteral("presets")).toArray());
+}
+
 bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<WindowResizePreset>& presets,
                                       QString* errorOut) {
     if (presetsPath.isEmpty()) {
@@ -927,19 +914,6 @@ bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<
             *errorOut = i18n("No resize presets path configured.");
         }
         return false;
-    }
-
-    QJsonArray arr;
-    for (const WindowResizePreset& p : presets) {
-        arr.append(QJsonObject{
-            {QStringLiteral("id"), p.id},
-            {QStringLiteral("name"), p.name},
-            {QStringLiteral("width"), p.width},
-            {QStringLiteral("height"), p.height},
-            {QStringLiteral("percentage"), p.percentage},
-            {QStringLiteral("position"), p.position},
-            {QStringLiteral("shortcut"), p.shortcut},
-        });
     }
 
     const QFileInfo fi(presetsPath);
@@ -952,7 +926,7 @@ bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<
 
     const QByteArray payload = QJsonDocument(QJsonObject{
                                                  {QStringLiteral("schemaVersion"), 1},
-                                                 {QStringLiteral("presets"), arr},
+                                                 {QStringLiteral("presets"), resizePresetsToJson(presets)},
                                              })
                                    .toJson(QJsonDocument::Indented);
     QFile f(presetsPath);
@@ -966,19 +940,8 @@ bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<
 }
 
 QString DesktopGridIO::generateResizeKWinScript(const QVector<WindowResizePreset>& presets) {
-    QJsonArray arr;
-    for (const WindowResizePreset& p : presets) {
-        arr.append(QJsonObject{
-            {QStringLiteral("id"), p.id},
-            {QStringLiteral("name"), p.name},
-            {QStringLiteral("width"), p.width},
-            {QStringLiteral("height"), p.height},
-            {QStringLiteral("percentage"), p.percentage},
-            {QStringLiteral("position"), p.position},
-            {QStringLiteral("shortcut"), p.shortcut},
-        });
-    }
-    const QString presetsJson = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+    const QString presetsJson =
+        QString::fromUtf8(QJsonDocument(resizePresetsToJson(presets)).toJson(QJsonDocument::Compact));
 
     return QStringLiteral("// Managed by PlasmaQoL Easy Window Resize. Do not edit manually.\n"
                           "const presets = %1;\n"
@@ -1314,21 +1277,21 @@ bool DesktopGridIO::writeViewportSettings(const QString& kwinRcPath, const QStri
     return true;
 }
 
-QVector<CustomSnapLayout> DesktopGridIO::loadCustomSnapLayouts(const QString& layoutsPath) {
-    QVector<CustomSnapLayout> out;
-    if (layoutsPath.isEmpty() || !QFileInfo::exists(layoutsPath)) {
-        return out;
+QJsonArray DesktopGridIO::customSnapLayoutsToJson(const QVector<CustomSnapLayout>& layouts) {
+    QJsonArray arr;
+    for (const CustomSnapLayout& l : layouts) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), l.id},
+            {QStringLiteral("name"), l.name},
+            {QStringLiteral("tilesJson"), l.tilesJson},
+            {QStringLiteral("zoneShortcuts"), QJsonArray::fromStringList(l.zoneShortcuts)},
+        });
     }
-    QFile f(layoutsPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        return out;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject()) {
-        return out;
-    }
+    return arr;
+}
 
-    const QJsonArray arr = doc.object().value(QStringLiteral("layouts")).toArray();
+QVector<CustomSnapLayout> DesktopGridIO::customSnapLayoutsFromJson(const QJsonArray& arr) {
+    QVector<CustomSnapLayout> out;
     for (const auto& val : arr) {
         if (!val.isObject()) {
             continue;
@@ -1352,6 +1315,15 @@ QVector<CustomSnapLayout> DesktopGridIO::loadCustomSnapLayouts(const QString& la
     return out;
 }
 
+QVector<CustomSnapLayout> DesktopGridIO::loadCustomSnapLayouts(const QString& layoutsPath) {
+    QFile f(layoutsPath);
+    if (layoutsPath.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return customSnapLayoutsFromJson(doc.object().value(QStringLiteral("layouts")).toArray());
+}
+
 bool DesktopGridIO::saveCustomSnapLayouts(const QString& layoutsPath, const QVector<CustomSnapLayout>& layouts,
                                           QString* errorOut) {
     if (layoutsPath.isEmpty()) {
@@ -1359,20 +1331,6 @@ bool DesktopGridIO::saveCustomSnapLayouts(const QString& layoutsPath, const QVec
             *errorOut = i18n("No snap layouts path configured.");
         }
         return false;
-    }
-
-    QJsonArray arr;
-    for (const CustomSnapLayout& l : layouts) {
-        QJsonArray scArr;
-        for (const QString& sc : l.zoneShortcuts) {
-            scArr.append(sc);
-        }
-        arr.append(QJsonObject{
-            {QStringLiteral("id"), l.id},
-            {QStringLiteral("name"), l.name},
-            {QStringLiteral("tilesJson"), l.tilesJson},
-            {QStringLiteral("zoneShortcuts"), scArr},
-        });
     }
 
     const QFileInfo fi(layoutsPath);
@@ -1385,7 +1343,7 @@ bool DesktopGridIO::saveCustomSnapLayouts(const QString& layoutsPath, const QVec
 
     const QByteArray bytes = QJsonDocument(QJsonObject{
                                                {QStringLiteral("schemaVersion"), 1},
-                                               {QStringLiteral("layouts"), arr},
+                                               {QStringLiteral("layouts"), customSnapLayoutsToJson(layouts)},
                                            })
                                  .toJson(QJsonDocument::Indented);
     QFile f(layoutsPath);
@@ -1407,24 +1365,51 @@ QVector<SnapZoneRect> DesktopGridIO::flattenSnapZones(const QString& tilesJson) 
     return zones;
 }
 
+QJsonArray DesktopGridIO::snapAssignmentsToJson(const QVector<SnapAssignment>& assignments) {
+    QJsonArray arr;
+    for (const SnapAssignment& a : assignments) {
+        arr.append(QJsonObject{
+            {QStringLiteral("output"), a.output},
+            {QStringLiteral("desktop"), a.desktopId},
+            {QStringLiteral("tilesJson"), a.tilesJson},
+            {QStringLiteral("zoneShortcuts"), QJsonArray::fromStringList(a.zoneShortcuts)},
+        });
+    }
+    return arr;
+}
+
+QVector<SnapAssignment> DesktopGridIO::snapAssignmentsFromJson(const QJsonArray& arr) {
+    QVector<SnapAssignment> out;
+    for (const auto& val : arr) {
+        const QJsonObject obj = val.toObject();
+        SnapAssignment a;
+        a.output = obj.value(QStringLiteral("output")).toString().trimmed();
+        a.desktopId = obj.value(QStringLiteral("desktop")).toString().trimmed();
+        a.tilesJson = obj.value(QStringLiteral("tilesJson")).toString().trimmed();
+        for (const auto& key : obj.value(QStringLiteral("zoneShortcuts")).toArray()) {
+            a.zoneShortcuts.append(key.toString().trimmed());
+        }
+        if (!flattenSnapZones(a.tilesJson).isEmpty()) {
+            out.append(a);
+        }
+    }
+    return out;
+}
+
 QVector<SnapAssignment> DesktopGridIO::loadSnapAssignments(const QString& path) {
     QFile f(path);
     if (path.isEmpty() || !f.open(QIODevice::ReadOnly)) {
         return {};
     }
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    return assignmentsFromJson(doc.object().value(QStringLiteral("assignments")).toArray());
+    return snapAssignmentsFromJson(doc.object().value(QStringLiteral("assignments")).toArray());
 }
 
 bool DesktopGridIO::saveSnapAssignments(const QString& path, const QVector<SnapAssignment>& assignments,
                                         QString* errorOut) {
-    QJsonArray arr;
-    for (const SnapAssignment& a : assignments) {
-        arr.append(assignmentToJson(a));
-    }
     const QJsonDocument doc(QJsonObject{
         {QStringLiteral("schemaVersion"), 1},
-        {QStringLiteral("assignments"), arr},
+        {QStringLiteral("assignments"), snapAssignmentsToJson(assignments)},
     });
     return writeScriptFile(path, doc.toJson(QJsonDocument::Indented), errorOut);
 }

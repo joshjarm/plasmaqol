@@ -49,6 +49,9 @@ class DesktopEntryIO {
     static constexpr const char* kFormatId = "plasmaqol-startmenu-export";
     static constexpr int kSchemaVersion = 1;
 
+    /// True for a plain .desktop file name that cannot lead out of its folder.
+    static bool isSafeDesktopId(const QString& id);
+
     /// Parse a single .desktop file ([Desktop Entry] Type=Application).
     static std::optional<DesktopAppEntry> parseDesktopFile(const QString& filePath, const QString& desktopId,
                                                            const QString& sourceKind);

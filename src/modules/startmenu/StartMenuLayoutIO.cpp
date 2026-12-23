@@ -662,6 +662,44 @@ bool StartMenuLayoutIO::createCustomCategory(const QString& menuFilePath, const 
     return true;
 }
 
+bool StartMenuLayoutIO::restoreCustomCategory(const QString& menuFilePath, const QString& desktopDirsPath,
+                                              const CustomMenuCategory& wanted, QString* errorOut) {
+    const QString menuName = wanted.menuName.trimmed();
+    if (!createCustomCategory(menuFilePath, desktopDirsPath, menuName, wanted.iconName, errorOut)) {
+        return false;
+    }
+
+    // Like createCustomCategory(), which may have reused a category that is only displayed under this name.
+    QVector<CustomMenuCategory> existing = readCustomCategories(menuFilePath, desktopDirsPath);
+    auto target = std::ranges::find_if(existing, [&menuName](const CustomMenuCategory& cat) {
+        return QString::compare(cat.menuName, menuName, Qt::CaseInsensitive) == 0;
+    });
+    if (target == existing.end()) {
+        target = std::ranges::find_if(existing, [&menuName](const CustomMenuCategory& cat) {
+            return QString::compare(cat.name, menuName, Qt::CaseInsensitive) == 0;
+        });
+    }
+    if (target == existing.end()) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("Custom category \"%1\" was not found.", menuName);
+        }
+        return false;
+    }
+
+    const qsizetype before = target->includedDesktopIds.size();
+    for (const QString& id : wanted.includedDesktopIds) {
+        if (!target->includedDesktopIds.contains(id)) {
+            target->includedDesktopIds.append(id);
+        }
+    }
+    if (target->includedDesktopIds.size() != before &&
+        !upsertCategoryInMenuXml(menuFilePath, *target, false, errorOut)) {
+        return false;
+    }
+    return updateCategoryMetadata(menuFilePath, desktopDirsPath, QStringLiteral("custom:") + target->menuName,
+                                  wanted.name, wanted.iconName, wanted.comment, errorOut);
+}
+
 bool StartMenuLayoutIO::deleteCustomCategory(const QString& menuFilePath, const QString& desktopDirsPath,
                                              const QString& name, QString* errorOut) {
     const QString cleanName = name.trimmed();
@@ -737,6 +775,16 @@ bool StartMenuLayoutIO::setAppInCustomCategory(const QString& menuFilePath, cons
     }
 
     return upsertCategoryInMenuXml(menuFilePath, target, false, errorOut);
+}
+
+QStringList StartMenuLayoutIO::builtInCategoryLabels() {
+    return {
+        QStringLiteral("Development"),  QStringLiteral("Education"), QStringLiteral("Games"),
+        QStringLiteral("Graphics"),     QStringLiteral("Help"),      QStringLiteral("Internet"),
+        QStringLiteral("Multimedia"),   QStringLiteral("Office"),    QStringLiteral("Science & Math"),
+        QStringLiteral("Settings"),     QStringLiteral("System"),    QStringLiteral("Utilities"),
+        QStringLiteral("Lost & Found"),
+    };
 }
 
 QString StartMenuLayoutIO::directoryFileForBuiltInCategory(const QString& categoryLabel) {

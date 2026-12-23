@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -88,6 +89,13 @@ class StartMenuModule : public QObject {
     Q_INVOKABLE QVariantMap exportOverridesToFile(const QString& filePathOrUrl) const;
     Q_INVOKABLE QVariantMap importOverridesFromFile(const QString& filePathOrUrl);
 
+    /// Everything a suite snapshot keeps for this module: launcher edits, Kickoff favorites, custom categories and
+    /// renamed built-in ones.
+    QJsonObject snapshot() const;
+    /// Sections missing from `snapshot` (written by an older version) change nothing. `skipped` counts entries that
+    /// have no place on this PC.
+    QVariantMap restoreSnapshot(const QJsonObject& snapshot);
+
   Q_SIGNALS:
     void countsChanged();
     void favoritesChanged();
@@ -96,6 +104,9 @@ class StartMenuModule : public QObject {
 
   private:
     void applyFilters();
+    /// Returns the number of edits written. The others are for applications that are not installed.
+    int applyOverrides(const QVector<StartMenuOverrideRecord>& overrides);
+    bool restoreFavorites(const QStringList& wanted, QString* errorOut);
     void rebuildFavoritesVariant();
     void rebuildMenuLocations();
     void notifyActivityManagerFavorite(const QString& desktopId, bool link) const;

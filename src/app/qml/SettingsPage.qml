@@ -399,7 +399,7 @@ Controls.ScrollView {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: Kirigami.Theme.disabledTextColor
-                            text: i18n("Export or restore your Desktop Grid profiles, Shortcuts, Start Menu overrides, Title Bar rules, Konsole profiles & shell helpers, Companion Widgets, and Share configs in a single portable .plasmaqol.json file (never includes passwords). Also available via CLI: --export-bundle / --import-bundle.")
+                            text: i18n("Export or restore your Desktop Grid profiles, snap layouts & resize presets, Shortcuts & custom commands, Start Menu edits, favorites & categories, Title Bar rules, Konsole profiles & shell helpers, Companion Widgets, and Share configs in a single portable .plasmaqol.json file. Share passwords are never included, but custom commands are saved exactly as you wrote them. Also available via CLI: --export-bundle / --import-bundle.")
                         }
                     }
 
@@ -603,12 +603,14 @@ Controls.ScrollView {
             bundlePreviewDialog.sourcePath = prev.path || selectedFile.toString()
             bundlePreviewDialog.exportedAtUtc = prev.exportedAtUtc || ""
             bundlePreviewDialog.hostname = prev.hostname || ""
-            bundlePreviewDialog.moduleItems = prev.modules || []
-            bundlePreviewDialog.selectedMap = {}
-            for (var i = 0; i < bundlePreviewDialog.moduleItems.length; ++i) {
-                var item = bundlePreviewDialog.moduleItems[i]
-                bundlePreviewDialog.selectedMap[item.id] = !!item.selected
+            var items = prev.modules || []
+            var selected = {}
+            for (var i = 0; i < items.length; ++i) {
+                selected[items[i].id] = !!items[i].selected
             }
+            // The checkboxes read the map once, when the items create them.
+            bundlePreviewDialog.selectedMap = selected
+            bundlePreviewDialog.moduleItems = items
             bundlePreviewDialog.open()
         }
     }
@@ -620,6 +622,7 @@ Controls.ScrollView {
         property string hostname: ""
         property var moduleItems: []
         property var selectedMap: ({})
+        readonly property int commandCount: moduleItems.reduce((sum, item) => sum + (item.commandCount || 0), 0)
 
         title: i18n("Restore Full PC Snapshot")
         modal: true
@@ -652,6 +655,15 @@ Controls.ScrollView {
                     onToggled: bundlePreviewDialog.selectedMap[modelData.id] = checked
                 }
             }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: bundlePreviewDialog.commandCount > 0
+                type: Kirigami.MessageType.Warning
+                text: i18np("This snapshot contains 1 custom command that runs when you press its key. Only restore shortcuts from a snapshot you trust.",
+                            "This snapshot contains %1 custom commands that run when you press their keys. Only restore shortcuts from a snapshot you trust.",
+                            bundlePreviewDialog.commandCount)
+            }
         }
 
         onAccepted: {
@@ -671,6 +683,11 @@ Controls.ScrollView {
                 root.snapshotMessage = i18n("Restored %1 module(s): %2.",
                                             res.restoredModules,
                                             (res.restoredNames || []).join(", "))
+                if (res.skipped > 0) {
+                    root.snapshotMessage += " " + i18np("1 item was skipped, for example because its application is not installed.",
+                                                        "%1 items were skipped, for example because their applications are not installed.",
+                                                        res.skipped)
+                }
             } else {
                 root.snapshotIsError = true
                 root.snapshotMessage = (res.errors || []).join(" · ") || i18n("Snapshot restore failed.")

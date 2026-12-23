@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -76,6 +77,13 @@ class DesktopGridModule : public QObject {
     Q_INVOKABLE QVariantMap exportProfilesToFile(const QString& filePathOrUrl) const;
     Q_INVOKABLE QVariantMap importProfilesFromFile(const QString& filePathOrUrl);
 
+    /// Everything a suite snapshot keeps for this module: the profile export plus snap layouts, resize presets and
+    /// the Overview, Alt+Tab and Easy Snap settings.
+    QJsonObject snapshot() const;
+    /// Sections missing from `snapshot` (written by an older version) change nothing. `skipped` counts entries that
+    /// have no place on this PC.
+    QVariantMap restoreSnapshot(const QJsonObject& snapshot);
+
     // Easy Window Resize: custom window size presets bound to global hotkeys
     Q_INVOKABLE bool saveResizePreset(const QVariantMap& presetData);
     Q_INVOKABLE bool deleteResizePreset(const QString& presetId);
@@ -127,7 +135,17 @@ class DesktopGridModule : public QObject {
     /// `actionPrefix` names the script's global shortcuts, which are forgotten first so changed keys take effect.
     void reloadKWinScript(const QString& pluginId, const QString& actionPrefix, const QString& relativeFile) const;
 
+    /// Add profiles, replacing those with the same ID or name.
+    bool mergeProfiles(const QVector<DesktopGridProfile>& incoming, QString* errorOut);
+    bool mergeResizePresets(const QVector<WindowResizePreset>& incoming);
+    /// Until they are saved or applied, the resize presets are only built-in suggestions without active hotkeys.
+    bool hasOwnResizePresets() const;
+
     QStringList desktopIds() const;
+    /// The applied layouts for use on another PC, with desktop positions in place of UUIDs, and the way back.
+    /// The latter drops layouts for desktops that don't exist.
+    QVector<SnapAssignment> snapLayoutsByPosition() const;
+    QVector<SnapAssignment> snapLayoutsByDesktopId(const QVector<SnapAssignment>& layouts) const;
     /// The layout in effect on a monitor (empty = the shared one) and desktop; empty tilesJson if none was applied.
     SnapAssignment effectiveSnapLayout(const QString& output, const QString& desktopId) const;
     /// Record, save and activate layouts. `replaceAll` first forgets everything applied before.

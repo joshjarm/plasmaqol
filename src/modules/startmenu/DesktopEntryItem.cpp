@@ -21,11 +21,6 @@ namespace PlasmaQoL {
 
 namespace {
 
-bool isSafeDesktopId(const QString& id) {
-    return !id.isEmpty() && id.endsWith(QLatin1StringView(".desktop")) && !id.contains(QLatin1Char('/')) &&
-           !id.contains(QLatin1Char('\\')) && !id.contains(QLatin1StringView(".."));
-}
-
 QStringList parseSemicolonList(const QString& raw) {
     QStringList out;
     for (const QString& part : raw.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
@@ -39,6 +34,11 @@ QStringList parseSemicolonList(const QString& raw) {
 }
 
 } // namespace
+
+bool DesktopEntryIO::isSafeDesktopId(const QString& id) {
+    return id.endsWith(QLatin1StringView(".desktop")) && !id.contains(QLatin1Char('/')) &&
+           !id.contains(QLatin1Char('\\')) && !id.contains(QLatin1StringView(".."));
+}
 
 QStringList DesktopEntryIO::standardXdgCategories() {
     return {
@@ -392,11 +392,6 @@ StartMenuImportResult DesktopEntryIO::parseImportJson(const QByteArray& jsonByte
             .categories = std::move(cats),
             .hidden = obj.value(QStringLiteral("hidden")).toBool(false),
         });
-    }
-
-    if (res.overrides.isEmpty()) {
-        res.errorMessage = i18n("No valid menu overrides found in this file.");
-        return res;
     }
 
     res.ok = true;

@@ -9,6 +9,9 @@
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
@@ -644,28 +647,145 @@ QVariantMap StartMenuModule::importOverridesFromFile(const QString& filePathOrUr
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), parsed.errorMessage}};
     }
 
-    int applied = 0;
-    int skipped = 0;
-    for (const StartMenuOverrideRecord& rec : parsed.overrides) {
-        const DesktopAppEntry* existing = findEntry(rec.desktopId);
-        if (existing == nullptr) {
-            ++skipped;
-            continue;
-        }
-        QString err;
-        if (DesktopEntryIO::writeUserOverride(m_userAppsDir, *existing, rec.name, rec.comment, rec.iconName,
-                                              rec.categories, rec.hidden, &err)) {
-            ++applied;
-        }
+    if (parsed.overrides.isEmpty()) {
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), i18n("No valid menu overrides found in this file.")}};
     }
 
+    const int applied = applyOverrides(parsed.overrides);
     triggerMenuCacheRebuild();
     refresh();
     return {
         {QStringLiteral("ok"), true},
         {QStringLiteral("applied"), applied},
+        {QStringLiteral("skipped"), static_cast<int>(parsed.overrides.size()) - applied},
+    };
+}
+
+int StartMenuModule::applyOverrides(const QVector<StartMenuOverrideRecord>& overrides) {
+    int applied = 0;
+    for (const StartMenuOverrideRecord& rec : overrides) {
+        const DesktopAppEntry* existing = findEntry(rec.desktopId);
+        if (existing != nullptr && DesktopEntryIO::writeUserOverride(m_userAppsDir, *existing, rec.name, rec.comment,
+                                                                     rec.iconName, rec.categories, rec.hidden)) {
+            ++applied;
+        }
+    }
+    return applied;
+}
+
+QJsonObject StartMenuModule::snapshot() const {
+    QJsonArray custom;
+    for (const CustomMenuCategory& cat : m_customCategories) {
+        custom.append(QJsonObject{
+            {QStringLiteral("menuName"), cat.menuName},
+            {QStringLiteral("name"), cat.name},
+            {QStringLiteral("iconName"), cat.iconName},
+            {QStringLiteral("comment"), cat.comment},
+            {QStringLiteral("apps"), QJsonArray::fromStringList(cat.includedDesktopIds)},
+        });
+    }
+    QJsonArray renamed;
+    for (const QString& label : StartMenuLayoutIO::builtInCategoryLabels()) {
+        const CategoryMetadataOverride meta = StartMenuLayoutIO::readBuiltInCategoryOverride(m_desktopDirsPath, label);
+        if (meta.hasUserOverride) {
+            renamed.append(QJsonObject{
+                {QStringLiteral("category"), label},
+                {QStringLiteral("name"), meta.displayName},
+                {QStringLiteral("iconName"), meta.iconName},
+                {QStringLiteral("comment"), meta.comment},
+            });
+        }
+    }
+
+    QJsonObject out = QJsonDocument::fromJson(DesktopEntryIO::exportOverridesToJson(m_allEntries)).object();
+    out.insert(QStringLiteral("favorites"), QJsonArray::fromStringList(m_favoriteIds));
+    out.insert(QStringLiteral("customCategories"), custom);
+    out.insert(QStringLiteral("renamedCategories"), renamed);
+    return out;
+}
+
+QVariantMap StartMenuModule::restoreSnapshot(const QJsonObject& snapshot) {
+    const StartMenuImportResult parsed = DesktopEntryIO::parseImportJson(QJsonDocument(snapshot).toJson());
+    if (!parsed.ok) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), parsed.errorMessage}};
+    }
+    const auto text = [](const QJsonObject& obj, const QString& key) { return obj.value(key).toString().trimmed(); };
+    // Applications that are missing here are kept: they show up in their place once they are installed.
+    const auto appIds = [](const QJsonValue& list) {
+        QStringList ids;
+        for (const auto& val : list.toArray()) {
+            const QString id = val.toString().trimmed();
+            if (DesktopEntryIO::isSafeDesktopId(id) && !ids.contains(id)) {
+                ids.append(id);
+            }
+        }
+        return ids;
+    };
+
+    int skipped = static_cast<int>(parsed.overrides.size()) - applyOverrides(parsed.overrides);
+    QStringList errors;
+    QString err;
+
+    for (const auto& val : snapshot.value(QStringLiteral("customCategories")).toArray()) {
+        const QJsonObject obj = val.toObject();
+        CustomMenuCategory cat;
+        cat.menuName = text(obj, QStringLiteral("menuName"));
+        cat.name = text(obj, QStringLiteral("name"));
+        cat.iconName = text(obj, QStringLiteral("iconName"));
+        cat.comment = text(obj, QStringLiteral("comment"));
+        cat.includedDesktopIds = appIds(obj.value(QStringLiteral("apps")));
+        if (!StartMenuLayoutIO::restoreCustomCategory(m_menuFilePath, m_desktopDirsPath, cat, &err)) {
+            errors.append(err);
+        }
+    }
+    for (const auto& val : snapshot.value(QStringLiteral("renamedCategories")).toArray()) {
+        const QJsonObject obj = val.toObject();
+        const QString category = text(obj, QStringLiteral("category"));
+        if (!StartMenuLayoutIO::builtInCategoryLabels().contains(category)) {
+            ++skipped;
+            continue;
+        }
+        if (!StartMenuLayoutIO::updateCategoryMetadata(
+                m_menuFilePath, m_desktopDirsPath, category, text(obj, QStringLiteral("name")),
+                text(obj, QStringLiteral("iconName")), text(obj, QStringLiteral("comment")), &err)) {
+            errors.append(err);
+        }
+    }
+
+    // An empty list also means that Kickoff's favorites could not be read, so it never clears the ones here.
+    const QStringList favorites = appIds(snapshot.value(QStringLiteral("favorites")));
+    if (!favorites.isEmpty() && !restoreFavorites(favorites, &err)) {
+        errors.append(err);
+    }
+
+    triggerMenuCacheRebuild();
+    refresh();
+    return {
+        {QStringLiteral("ok"), errors.isEmpty()},
+        {QStringLiteral("error"), errors.join(QStringLiteral("; "))},
         {QStringLiteral("skipped"), skipped},
     };
+}
+
+bool StartMenuModule::restoreFavorites(const QStringList& wanted, QString* errorOut) {
+    if (wanted == m_favoriteIds) {
+        return true;
+    }
+    if (!StartMenuLayoutIO::writeFavoriteDesktopIds(m_statsRcPath, wanted, errorOut)) {
+        return false;
+    }
+    for (const QString& id : std::as_const(m_favoriteIds)) {
+        if (!wanted.contains(id)) {
+            notifyActivityManagerFavorite(id, false);
+        }
+    }
+    for (const QString& id : wanted) {
+        if (!m_favoriteIds.contains(id)) {
+            notifyActivityManagerFavorite(id, true);
+        }
+    }
+    return true;
 }
 
 } // namespace PlasmaQoL

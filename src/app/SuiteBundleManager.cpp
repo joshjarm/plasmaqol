@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QHostInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -45,29 +46,31 @@ bool writeJsonObjectFile(const QString& path, const QJsonObject& obj) {
     return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(bytes) == bytes.size();
 }
 
+int countEntries(const QJsonObject& modObj, const QStringList& sections) {
+    qsizetype count = 0;
+    for (const QString& section : sections) {
+        count += modObj.value(section).toArray().size();
+    }
+    return static_cast<int>(count);
+}
+
 int countModuleItems(const QString& moduleId, const QJsonObject& modObj) {
-    if (moduleId == QLatin1StringView("shares")) {
-        return static_cast<int>(modObj.value(QStringLiteral("shares")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("desktopgrid")) {
-        return static_cast<int>(modObj.value(QStringLiteral("profiles")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("shortcuts")) {
-        return static_cast<int>(modObj.value(QStringLiteral("shortcuts")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("startmenu")) {
-        return static_cast<int>(modObj.value(QStringLiteral("overrides")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("titlebars")) {
-        return static_cast<int>(modObj.value(QStringLiteral("rules")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("terminalkeys")) {
-        return static_cast<int>(modObj.value(QStringLiteral("profiles")).toArray().size());
-    }
-    if (moduleId == QLatin1StringView("widgets")) {
-        return static_cast<int>(modObj.value(QStringLiteral("widgets")).toArray().size());
-    }
-    return 0;
+    static const QHash<QString, QStringList> kSections = {
+        {QStringLiteral("shares"), {QStringLiteral("shares")}},
+        {QStringLiteral("desktopgrid"),
+         {QStringLiteral("profiles"), QStringLiteral("customSnapLayouts"), QStringLiteral("appliedSnapLayouts"),
+          QStringLiteral("resizePresets")}},
+        {QStringLiteral("shortcuts"),
+         {QStringLiteral("shortcuts"), QStringLiteral("customCommands"), QStringLiteral("appSpecificShortcuts"),
+          QStringLiteral("inAppShortcuts")}},
+        {QStringLiteral("startmenu"),
+         {QStringLiteral("overrides"), QStringLiteral("favorites"), QStringLiteral("customCategories"),
+          QStringLiteral("renamedCategories")}},
+        {QStringLiteral("titlebars"), {QStringLiteral("rules")}},
+        {QStringLiteral("terminalkeys"), {QStringLiteral("profiles")}},
+        {QStringLiteral("widgets"), {QStringLiteral("widgets")}},
+    };
+    return countEntries(modObj, kSections.value(moduleId));
 }
 
 QString moduleDisplayName(const QString& moduleId) {
@@ -131,14 +134,17 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
     QJsonObject modulesObj;
     int exportedModuleCount = 0;
 
+    auto captureSnapshot = [&](const QString& id, const QJsonObject& obj) {
+        modulesObj.insert(id, obj);
+        ++exportedModuleCount;
+    };
     auto captureModule = [&](const QString& id, const QVariantMap& res, const QString& tmpFile) {
         if (!res.value(QStringLiteral("ok")).toBool()) {
             return;
         }
         QJsonObject obj;
         if (readJsonObjectFile(tmpFile, obj)) {
-            modulesObj.insert(id, obj);
-            ++exportedModuleCount;
+            captureSnapshot(id, obj);
         }
     };
 
@@ -147,16 +153,13 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
         captureModule(QStringLiteral("shares"), m_modules.shares->exportManagedSharesToFile(p), p);
     }
     if (shouldInclude(QStringLiteral("desktopgrid")) && m_modules.desktopGrid != nullptr) {
-        const QString p = tempDir.filePath(QStringLiteral("desktopgrid.json"));
-        captureModule(QStringLiteral("desktopgrid"), m_modules.desktopGrid->exportProfilesToFile(p), p);
+        captureSnapshot(QStringLiteral("desktopgrid"), m_modules.desktopGrid->snapshot());
     }
     if (shouldInclude(QStringLiteral("shortcuts")) && m_modules.shortcuts != nullptr) {
-        const QString p = tempDir.filePath(QStringLiteral("shortcuts.json"));
-        captureModule(QStringLiteral("shortcuts"), m_modules.shortcuts->exportShortcutsToFile(p, true), p);
+        captureSnapshot(QStringLiteral("shortcuts"), m_modules.shortcuts->snapshot());
     }
     if (shouldInclude(QStringLiteral("startmenu")) && m_modules.startMenu != nullptr) {
-        const QString p = tempDir.filePath(QStringLiteral("startmenu.json"));
-        captureModule(QStringLiteral("startmenu"), m_modules.startMenu->exportOverridesToFile(p), p);
+        captureSnapshot(QStringLiteral("startmenu"), m_modules.startMenu->snapshot());
     }
     if (shouldInclude(QStringLiteral("titlebars")) && m_modules.titleBars != nullptr) {
         const QString p = tempDir.filePath(QStringLiteral("titlebars.json"));
@@ -228,6 +231,8 @@ QVariantMap SuiteBundleManager::previewBundleFile(const QString& filePathOrUrl) 
             {QStringLiteral("id"), id},
             {QStringLiteral("name"), moduleDisplayName(id)},
             {QStringLiteral("itemCount"), count},
+            {QStringLiteral("commandCount"),
+             countEntries(modObj, {QStringLiteral("customCommands"), QStringLiteral("appSpecificShortcuts")})},
             {QStringLiteral("requiresPrivilege"), id == QLatin1StringView("shares")},
             {QStringLiteral("selected"), id != QLatin1StringView("shares")},
         });
@@ -273,9 +278,26 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
     };
 
     int restoredModules = 0;
+    int skipped = 0;
+    int commands = 0;
     QStringList errors;
     QStringList restoredNames;
 
+    auto recordResult = [&](const QString& id, const QVariantMap& res) {
+        skipped += res.value(QStringLiteral("skipped")).toInt();
+        commands += res.value(QStringLiteral("commands")).toInt();
+        if (res.value(QStringLiteral("ok")).toBool()) {
+            ++restoredModules;
+            restoredNames.append(moduleDisplayName(id));
+        } else {
+            errors.append(i18n("%1: %2", moduleDisplayName(id), res.value(QStringLiteral("error")).toString()));
+        }
+    };
+    auto restoreModule = [&](const QString& id, auto* module) {
+        if (module != nullptr && shouldImport(id)) {
+            recordResult(id, module->restoreSnapshot(modulesObj.value(id).toObject()));
+        }
+    };
     auto runModuleImport = [&](const QString& id, const auto& importFn) {
         if (!shouldImport(id)) {
             return;
@@ -285,27 +307,12 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
             errors.append(i18n("%1: failed to stage import data", moduleDisplayName(id)));
             return;
         }
-        const QVariantMap res = importFn(tmpPath);
-        if (res.value(QStringLiteral("ok")).toBool()) {
-            ++restoredModules;
-            restoredNames.append(moduleDisplayName(id));
-        } else {
-            errors.append(i18n("%1: %2", moduleDisplayName(id), res.value(QStringLiteral("error")).toString()));
-        }
+        recordResult(id, importFn(tmpPath));
     };
 
-    if (m_modules.desktopGrid != nullptr) {
-        runModuleImport(QStringLiteral("desktopgrid"),
-                        [this](const QString& p) { return m_modules.desktopGrid->importProfilesFromFile(p); });
-    }
-    if (m_modules.shortcuts != nullptr) {
-        runModuleImport(QStringLiteral("shortcuts"),
-                        [this](const QString& p) { return m_modules.shortcuts->importShortcutsFromFile(p); });
-    }
-    if (m_modules.startMenu != nullptr) {
-        runModuleImport(QStringLiteral("startmenu"),
-                        [this](const QString& p) { return m_modules.startMenu->importOverridesFromFile(p); });
-    }
+    restoreModule(QStringLiteral("desktopgrid"), m_modules.desktopGrid);
+    restoreModule(QStringLiteral("shortcuts"), m_modules.shortcuts);
+    restoreModule(QStringLiteral("startmenu"), m_modules.startMenu);
     if (m_modules.titleBars != nullptr) {
         runModuleImport(QStringLiteral("titlebars"),
                         [this](const QString& p) { return m_modules.titleBars->importFromFile(p); });
@@ -339,6 +346,8 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
         {QStringLiteral("restoredModules"), restoredModules},
         {QStringLiteral("restoredNames"), restoredNames},
         {QStringLiteral("sharesInBundle"), sharesInBundle},
+        {QStringLiteral("skipped"), skipped},
+        {QStringLiteral("commands"), commands},
         {QStringLiteral("errors"), errors},
     };
 }

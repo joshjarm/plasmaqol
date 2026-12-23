@@ -450,11 +450,6 @@ ShortcutImportResult ShortcutConfigIO::parseImportJson(const QByteArray& jsonByt
         });
     }
 
-    if (res.entries.isEmpty()) {
-        res.errorMessage = i18n("No valid shortcut bindings were found in this file.");
-        return res;
-    }
-
     res.ok = true;
     return res;
 }

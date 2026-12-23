@@ -310,20 +310,50 @@ bool LocalShortcutsIO::writeKXmlGuiShortcut(const QString& rcFilePath, const QSt
     return true;
 }
 
-QVector<AppScopedShortcut> LocalShortcutsIO::loadAppScopedShortcuts(const QString& jsonPath) {
+bool LocalShortcutsIO::createKXmlGuiFile(const QString& rcFilePath, const QString& appId, QString* errorOut) {
+    if (QFileInfo::exists(rcFilePath)) {
+        return true;
+    }
+    // Version 0 is older than any file an app ships, so KDE keeps the app's menus and takes only the shortcuts.
+    const QByteArray bytes = QStringLiteral("<!DOCTYPE gui>\n"
+                                            "<gui name=\"%1\" version=\"0\">\n"
+                                            " <ActionProperties scheme=\"Default\"/>\n"
+                                            "</gui>\n")
+                                 .arg(appId.toHtmlEscaped())
+                                 .toUtf8();
+    QSaveFile out(rcFilePath);
+    if (!QDir().mkpath(QFileInfo(rcFilePath).absolutePath()) || !out.open(QIODevice::WriteOnly) ||
+        out.write(bytes) != bytes.size() || !out.commit()) {
+        if (errorOut != nullptr) {
+            *errorOut = i18n("Could not write %1: %2", rcFilePath, out.errorString());
+        }
+        return false;
+    }
+    return true;
+}
+
+QJsonArray LocalShortcutsIO::appScopedShortcutsToJson(const QVector<AppScopedShortcut>& shortcuts) {
+    QJsonArray arr;
+    for (const AppScopedShortcut& s : shortcuts) {
+        arr.append(QJsonObject{
+            {QStringLiteral("id"), s.id},
+            {QStringLiteral("name"), s.name},
+            {QStringLiteral("command"), s.command},
+            {QStringLiteral("iconName"), s.iconName},
+            {QStringLiteral("targetDesktopId"), s.targetDesktopId},
+            {QStringLiteral("targetAppName"), s.targetAppName},
+            {QStringLiteral("targetWindowClass"), s.targetWindowClass},
+            {QStringLiteral("targetWmClass"), s.targetWmClass},
+            {QStringLiteral("keySequence"), s.keySequence},
+            {QStringLiteral("runnerDesktopId"), s.runnerDesktopId},
+        });
+    }
+    return arr;
+}
+
+QVector<AppScopedShortcut> LocalShortcutsIO::appScopedShortcutsFromJson(const QJsonArray& arr) {
     QVector<AppScopedShortcut> out;
-    if (jsonPath.isEmpty() || !QFileInfo::exists(jsonPath)) {
-        return out;
-    }
-    QFile f(jsonPath);
-    if (!f.open(QIODevice::ReadOnly)) {
-        return out;
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    if (!doc.isObject()) {
-        return out;
-    }
-    for (const auto& val : doc.object().value(QStringLiteral("shortcuts")).toArray()) {
+    for (const auto& val : arr) {
         if (!val.isObject()) {
             continue;
         }
@@ -346,6 +376,15 @@ QVector<AppScopedShortcut> LocalShortcutsIO::loadAppScopedShortcuts(const QStrin
     return out;
 }
 
+QVector<AppScopedShortcut> LocalShortcutsIO::loadAppScopedShortcuts(const QString& jsonPath) {
+    QFile f(jsonPath);
+    if (jsonPath.isEmpty() || !f.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return appScopedShortcutsFromJson(doc.object().value(QStringLiteral("shortcuts")).toArray());
+}
+
 bool LocalShortcutsIO::saveAppScopedShortcuts(const QString& jsonPath, const QVector<AppScopedShortcut>& shortcuts,
                                               QString* errorOut) {
     if (jsonPath.isEmpty()) {
@@ -362,25 +401,9 @@ bool LocalShortcutsIO::saveAppScopedShortcuts(const QString& jsonPath, const QVe
         return false;
     }
 
-    QJsonArray arr;
-    for (const AppScopedShortcut& s : shortcuts) {
-        arr.append(QJsonObject{
-            {QStringLiteral("id"), s.id},
-            {QStringLiteral("name"), s.name},
-            {QStringLiteral("command"), s.command},
-            {QStringLiteral("iconName"), s.iconName},
-            {QStringLiteral("targetDesktopId"), s.targetDesktopId},
-            {QStringLiteral("targetAppName"), s.targetAppName},
-            {QStringLiteral("targetWindowClass"), s.targetWindowClass},
-            {QStringLiteral("targetWmClass"), s.targetWmClass},
-            {QStringLiteral("keySequence"), s.keySequence},
-            {QStringLiteral("runnerDesktopId"), s.runnerDesktopId},
-        });
-    }
-
     const QByteArray bytes = QJsonDocument(QJsonObject{
                                                {QStringLiteral("schemaVersion"), 1},
-                                               {QStringLiteral("shortcuts"), arr},
+                                               {QStringLiteral("shortcuts"), appScopedShortcutsToJson(shortcuts)},
                                            })
                                  .toJson(QJsonDocument::Indented);
     QFile f(jsonPath);

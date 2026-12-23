@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -108,6 +109,13 @@ class ShortcutsModule : public QObject {
     Q_INVOKABLE QVariantMap exportShortcutsToFile(const QString& filePathOrUrl, bool customizedOnly = false) const;
     Q_INVOKABLE QVariantMap importShortcutsFromFile(const QString& filePathOrUrl);
 
+    /// Everything a suite snapshot keeps for this module: customized global shortcuts, custom commands, app-specific
+    /// shortcuts and in-app shortcuts of KDE applications.
+    QJsonObject snapshot() const;
+    /// Sections missing from `snapshot` (written by an older version) change nothing. `skipped` counts entries that
+    /// have no place on this PC, `commands` the custom commands that were saved.
+    QVariantMap restoreSnapshot(const QJsonObject& snapshot);
+
   Q_SIGNALS:
     void countsChanged();
     void localShortcutsChanged();
@@ -123,6 +131,36 @@ class ShortcutsModule : public QObject {
     void reloadAppScopedKWinScript() const;
     void onConfigDirChanged();
     void addUnboundCommands();
+    /// Read the application folders again on the next refresh. Their timestamps are too coarse to notice a change
+    /// that directly follows another one.
+    void forgetInstalledApps() { m_appDirStamps.clear(); }
+
+    struct ImportCounts {
+        int applied = 0;
+        int skipped = 0;
+    };
+    ImportCounts applyImportedKeys(const QVector<ShortcutImportEntry>& entries);
+    QString appName(const QString& desktopId) const;
+    QString startupWmClass(const QString& desktopId) const;
+    /// Give an installed application's launch action (or one of its other actions) a global key.
+    bool bindAppAction(const QString& desktopId, const QString& actionId, const QStringList& keys, QString* errorOut);
+
+    /// Each returns the number of entries that could not be restored.
+    int restoreCommands(const QJsonArray& commands, QStringList& errors);
+    int restoreAppScopedShortcuts(const QJsonArray& shortcuts, QStringList& errors);
+    int restoreInAppShortcuts(const QJsonArray& shortcuts, QStringList& errors);
+
+    /// Write the .desktop file that runs an app-specific command and make it known to KDE's shortcut service.
+    bool installAppScopedRunner(const AppScopedShortcut& shortcut, QString* errorOut) const;
+    /// Save the app-specific shortcuts and regenerate the KWin script that listens for them.
+    bool saveAppScopedShortcuts();
+
+    struct ServiceBinding {
+        ShortcutAction action;
+        QStringList keys;
+    };
+    /// Bind new .desktop files once KDE's application database lists them.
+    void bindNewServices(const QVector<ServiceBinding>& bindings);
     /// Keep trying until KDE's shortcut service has seen a new .desktop file, then bind the keys.
     void bindWhenServiceIsKnown(const ShortcutAction& act, const QStringList& keys, int attemptsLeft);
     /// The .desktop file behind a service shortcut, from the application folders or KDE's own kglobalaccel folder.

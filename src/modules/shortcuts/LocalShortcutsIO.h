@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QJsonArray>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -48,6 +49,13 @@ class LocalShortcutsIO {
     /// Write or clear a local shortcut override inside <ActionProperties scheme="Default"> of a kxmlgui5 .rc file.
     static bool writeKXmlGuiShortcut(const QString& rcFilePath, const QString& actionId, const QString& newShortcut,
                                      QString* errorOut = nullptr);
+
+    /// Create a .rc file that holds nothing but shortcuts, for an app that has none yet. KDE merges its shortcuts into
+    /// the app's own, newer file the next time the app starts. Does nothing if the file exists.
+    static bool createKXmlGuiFile(const QString& rcFilePath, const QString& appId, QString* errorOut = nullptr);
+
+    static QJsonArray appScopedShortcutsToJson(const QVector<AppScopedShortcut>& shortcuts);
+    static QVector<AppScopedShortcut> appScopedShortcutsFromJson(const QJsonArray& arr);
 
     /// Read/write ~/.config/plasmaqol/app-shortcuts.json.
     static QVector<AppScopedShortcut> loadAppScopedShortcuts(const QString& jsonPath);

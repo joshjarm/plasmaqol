@@ -4,6 +4,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonArray>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -212,6 +213,8 @@ class DesktopGridIO {
     /// Easy Window Resize: custom window size presets bound to KWin 6 global hotkeys.
     static constexpr const char* kResizeScriptPluginId = "plasmaqol-easy-resize";
     static QVector<WindowResizePreset> builtInResizePresets();
+    static QJsonArray resizePresetsToJson(const QVector<WindowResizePreset>& presets);
+    static QVector<WindowResizePreset> resizePresetsFromJson(const QJsonArray& arr);
     static QVector<WindowResizePreset> loadResizePresets(const QString& presetsPath);
     static bool saveResizePresets(const QString& presetsPath, const QVector<WindowResizePreset>& presets,
                                   QString* errorOut = nullptr);
@@ -227,12 +230,17 @@ class DesktopGridIO {
     /// Custom Snap Zone layouts & KWin 6 snap-to-zone hotkeys script.
     static constexpr const char* kSnapZonesScriptPluginId = "plasmaqol-snap-zones";
     static constexpr const char* kEasySnapScriptPluginId = "plasmaqol-easy-snap";
+    static QJsonArray customSnapLayoutsToJson(const QVector<CustomSnapLayout>& layouts);
+    static QVector<CustomSnapLayout> customSnapLayoutsFromJson(const QJsonArray& arr);
     static QVector<CustomSnapLayout> loadCustomSnapLayouts(const QString& layoutsPath);
     static bool saveCustomSnapLayouts(const QString& layoutsPath, const QVector<CustomSnapLayout>& layouts,
                                       QString* errorOut = nullptr);
     static QVector<SnapZoneRect> flattenSnapZones(const QString& tilesJson);
 
     /// Applied layouts, oldest first. The newest one matching a window's monitor and desktop wins.
+    /// Reading skips layouts without any usable zone.
+    static QJsonArray snapAssignmentsToJson(const QVector<SnapAssignment>& assignments);
+    static QVector<SnapAssignment> snapAssignmentsFromJson(const QJsonArray& arr);
     static QVector<SnapAssignment> loadSnapAssignments(const QString& path);
     static bool saveSnapAssignments(const QString& path, const QVector<SnapAssignment>& assignments,
                                     QString* errorOut = nullptr);

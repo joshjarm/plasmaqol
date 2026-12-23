@@ -87,6 +87,20 @@ QVariant readDbusProp(const QString& propName) {
     return reply.value().variant();
 }
 
+/// Replace items that have the same ID or name as an incoming one and append the others.
+template <typename Item> void mergeByIdOrName(QVector<Item>& items, const QVector<Item>& incoming) {
+    for (const Item& item : incoming) {
+        const auto existing = std::ranges::find_if(items, [&item](const Item& old) {
+            return old.id == item.id || QString::compare(old.name, item.name, Qt::CaseInsensitive) == 0;
+        });
+        if (existing != items.end()) {
+            *existing = item;
+        } else {
+            items.push_back(item);
+        }
+    }
+}
+
 } // namespace
 
 DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPath, QString profilesPath, bool useDbus,
@@ -629,6 +643,48 @@ QStringList DesktopGridModule::desktopIds() const {
     return ids;
 }
 
+QVector<SnapAssignment> DesktopGridModule::snapLayoutsByPosition() const {
+    QVector<SnapAssignment> out;
+    const QStringList ids = desktopIds();
+    for (SnapAssignment a : m_snapAssignments) {
+        if (!a.desktopId.isEmpty()) {
+            const qsizetype position = ids.indexOf(a.desktopId);
+            if (position < 0) {
+                continue;
+            }
+            a.desktopId = QString::number(position);
+        }
+        out.append(a);
+    }
+    if (out.isEmpty() && m_state.activeTilingPresetId == QLatin1StringView("custom")) {
+        // Tiles edited in Plasma itself never went through PlasmaQoL, so take them from KWin's settings.
+        for (const VirtualDesktopItem& d : m_state.desktops) {
+            if (d.isCurrent && !d.tilesJson.isEmpty()) {
+                out.append(
+                    SnapAssignment{.output = {}, .desktopId = {}, .tilesJson = d.tilesJson, .zoneShortcuts = {}});
+            }
+        }
+    }
+    return out;
+}
+
+QVector<SnapAssignment> DesktopGridModule::snapLayoutsByDesktopId(const QVector<SnapAssignment>& layouts) const {
+    QVector<SnapAssignment> out;
+    const QStringList ids = desktopIds();
+    for (SnapAssignment a : layouts) {
+        if (!a.desktopId.isEmpty()) {
+            bool isNumber = false;
+            const int position = a.desktopId.toInt(&isNumber);
+            if (!isNumber || position < 0 || position >= ids.size()) {
+                continue;
+            }
+            a.desktopId = ids.at(position);
+        }
+        out.append(a);
+    }
+    return out;
+}
+
 SnapAssignment DesktopGridModule::effectiveSnapLayout(const QString& output, const QString& desktopId) const {
     SnapAssignment out{.output = output, .desktopId = desktopId, .tilesJson = {}, .zoneShortcuts = {}};
     for (const SnapAssignment& a : m_snapAssignments | std::views::reverse) {
@@ -753,26 +809,7 @@ bool DesktopGridModule::saveCurrentAsProfile(const QString& profileName) {
         prof.desktopNames.append(d.name);
     }
 
-    const QStringList ids = desktopIds();
-    for (SnapAssignment a : std::as_const(m_snapAssignments)) {
-        if (!a.desktopId.isEmpty()) {
-            const qsizetype position = ids.indexOf(a.desktopId);
-            if (position < 0) {
-                continue;
-            }
-            a.desktopId = QString::number(position);
-        }
-        prof.snapLayouts.append(a);
-    }
-    if (prof.snapLayouts.isEmpty() && prof.tilingPresetId == QLatin1StringView("custom")) {
-        // Tiles edited in Plasma itself never went through PlasmaQoL, so take them from KWin's settings.
-        for (const VirtualDesktopItem& d : m_state.desktops) {
-            if (d.isCurrent && !d.tilesJson.isEmpty()) {
-                prof.snapLayouts.append(
-                    SnapAssignment{.output = {}, .desktopId = {}, .tilesJson = d.tilesJson, .zoneShortcuts = {}});
-            }
-        }
-    }
+    prof.snapLayouts = snapLayoutsByPosition();
 
     // Replace existing profile with the same name (case-insensitive) if one exists.
     bool replaced = false;
@@ -832,17 +869,7 @@ bool DesktopGridModule::applyProfile(const QString& profileId) {
     setRows(prof.rows);
     setWrapAround(prof.wrapAround);
 
-    QVector<SnapAssignment> layouts;
-    const QStringList ids = desktopIds();
-    for (SnapAssignment a : prof.snapLayouts) {
-        if (!a.desktopId.isEmpty()) {
-            a.desktopId = ids.value(a.desktopId.toInt());
-            if (a.desktopId.isEmpty()) {
-                continue;
-            }
-        }
-        layouts.append(a);
-    }
+    QVector<SnapAssignment> layouts = snapLayoutsByDesktopId(prof.snapLayouts);
     const bool hasOwnLayouts = !layouts.isEmpty();
     const QString presetTiles = DesktopGridIO::tilesJsonForPreset(prof.tilingPresetId);
     if (!hasOwnLayouts && !presetTiles.isEmpty()) {
@@ -921,34 +948,163 @@ QVariantMap DesktopGridModule::importProfilesFromFile(const QString& filePathOrU
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), parsed.errorMessage}};
     }
 
-    int imported = 0;
-    for (const DesktopGridProfile& incoming : parsed.profiles) {
-        bool updated = false;
-        for (DesktopGridProfile& existing : m_profiles) {
-            if (existing.id == incoming.id ||
-                QString::compare(existing.name, incoming.name, Qt::CaseInsensitive) == 0) {
-                existing = incoming;
-                updated = true;
-                break;
-            }
-        }
-        if (!updated) {
-            m_profiles.push_back(incoming);
-        }
-        ++imported;
-    }
-
     QString err;
-    if (!DesktopGridIO::saveProfiles(m_profilesPath, m_profiles, &err)) {
+    if (!mergeProfiles(parsed.profiles, &err)) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
-
-    rebuildProfilesVariantList();
-    Q_EMIT profilesChanged();
     return {
         {QStringLiteral("ok"), true},
-        {QStringLiteral("imported"), imported},
+        {QStringLiteral("imported"), static_cast<int>(parsed.profiles.size())},
     };
+}
+
+bool DesktopGridModule::mergeProfiles(const QVector<DesktopGridProfile>& incoming, QString* errorOut) {
+    mergeByIdOrName(m_profiles, incoming);
+    if (!DesktopGridIO::saveProfiles(m_profilesPath, m_profiles, errorOut)) {
+        return false;
+    }
+    rebuildProfilesVariantList();
+    Q_EMIT profilesChanged();
+    return true;
+}
+
+QJsonObject DesktopGridModule::snapshot() const {
+    QJsonObject out = QJsonDocument::fromJson(DesktopGridIO::exportProfilesToJson(m_profiles)).object();
+    out.insert(QStringLiteral("customSnapLayouts"), DesktopGridIO::customSnapLayoutsToJson(m_customSnapLayouts));
+    out.insert(QStringLiteral("appliedSnapLayouts"), DesktopGridIO::snapAssignmentsToJson(snapLayoutsByPosition()));
+    out.insert(QStringLiteral("tilePadding"), m_state.tilePadding);
+    QJsonArray desktopNames;
+    for (const VirtualDesktopItem& d : m_state.desktops) {
+        desktopNames.append(d.name);
+    }
+    out.insert(QStringLiteral("desktopNames"), desktopNames);
+    if (hasOwnResizePresets()) {
+        out.insert(QStringLiteral("resizePresets"), DesktopGridIO::resizePresetsToJson(m_resizePresets));
+    }
+    out.insert(QStringLiteral("viewport"), QJsonObject::fromVariantMap(viewportSettings()));
+    return out;
+}
+
+QVariantMap DesktopGridModule::restoreSnapshot(const QJsonObject& snapshot) {
+    const DesktopGridImportResult parsed = DesktopGridIO::parseProfilesJson(QJsonDocument(snapshot).toJson());
+    if (!parsed.ok) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), parsed.errorMessage}};
+    }
+
+    // The steps below report problems through the banner. Collect them for the caller instead of stopping early.
+    QStringList errors;
+    const QObject collector;
+    connect(this, &DesktopGridModule::statusBannerRequested, &collector,
+            [&errors](const QString& message, bool isError) {
+                if (isError) {
+                    errors.append(message);
+                }
+            });
+    QString err;
+    int skipped = 0;
+
+    if (!parsed.profiles.isEmpty() && !mergeProfiles(parsed.profiles, &err)) {
+        errors.append(err);
+    }
+
+    QVector<CustomSnapLayout> saved =
+        DesktopGridIO::customSnapLayoutsFromJson(snapshot.value(QStringLiteral("customSnapLayouts")).toArray());
+    skipped += static_cast<int>(saved.removeIf(
+        [](const CustomSnapLayout& l) { return DesktopGridIO::flattenSnapZones(l.tilesJson).isEmpty(); }));
+    if (!saved.isEmpty()) {
+        mergeByIdOrName(m_customSnapLayouts, saved);
+        if (!DesktopGridIO::saveCustomSnapLayouts(m_snapLayoutsPath, m_customSnapLayouts, &err)) {
+            errors.append(err);
+        }
+        rebuildCustomSnapLayoutsVariantList();
+        Q_EMIT customSnapLayoutsChanged();
+    }
+
+    if (snapshot.value(QStringLiteral("resizePresets")).isArray()) {
+        mergeResizePresets(
+            DesktopGridIO::resizePresetsFromJson(snapshot.value(QStringLiteral("resizePresets")).toArray()));
+    }
+
+    // Easy Snap comes last, because its KWin script is generated from the applied layouts.
+    const QJsonObject viewport = snapshot.value(QStringLiteral("viewport")).toObject();
+    const QJsonObject current = QJsonObject::fromVariantMap(viewportSettings());
+    QVariantMap changes;
+    for (auto it = viewport.begin(); it != viewport.end(); ++it) {
+        const QJsonValue before = current.value(it.key());
+        if (before.type() == it.value().type() && before != it.value() &&
+            it.key() != QLatin1StringView("easySnapMode")) {
+            changes.insert(it.key(), it.value().toVariant());
+        }
+    }
+    if (!changes.isEmpty()) {
+        updateViewportSettings(changes);
+    }
+
+    if (snapshot.value(QStringLiteral("tilePadding")).isDouble()) {
+        setTilePadding(snapshot.value(QStringLiteral("tilePadding")).toInt());
+    }
+
+    const QVector<SnapAssignment> applied =
+        DesktopGridIO::snapAssignmentsFromJson(snapshot.value(QStringLiteral("appliedSnapLayouts")).toArray());
+    const QJsonArray desktopNames = snapshot.value(QStringLiteral("desktopNames")).toArray();
+    qsizetype neededDesktops = 0;
+    for (const SnapAssignment& a : applied) {
+        if (!a.desktopId.isEmpty()) {
+            neededDesktops = std::max<qsizetype>(neededDesktops, a.desktopId.toInt() + 1);
+        }
+    }
+    neededDesktops = std::min<qsizetype>({neededDesktops, desktopNames.size(), DesktopGridIO::kMaxDesktops});
+    for (qsizetype i = desktopCount(); i < neededDesktops; ++i) {
+        if (!addDesktop(desktopNames.at(i).toString())) {
+            break;
+        }
+    }
+    const QVector<SnapAssignment> layouts = snapLayoutsByDesktopId(applied);
+    skipped += static_cast<int>(applied.size() - layouts.size());
+    if (!layouts.isEmpty()) {
+        applySnapAssignments(layouts, true);
+    }
+
+    const QString easySnapMode = viewport.value(QStringLiteral("easySnapMode")).toString();
+    if (!easySnapMode.isEmpty() && easySnapMode != m_viewport.easySnapMode) {
+        applyEasySnap(easySnapMode, m_viewport.electricBorderTiling, QString());
+    }
+
+    refresh();
+    return {
+        {QStringLiteral("ok"), errors.isEmpty()},
+        {QStringLiteral("error"), errors.join(QStringLiteral("; "))},
+        {QStringLiteral("skipped"), skipped},
+    };
+}
+
+bool DesktopGridModule::hasOwnResizePresets() const {
+    return QFileInfo::exists(m_resizePresetsPath) ||
+           QDir(m_kwinScriptsDir).exists(QString::fromLatin1(DesktopGridIO::kResizeScriptPluginId));
+}
+
+bool DesktopGridModule::mergeResizePresets(const QVector<WindowResizePreset>& incoming) {
+    if (!hasOwnResizePresets()) {
+        m_resizePresets.clear();
+    }
+    // A key can only trigger one preset. The incoming one gets it.
+    for (WindowResizePreset& existing : m_resizePresets) {
+        if (std::ranges::any_of(incoming, [&existing](const WindowResizePreset& p) {
+                return QString::compare(p.shortcut, existing.shortcut, Qt::CaseInsensitive) == 0;
+            })) {
+            existing.shortcut.clear();
+        }
+    }
+    mergeByIdOrName(m_resizePresets, incoming);
+
+    QString err;
+    if (!DesktopGridIO::saveResizePresets(m_resizePresetsPath, m_resizePresets, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    rebuildResizePresetsVariantList();
+    Q_EMIT resizePresetsChanged();
+    return applyResizePresetsToKWin();
 }
 
 void DesktopGridModule::rebuildResizePresetsVariantList() {
