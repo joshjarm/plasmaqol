@@ -11,6 +11,7 @@ import io.github.joshjarm.plasmaqol.startmenu as StartMenu
 import io.github.joshjarm.plasmaqol.titlebars as TitleBars
 import io.github.joshjarm.plasmaqol.terminalkeys as TerminalKeys
 import io.github.joshjarm.plasmaqol.widgets as Widgets
+import io.github.joshjarm.plasmaqol.remotedesktop as RemoteDesktop
 
 Kirigami.ApplicationWindow {
     id: root
@@ -174,6 +175,9 @@ Kirigami.ApplicationWindow {
                         if (root.currentSection === "widgets") {
                             return widgetsPageComponent
                         }
+                        if (root.currentSection === "remote-desktop") {
+                            return remoteDesktopPageComponent
+                        }
                         if (root.currentSection === "settings") {
                             return settingsPageComponent
                         }
@@ -257,6 +261,13 @@ Kirigami.ApplicationWindow {
         id: widgetsPageComponent
         Widgets.WidgetsPage {
             controller: widgetsModule
+        }
+    }
+
+    Component {
+        id: remoteDesktopPageComponent
+        RemoteDesktop.RemoteDesktopPage {
+            controller: remoteDesktopModule
         }
     }
 

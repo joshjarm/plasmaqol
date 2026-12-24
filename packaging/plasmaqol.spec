@@ -24,6 +24,7 @@ BuildRequires:  cmake(KF6Config)
 BuildRequires:  cmake(KF6CoreAddons)
 BuildRequires:  cmake(KF6DBusAddons)
 BuildRequires:  cmake(KF6DNSSD)
+BuildRequires:  cmake(KF6GlobalAccel)
 BuildRequires:  cmake(KF6I18n)
 BuildRequires:  cmake(KF6IconThemes)
 BuildRequires:  cmake(KF6KIO)
@@ -63,6 +64,7 @@ sed -i 's|/usr/local/libexec/plasmaqol/plasmaqol-helper|%{_libexecdir}/plasmaqol
 %license LICENSE
 %doc README.md docs/architecture.md docs/security-model.md
 %{_bindir}/plasmaqol
+%{_bindir}/plasmaqol-rdp
 %dir %{_libexecdir}/plasmaqol
 %{_libexecdir}/plasmaqol/plasmaqol-helper
 %{_datadir}/applications/io.github.joshjarm.plasmaqol.desktop

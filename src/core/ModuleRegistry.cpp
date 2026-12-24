@@ -179,6 +179,17 @@ void ModuleRegistry::registerDefaultModules() {
         .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("remote-desktop"),
+        .name = i18n("Remote Desktop"),
+        .subtitle = i18n("Which monitor people see when they connect to this PC"),
+        .description = i18n("Choose the monitor that Plasma's RDP server shows, swap it while someone is connected, or "
+                            "give every monitor its own connection."),
+        .iconName = QStringLiteral("krfb-symbolic"),
+        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
 }
 
 bool ModuleRegistry::setBadgeCount(const QString& moduleId, int count) {

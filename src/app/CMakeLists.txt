@@ -21,6 +21,7 @@ target_link_libraries(plasmaqol_suite_bundle
         plasmaqol_titlebars
         plasmaqol_terminalkeys
         plasmaqol_widgets
+        plasmaqol_remotedesktop
         Qt6::Core
         Qt6::DBus
         Qt6::Network
@@ -89,6 +90,8 @@ target_link_libraries(plasmaqol
         plasmaqol_terminalkeysplugin
         plasmaqol_widgets
         plasmaqol_widgetsplugin
+        plasmaqol_remotedesktop
+        plasmaqol_remotedesktopplugin
         Qt6::Core
         Qt6::Gui
         Qt6::Qml

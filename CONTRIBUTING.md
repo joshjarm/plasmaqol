@@ -22,7 +22,7 @@ distrobox enter plasmaqol-dev -- sudo dnf install --disablerepo=updates -y \
   qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg qt6-qttools-devel appstream python3 \
   kf6-kirigami-devel kf6-kirigami-addons-devel \
   kf6-kcoreaddons-devel kf6-kconfig-devel kf6-ki18n-devel \
-  kf6-kiconthemes-devel kf6-kdbusaddons-devel kf6-kio-devel \
+  kf6-kiconthemes-devel kf6-kdbusaddons-devel kf6-kglobalaccel-devel kf6-kio-devel \
   kf6-knotifications-devel kf6-kstatusnotifieritem-devel kf6-kdnssd-devel \
   kf6-qqc2-desktop-style kf6-breeze-icons \
   kdsoap-ws-discovery-client-devel \

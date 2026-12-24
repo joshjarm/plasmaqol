@@ -17,7 +17,7 @@ class TestModuleRegistry : public QObject {
         PlasmaQoL::ModuleRegistry registry;
         registry.registerDefaultModules();
 
-        QCOMPARE(registry.rowCount(), 10);
+        QCOMPARE(registry.rowCount(), 11);
         QCOMPARE(registry.indexOf(QStringLiteral("shares")), 0);
 
         const QVariantMap shares = registry.moduleById(QStringLiteral("shares"));

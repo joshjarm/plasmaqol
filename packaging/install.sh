@@ -28,9 +28,10 @@ for arg in "$@"; do
 done
 
 APP_BIN="${BUILD_DIR}/bin/plasmaqol"
+RDP_BIN="${BUILD_DIR}/bin/plasmaqol-rdp"
 HELPER_BIN="${BUILD_DIR}/bin/plasmaqol-helper"
 
-if [[ ! -x "${APP_BIN}" || ! -x "${HELPER_BIN}" ]]; then
+if [[ ! -x "${APP_BIN}" || ! -x "${RDP_BIN}" || ! -x "${HELPER_BIN}" ]]; then
     echo "Release binaries not found in ${BUILD_DIR}/bin." >&2
     echo "Build the hardened release preset first:" >&2
     echo "  distrobox enter plasmaqol-dev -- cmake --preset release" >&2
@@ -76,6 +77,7 @@ install_user_file() {
 run mkdir -p "$RECEIPTS"
 echo "==> Installing user application files to ~/.local"
 install_user_file 755 "${APP_BIN}" "${HOME}/.local/bin/plasmaqol"
+install_user_file 755 "${RDP_BIN}" "${HOME}/.local/bin/plasmaqol-rdp"
 install_user_file 644 "${ROOT_DIR}/data/io.github.joshjarm.plasmaqol.desktop" \
     "${HOME}/.local/share/applications/io.github.joshjarm.plasmaqol.desktop"
 install_user_file 644 "${ROOT_DIR}/data/icons/io.github.joshjarm.plasmaqol.svg" \

@@ -53,6 +53,8 @@ Controls.Dialog {
               run: function() { root.navigateRequested("terminal-keys") } },
             { title: i18n("Go to Companion Plasma Widgets"), category: i18n("Navigate"), icon: "plasma",
               run: function() { root.navigateRequested("widgets") } },
+            { title: i18n("Go to Remote Desktop"), category: i18n("Navigate"), icon: "krfb",
+              run: function() { root.navigateRequested("remote-desktop") } },
             { title: i18n("Go to Settings & Full PC Snapshot"), category: i18n("Navigate"), icon: "configure",
               run: function() { root.navigateRequested("settings") } },
             { title: i18n("Go to About PlasmaQoL"), category: i18n("Navigate"), icon: "help-about",

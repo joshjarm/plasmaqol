@@ -97,6 +97,13 @@ PlasmaQoL only runs with the Qt version it was built for (6.11 for this download
 
 - **Network Shares**, **Desktop Grid** (a strip you can dock on any screen edge) and **Quick Launcher**, installed for your user only.
 
+### Remote Desktop
+
+- **Choose which monitor people see** when they connect to Plasma's RDP server, by clicking it in a picture of your desk.
+- **Swap while connected:** from the page or with `Ctrl+Alt+M`, which also works from the other computer. The viewer reconnects by itself within a second or two.
+- **Each monitor separately:** give every monitor its own port and connect to all of them at once.
+- Sign-in, encryption and the rest of the server stay Plasma's own. If the switch cannot run, Plasma's normal server starts instead.
+
 ### Across the suite
 
 - **Command palette:** press `Ctrl+K` to jump to any page or run a common action.
@@ -110,6 +117,8 @@ PlasmaQoL only runs with the Qt version it was built for (6.11 for this download
 - Custom commands restored with `--import-bundle` respond to their keys after the next login. Restoring from Settings activates them right away.
 - Touchpad gestures still open Plasma's own Overview, because KWin does not let them be reassigned.
 - Before you uninstall, click "Back to Plasma's Default" on the Desktop Overview page. The uninstaller leaves your overview in place.
+- Plasma's RDP server stretches a monitor to the size that the viewer asks for, so an ultrawide looks too tall on a 16:9 screen. If parts of the picture stay black, let the viewer ask for the monitor's own size (FreeRDP: `/size:3440x1440 /smart-sizing`).
+- Swapping monitors on Remote Desktop has only been tested with FreeRDP. A viewer that does not reconnect by itself has to be connected again after a swap.
 - Shortcuts that match an app's own default (such as Dolphin's `Meta+E`) are not listed or checked for conflicts, because KDE does not save them.
 - The "Block compositing" window rule has no effect on Plasma 6.8, which removed that option.
 - Multi-monitor snap layouts and the custom Alt+Tab switcher have had little testing so far. Please [report problems](https://github.com/joshjarm/plasmaqol/issues).
@@ -162,7 +171,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
    ./packaging/uninstall.sh
    ```
 
-   The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately.
+   The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately. If you chose a monitor on the Remote Desktop page, Plasma's RDP server runs without PlasmaQoL again from its next start.
 
 ## Build on CachyOS
 
@@ -173,7 +182,7 @@ Tested in a CachyOS container with Qt 6.12: the build, the tests and the install
    ```bash
    sudo pacman -Syu --needed git base-devel cmake ninja extra-cmake-modules \
      qt6-base qt6-declarative qt6-svg qt6-tools kirigami kcoreaddons kconfig ki18n \
-     kiconthemes kdbusaddons kio knotifications kstatusnotifieritem kdnssd \
+     kiconthemes kdbusaddons kglobalaccel kio knotifications kstatusnotifieritem kdnssd \
      kdsoap-ws-discovery-client python diffutils
    ```
 
@@ -193,7 +202,7 @@ After an update to a new Qt version, such as 6.12 to 6.13, delete the `build` fo
 
 ## Test Suite
 
-The development build registers 19 Qt test suites plus `appstreamtest` when AppStream is available. CI also runs `bash tests/packaging.sh` after building both presets and validates the staged release metadata directly with `appstreamcli`.
+The development build registers 20 Qt test suites plus `appstreamtest` when AppStream is available. CI also runs `bash tests/packaging.sh` after building both presets and validates the staged release metadata directly with `appstreamcli`.
 
 | Suite | Coverage |
 |---|---|
@@ -215,6 +224,7 @@ The development build registers 19 Qt test suites plus `appstreamtest` when AppS
 | `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, overview window placement, taking over from Plasma's Overview and giving it back, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
+| `TestRemoteDesktop` | Monitor swaps with a connected viewer, one port per monitor, monitors that come and go, crashed servers, the service override and its fallback, and the settings page |
 | `TestSuiteBundle` | Suite export, preview and restore on another PC, snapshots from older versions, tampered snapshots, KRunner actions, readiness checks and window rules |
 | `appstreamtest` | Offline validation of the source AppStream metadata before installation |
 

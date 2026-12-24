@@ -50,6 +50,7 @@ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
     Config
     DBusAddons
     DNSSD
+    GlobalAccel
     I18n
     IconThemes
     KIO
@@ -78,6 +79,7 @@ add_subdirectory(src/modules/shortcuts)
 add_subdirectory(src/modules/titlebars)
 add_subdirectory(src/modules/terminalkeys)
 add_subdirectory(src/modules/widgets)
+add_subdirectory(src/modules/remotedesktop)
 add_subdirectory(src/app)
 add_subdirectory(src/helper)
 

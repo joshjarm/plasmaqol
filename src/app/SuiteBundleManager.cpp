@@ -16,6 +16,7 @@
 #include <KLocalizedString>
 
 #include "DesktopGridModule.h"
+#include "RemoteDesktopModule.h"
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
@@ -55,6 +56,9 @@ int countEntries(const QJsonObject& modObj, const QStringList& sections) {
 }
 
 int countModuleItems(const QString& moduleId, const QJsonObject& modObj) {
+    if (moduleId == QLatin1StringView("remotedesktop")) {
+        return 1; // One setting: what viewers see
+    }
     static const QHash<QString, QStringList> kSections = {
         {QStringLiteral("shares"), {QStringLiteral("shares")}},
         {QStringLiteral("desktopgrid"),
@@ -94,6 +98,9 @@ QString moduleDisplayName(const QString& moduleId) {
     }
     if (moduleId == QLatin1StringView("widgets")) {
         return i18n("Companion Plasma Widgets");
+    }
+    if (moduleId == QLatin1StringView("remotedesktop")) {
+        return i18n("Remote Desktop");
     }
     return moduleId;
 }
@@ -173,6 +180,9 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
         const QString p = tempDir.filePath(QStringLiteral("widgets.json"));
         captureModule(QStringLiteral("widgets"), m_modules.widgets->exportToFile(p), p);
     }
+    if (shouldInclude(QStringLiteral("remotedesktop")) && m_modules.remoteDesktop != nullptr) {
+        captureSnapshot(QStringLiteral("remotedesktop"), m_modules.remoteDesktop->snapshot());
+    }
 
     const QJsonObject bundle{
         {QStringLiteral("format"), QString::fromLatin1(kFormatId)},
@@ -215,9 +225,9 @@ QVariantMap SuiteBundleManager::previewBundleFile(const QString& filePathOrUrl) 
 
     const QJsonObject modulesObj = root.value(QStringLiteral("modules")).toObject();
     static const QStringList kOrderedIds = {
-        QStringLiteral("shares"),    QStringLiteral("desktopgrid"), QStringLiteral("shortcuts"),
-        QStringLiteral("startmenu"), QStringLiteral("titlebars"),   QStringLiteral("terminalkeys"),
-        QStringLiteral("widgets"),
+        QStringLiteral("shares"),    QStringLiteral("desktopgrid"),   QStringLiteral("shortcuts"),
+        QStringLiteral("startmenu"), QStringLiteral("titlebars"),     QStringLiteral("terminalkeys"),
+        QStringLiteral("widgets"),   QStringLiteral("remotedesktop"),
     };
 
     QVariantList moduleList;
@@ -313,6 +323,7 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
     restoreModule(QStringLiteral("desktopgrid"), m_modules.desktopGrid);
     restoreModule(QStringLiteral("shortcuts"), m_modules.shortcuts);
     restoreModule(QStringLiteral("startmenu"), m_modules.startMenu);
+    restoreModule(QStringLiteral("remotedesktop"), m_modules.remoteDesktop);
     if (m_modules.titleBars != nullptr) {
         runModuleImport(QStringLiteral("titlebars"),
                         [this](const QString& p) { return m_modules.titleBars->importFromFile(p); });

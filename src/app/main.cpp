@@ -29,6 +29,7 @@
 #include "KRunnerProvider.h"
 #include "ModuleRegistry.h"
 #include "ReadinessDoctor.h"
+#include "RemoteDesktopModule.h"
 #include "SettingsStore.h"
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
@@ -46,6 +47,7 @@ Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_startmenuPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_titlebarsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_terminalkeysPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_widgetsPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_remotedesktopPlugin)
 
 int main(int argc, char* argv[]) {
     KIconTheme::initTheme();
@@ -59,7 +61,7 @@ int main(int argc, char* argv[]) {
 
     KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral(PLASMAQOL_VERSION),
                          i18n("Quality-of-life suite for KDE Plasma 6"), KAboutLicense::GPL_V3, i18n("© 2026 Joshua J"),
-                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic) — complete 7-module desktop suite."),
+                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic) — complete 8-module desktop suite."),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol"),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("joshjarm.github.io"));
@@ -80,7 +82,7 @@ int main(int argc, char* argv[]) {
     const QCommandLineOption minimizedOpt(QStringLiteral("minimized"),
                                           i18n("Start minimized to the system tray without showing the main window."));
     const QCommandLineOption exportBundleOpt(QStringLiteral("export-bundle"),
-                                             i18n("Export a full 7-module snapshot bundle to PATH and exit."),
+                                             i18n("Export a full 8-module snapshot bundle to PATH and exit."),
                                              QStringLiteral("path"));
     const QCommandLineOption importBundleOpt(
         QStringLiteral("import-bundle"), i18n("Restore user-space modules from a snapshot bundle at PATH and exit."),
@@ -134,6 +136,7 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::TitleBarsModule titleBarsModule(&moduleRegistry);
     PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
     PlasmaQoL::WidgetsModule widgetsModule(&moduleRegistry);
+    PlasmaQoL::RemoteDesktopModule remoteDesktopModule;
     const PlasmaQoL::SuiteModules allModules{
         .shares = &sharesModule,
         .desktopGrid = &desktopGridModule,
@@ -142,6 +145,7 @@ int main(int argc, char* argv[]) {
         .titleBars = &titleBarsModule,
         .terminalKeys = &terminalKeysModule,
         .widgets = &widgetsModule,
+        .remoteDesktop = &remoteDesktopModule,
     };
     PlasmaQoL::SuiteBundleManager suiteBundleManager(allModules);
 
@@ -220,6 +224,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("titleBarsModule"), &titleBarsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
     engine.rootContext()->setContextProperty(QStringLiteral("widgetsModule"), &widgetsModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("remoteDesktopModule"), &remoteDesktopModule);
     PlasmaQoL::ReadinessDoctor readinessDoctor;
     engine.rootContext()->setContextProperty(QStringLiteral("suiteBundleManager"), &suiteBundleManager);
     engine.rootContext()->setContextProperty(QStringLiteral("readinessDoctor"), &readinessDoctor);

@@ -11,6 +11,7 @@
 namespace PlasmaQoL {
 
 class DesktopGridModule;
+class RemoteDesktopModule;
 class SharesModule;
 class ShortcutsModule;
 class StartMenuModule;
@@ -26,6 +27,7 @@ struct SuiteModules {
     TitleBarsModule* titleBars = nullptr;
     TerminalKeysModule* terminalKeys = nullptr;
     WidgetsModule* widgets = nullptr;
+    RemoteDesktopModule* remoteDesktop = nullptr;
 };
 
 class SuiteBundleManager : public QObject {

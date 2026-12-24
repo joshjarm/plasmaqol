@@ -40,6 +40,7 @@ remove_owned() {
 
 echo "==> Removing installed user files"
 remove_owned "${HOME}/.local/bin/plasmaqol"
+remove_owned "${HOME}/.local/bin/plasmaqol-rdp"
 remove_owned "${HOME}/.local/share/applications/io.github.joshjarm.plasmaqol.desktop"
 remove_owned "${HOME}/.local/share/icons/hicolor/scalable/apps/io.github.joshjarm.plasmaqol.svg"
 remove_owned "${HOME}/.local/share/knotifications6/plasmaqol.notifyrc"

@@ -16,7 +16,9 @@
 
 #include "DesktopGridModule.h"
 #include "KRunnerProvider.h"
+#include "RdpSetup.h"
 #include "ReadinessDoctor.h"
+#include "RemoteDesktopModule.h"
 #include "ShortcutsModule.h"
 #include "StartMenuModule.h"
 #include "SuiteBundleManager.h"
@@ -336,6 +338,29 @@ class TestSuiteBundle : public QObject {
         QCOMPARE(newPc.shortcuts->appScopedShortcutsForApp(QString()).size(), 1);
         QCOMPARE(newPc.files("kglobalaccel", QStringLiteral("*.desktop")).size(), 1);
         QCOMPARE(newPc.favorites(), QStringList({game, onlyOld}));
+    }
+
+    void restoresTheRemoteDesktopModeButNotTheMonitor() {
+        const QTemporaryDir oldPc;
+        const QTemporaryDir newPc;
+        const QString program = QCoreApplication::applicationFilePath();
+        PlasmaQoL::RemoteDesktopModule before(oldPc.path(), program, false);
+        PlasmaQoL::RemoteDesktopModule after(newPc.path(), program, false);
+        QVERIFY(before.setMode(QStringLiteral("one"), QStringLiteral("DP-7")));
+
+        PlasmaQoL::SuiteModules oldModules;
+        oldModules.remoteDesktop = &before;
+        PlasmaQoL::SuiteModules newModules;
+        newModules.remoteDesktop = &after;
+        const QString file = oldPc.filePath(QStringLiteral("pc.plasmaqol.json"));
+        QVERIFY(
+            PlasmaQoL::SuiteBundleManager(oldModules).exportBundleToFile(file).value(QStringLiteral("ok")).toBool());
+        QVERIFY(!readFile(file).contains(QStringLiteral("DP-7"))); // Another PC's monitors have other names
+
+        const QVariantMap result = PlasmaQoL::SuiteBundleManager(newModules).importBundleFromFile(file);
+        QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(errorsOf(result)));
+        QCOMPARE(after.mode(), QStringLiteral("one"));
+        QVERIFY(QFile::exists(PlasmaQoL::RdpSetupIO::dropInPath(newPc.path())));
     }
 
     void untouchedSetupChangesNothing() {

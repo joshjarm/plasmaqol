@@ -1,6 +1,6 @@
 # PlasmaQoL Architecture
 
-PlasmaQoL has seven modules. Desktop Overview, Alt+Tab, Quick Tiling and Easy Resize share one backend, giving the sidebar ten registered sections. The shell also hosts Settings and About.
+PlasmaQoL has eight modules. Desktop Overview, Alt+Tab, Quick Tiling and Easy Resize share one backend, giving the sidebar eleven registered sections. The shell also hosts Settings and About.
 
 ## System overview
 
@@ -47,7 +47,7 @@ Only Network Shares uses the privileged transaction path. The other modules work
 
 ## Build targets
 
-The shell links the seven static QML modules and their plugins. Each module links `plasmaqol_core`, Qt Quick and KDE translation support. The table lists the main responsibilities and additional dependencies.
+The shell links the eight static QML modules and their plugins. Each module links `plasmaqol_core`, Qt Quick and KDE translation support. The table lists the main responsibilities and additional dependencies.
 
 | Target | Responsibilities |
 |---|---|
@@ -61,6 +61,9 @@ The shell links the seven static QML modules and their plugins. Each module link
 | `plasmaqol_titlebars` | Window rules, decorations and live KWin reconfiguration |
 | `plasmaqol_terminalkeys` | Konsole profiles and managed Readline and Bash snippets |
 | `plasmaqol_widgets` | Companion widget catalog and per-user installation |
+| `plasmaqol_remotedesktop` | Remote Desktop page: chooses a monitor and controls Plasma's RDP service through systemd and D-Bus |
+| `plasmaqol_rdp` | Settings, service override, relay and monitor switch, shared by the page and `plasmaqol-rdp` |
+| `plasmaqol-rdp` | Runs inside Plasma's RDP service and decides which monitor viewers see. It has no QML, so it keeps working when the shell cannot start |
 | `plasmaqol_suite_bundle` | Cross-module bundle import and export, readiness checks and the D-Bus KRunner provider |
 | `plasmaqol_helper_core` | Qt Core transaction engine, validation, unit synthesis and rollback |
 | `plasmaqol-helper` | Reads a single request from stdin, invokes the engine and returns a JSON response |
@@ -98,6 +101,16 @@ When the overview is switched on, `DesktopGridModule` saves the keys and screen 
 - **One full-screen effect at a time:** While the desktop switch animation plays, KWin does not show another effect, but still reports it as visible. The overview checks whether its screens were created and tries again until the animation is over.
 - **Tiles are read at startup:** KWin reads `[Tiling]` in `kwinrc` only when it starts. A one-off script changes the tiles of the running session, and the file covers the next login.
 - **Tiles have a minimum size:** When KWin reads `[Tiling]`, it widens every tile below 15% of the screen. The layout designer keeps to the same limit.
+
+## Remote Desktop
+
+Plasma's `krdpserver` can show a single monitor, but only the one it was started with. `plasmaqol-rdp` therefore runs one server per monitor on `127.0.0.1`, and `RdpRelay` passes the public port on to one of them. It only moves bytes, so encryption and sign-in stay between the viewer and `krdpserver`.
+
+- **A swap is a dropped connection:** The relay resets the connection instead of closing it. Viewers take that for a network problem and connect again, now to the other monitor. After a normal goodbye they would quit. For the same reason the relay leaves a monitor as soon as it is unplugged, before its server can say goodbye.
+- **It runs as Plasma's own service:** The desktop portal remembers the permission to share the screen by the name of the systemd unit. The page adds the override `zz-plasmaqol.conf` to `app-org.kde.krdpserver.service` instead of installing another service.
+- **The server must survive PlasmaQoL:** Someone may depend on it to reach the PC. The override starts Plasma's own server if `plasmaqol-rdp` is missing or cannot run, and the page removes the override again if the switch does not answer within 10 seconds.
+- **Monitor numbers change:** `krdpserver` looks up its monitor number when a viewer connects, so a server is replaced when a monitor before it comes or goes. Other viewers stay connected.
+- **Slow connections stay noticeable:** The relay holds back at most 256 KiB, because `krdpserver` lowers its picture quality when data piles up.
 
 ## Key engineering decisions
 
