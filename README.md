@@ -94,13 +94,13 @@ PlasmaQoL only runs with the Qt version it was built for (6.11 for this download
 
 - **Command palette:** press `Ctrl+K` to jump to any page or run a common action.
 - **KRunner:** mount or open shares, apply desktop profiles and launch Konsole profiles.
-- **Snapshot:** save your setup to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. It never contains passwords.
+- **Snapshot:** save your setup to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. It covers every module, including snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites and custom categories. Restoring replaces your Kickoff favorites and active snap layouts, and merges everything else you can add to a list. Share passwords are left out, but custom commands are saved exactly as you wrote them, so keep secrets out of them and only restore snapshots you trust.
 - **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
 - Follows your Plasma color scheme, and most pages can export and import their settings as JSON.
 
 ### Known limits
 
-- Snapshots do not yet include snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites or custom categories.
+- Custom commands restored with `--import-bundle` respond to their keys after the next login. Restoring from Settings activates them right away.
 - Shortcuts that match an app's own default (such as Dolphin's `Meta+E`) are not listed or checked for conflicts, because KDE does not save them.
 - The "Block compositing" window rule has no effect on Plasma 6.8, which removed that option.
 - Multi-monitor snap layouts and the Alt+Tab Studio have had little testing so far. Please [report problems](https://github.com/joshjarm/plasmaqol/issues).
@@ -206,7 +206,7 @@ The development build registers 19 Qt test suites plus `appstreamtest` when AppS
 | `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
-| `TestSuiteBundle` | Suite export, preview and restore, KRunner actions, readiness checks and window rules |
+| `TestSuiteBundle` | Suite export, preview and restore on another PC, snapshots from older versions, tampered snapshots, KRunner actions, readiness checks and window rules |
 | `appstreamtest` | Offline validation of the source AppStream metadata before installation |
 
 ## Support PlasmaQoL
