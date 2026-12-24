@@ -399,7 +399,7 @@ Controls.ScrollView {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: Kirigami.Theme.disabledTextColor
-                            text: i18n("Export or restore your Desktop Grid profiles, snap layouts & resize presets, Shortcuts & custom commands, Start Menu edits, favorites & categories, Title Bar rules, Konsole profiles & shell helpers, Companion Widgets, and Share configs in a single portable .plasmaqol.json file. Share passwords are never included, but custom commands are saved exactly as you wrote them. Also available via CLI: --export-bundle / --import-bundle.")
+                            text: i18n("Export or restore your overview design, desktop setups, snap layouts & resize presets, Shortcuts & custom commands, Start Menu edits, favorites & categories, Title Bar rules, Konsole profiles & shell helpers, Companion Widgets, and Share configs in a single portable .plasmaqol.json file. Share passwords are never included, but custom commands are saved exactly as you wrote them. Also available via CLI: --export-bundle / --import-bundle.")
                         }
                     }
 

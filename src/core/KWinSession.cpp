@@ -3,16 +3,39 @@
 #include "KWinSession.h"
 
 #include <QCoreApplication>
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusMetaType>
 #include <QDBusReply>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QKeySequence>
+#include <QList>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
+
+/// A key sequence as KGlobalAccel sends it: four key codes, unused ones are 0.
+struct KWinSessionKeySequence {
+    QList<int> codes;
+};
+
+static QDBusArgument& operator<<(QDBusArgument& arg, const KWinSessionKeySequence& sequence) {
+    arg.beginStructure();
+    arg << sequence.codes;
+    arg.endStructure();
+    return arg;
+}
+
+static const QDBusArgument& operator>>(const QDBusArgument& arg, KWinSessionKeySequence& sequence) {
+    arg.beginStructure();
+    arg >> sequence.codes;
+    arg.endStructure();
+    return arg; // NOLINT(bugprone-return-const-ref-from-parameter)
+}
 
 namespace PlasmaQoL::KWinSession {
 
@@ -24,6 +47,23 @@ constexpr int kFileLifetimeMs = 5000; // KWin reads a script after the call that
 QDBusMessage scriptingCall(const QString& method) {
     return QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
                                           QStringLiteral("org.kde.kwin.Scripting"), method);
+}
+
+QDBusMessage shortcutCall(const QString& method, const QString& action) {
+    qDBusRegisterMetaType<KWinSessionKeySequence>();
+    qDBusRegisterMetaType<QList<KWinSessionKeySequence>>();
+    QDBusMessage msg =
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.kglobalaccel"), QStringLiteral("/kglobalaccel"),
+                                       QStringLiteral("org.kde.KGlobalAccel"), method);
+    msg << QStringList{QStringLiteral("kwin"), action, QStringLiteral("KWin"), action};
+    return msg;
+}
+
+QDBusMessage effectsCall(const QString& method, const QString& pluginId) {
+    QDBusMessage msg = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Effects"),
+                                                      QStringLiteral("org.kde.kwin.Effects"), method);
+    msg << pluginId;
+    return msg;
 }
 
 QString uniqueName(const QString& base) {
@@ -94,6 +134,55 @@ void forgetShortcuts(const QString& prefix) {
         msg << QStringLiteral("kwin") << name;
         bus.call(msg, QDBus::Block, kTimeoutMs);
     }
+}
+
+std::optional<QStringList> shortcutKeys(const QString& action) {
+    const QDBusReply<QList<KWinSessionKeySequence>> reply = QDBusConnection::sessionBus().call(
+        shortcutCall(QStringLiteral("shortcutKeys"), action), QDBus::Block, kTimeoutMs);
+    if (!reply.isValid()) {
+        return std::nullopt;
+    }
+    QStringList keys;
+    for (const KWinSessionKeySequence& sequence : reply.value()) {
+        const auto code = [&sequence](qsizetype i) { return sequence.codes.value(i, 0); };
+        const QKeySequence parsed(code(0), code(1), code(2), code(3));
+        if (!parsed.isEmpty()) {
+            keys.append(parsed.toString(QKeySequence::PortableText));
+        }
+    }
+    return keys;
+}
+
+bool setShortcutKeys(const QString& action, const QStringList& keys) {
+    QList<KWinSessionKeySequence> sequences;
+    for (const QString& key : keys) {
+        const QKeySequence parsed = QKeySequence::fromString(key, QKeySequence::PortableText);
+        KWinSessionKeySequence sequence{{0, 0, 0, 0}};
+        for (int i = 0; i < parsed.count(); ++i) {
+            sequence.codes[i] = parsed[static_cast<uint>(i)].toCombined();
+        }
+        if (!parsed.isEmpty()) {
+            sequences.append(sequence);
+        }
+    }
+    QDBusMessage msg = shortcutCall(QStringLiteral("setForeignShortcutKeys"), action);
+    msg << QVariant::fromValue(sequences);
+    return QDBusConnection::sessionBus().call(msg, QDBus::Block, kTimeoutMs).type() != QDBusMessage::ErrorMessage;
+}
+
+bool loadEffect(const QString& pluginId) {
+    const QDBusReply<bool> loaded = QDBusConnection::sessionBus().call(
+        effectsCall(QStringLiteral("loadEffect"), pluginId), QDBus::Block, kTimeoutMs * 4);
+    return loaded.isValid() && loaded.value();
+}
+
+void unloadEffect(const QString& pluginId) {
+    QDBusConnection::sessionBus().call(effectsCall(QStringLiteral("unloadEffect"), pluginId), QDBus::Block, kTimeoutMs);
+}
+
+void reconfigureEffect(const QString& pluginId) {
+    QDBusConnection::sessionBus().call(effectsCall(QStringLiteral("reconfigureEffect"), pluginId), QDBus::Block,
+                                       kTimeoutMs);
 }
 
 bool runOnce(const QString& name, const QByteArray& script) {

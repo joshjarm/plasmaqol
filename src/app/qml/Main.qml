@@ -118,6 +118,7 @@ Kirigami.ApplicationWindow {
                 readonly property int minimumPageWidth: {
                     switch (root.currentSection) {
                     case "desktop-grid":
+                    case "alt-tab":
                     case "quick-tiling":
                     case "easy-resize":
                     case "shortcuts":
@@ -147,7 +148,10 @@ Kirigami.ApplicationWindow {
                             return sharesPageComponent
                         }
                         if (root.currentSection === "desktop-grid") {
-                            return desktopGridPageComponent
+                            return desktopOverviewPageComponent
+                        }
+                        if (root.currentSection === "alt-tab") {
+                            return altTabPageComponent
                         }
                         if (root.currentSection === "quick-tiling") {
                             return quickTilingPageComponent
@@ -192,10 +196,17 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: desktopGridPageComponent
-        DesktopGrid.DesktopGridPage {
+        id: desktopOverviewPageComponent
+        DesktopGrid.DesktopOverviewPage {
             controller: desktopGridModule
             shortcutsController: shortcutsModule
+        }
+    }
+
+    Component {
+        id: altTabPageComponent
+        DesktopGrid.AltTabPage {
+            controller: desktopGridModule
         }
     }
 

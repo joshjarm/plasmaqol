@@ -86,11 +86,21 @@ void ModuleRegistry::registerDefaultModules() {
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("desktop-grid"),
-        .name = i18n("Desktop Grid"),
-        .subtitle = i18n("Virtual desktops, Overview, Alt+Tab & viewports"),
-        .description = i18n("Manage virtual desktop grids, switch hotkeys, Overview & Alt+Tab viewports, "
-                            "animations, and saveable profiles through KWin."),
+        .name = i18n("Desktop Overview"),
+        .subtitle = i18n("Design the screen that opens with Meta+W"),
+        .description = i18n("Choose where the desktop bar goes, which windows the overview shows and how to find "
+                            "one, and manage your virtual desktops."),
         .iconName = QStringLiteral("view-grid-symbolic"),
+        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("alt-tab"),
+        .name = i18n("Alt+Tab"),
+        .subtitle = i18n("How the window switcher looks and what it shows"),
+        .description = i18n("Pick or design a window switcher and choose which windows it lists."),
+        .iconName = QStringLiteral("preferences-system-tabbox"),
         .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });

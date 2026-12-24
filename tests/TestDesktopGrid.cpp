@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <memory>
 
+#include <QFile>
 #include <QJSEngine>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -20,6 +21,7 @@
 #include "DesktopGridModule.h"
 #include "KeyCapture.h"
 #include "ModuleRegistry.h"
+#include "OverviewEffect.h"
 
 class FakeWorkspace : public QObject {
     Q_OBJECT
@@ -677,6 +679,203 @@ class TestDesktopGrid : public QObject {
         const QJSValue ran =
             js.evaluate(QStringLiteral("if (actions['%1']) actions['%1'](); win.frameGeometry.x").arg(key));
         return ran.toInt();
+    }
+
+  private Q_SLOTS:
+    void overviewLayoutFitsWindowsInProportion() {
+        QFile file(QStringLiteral(":/plasmaqol/overview/contents/code/layout.js"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJSEngine js;
+        QVERIFY(!js.evaluate(QString::fromUtf8(file.readAll())).isError());
+
+        // Every window stays inside its group's frame, keeps its shape, isn't enlarged and overlaps no other.
+        const QJSValue problems = js.evaluate(QStringLiteral(R"(
+            (function () {
+                const found = [];
+                const options = { gap: 24, padding: 16, headerHeight: 40, labelHeight: 30, emptyWidth: 180 };
+                const box = { x: 200, y: 80, width: 1400, height: 900 };
+                for (const counts of [[1], [2, 2, 2], [7, 1], [1, 0, 12, 3], [8, 0, 0, 1], [0, 0, 0], [30], [1, 1, 1, 1, 1, 1, 1, 1, 1]]) {
+                    let id = 0;
+                    const groups = counts.map((count, key) => ({ key: key, windows: Array.from({ length: count }, () => {
+                        ++id;
+                        return { id: "w" + id, width: 300 + id * 137 % 1500, height: 200 + id * 91 % 900 };
+                    }) }));
+                    const placed = placeGroups(groups, box, options);
+                    const all = [];
+                    groups.forEach((group, index) => {
+                        const frame = placed.frames[index];
+                        for (const win of group.windows) {
+                            const r = placed.rects[win.id];
+                            if (!r) { found.push(counts + ": missing " + win.id); continue; }
+                            if (r.x < frame.x || r.y < frame.y + options.headerHeight - 0.01
+                                || r.x + r.width > frame.x + frame.width + 0.01
+                                || r.y + r.height + options.labelHeight > frame.y + frame.height + 0.01)
+                                found.push(counts + ": outside " + win.id);
+                            if (Math.abs(r.width / r.height - win.width / win.height) > 0.01)
+                                found.push(counts + ": distorted " + win.id);
+                            if (r.width > win.width + 0.01) found.push(counts + ": enlarged " + win.id);
+                            for (const o of all)
+                                if (r.x < o.x + o.width && o.x < r.x + r.width && r.y < o.y + o.height && o.y < r.y + r.height)
+                                    found.push(counts + ": overlap " + win.id);
+                            all.push(r);
+                        }
+                        // Empty groups stay wide enough to drop a window on, but leave the room to the others.
+                        if (group.windows.length === 0 && counts.some(count => count > 0)
+                            && Math.abs(frame.width - options.emptyWidth) > 0.01)
+                            found.push(counts + ": empty group is " + frame.width + " wide");
+                        if (frame.x + frame.width > box.x + box.width + 0.01 || frame.y + frame.height > box.y + box.height + 0.01)
+                            found.push(counts + ": frame outside");
+                    });
+                }
+                return found.join("; ");
+            })())"));
+        QVERIFY2(!problems.isError(), qPrintable(problems.toString()));
+        QCOMPARE(problems.toString(), QString());
+
+        const auto eval = [&js](const char* code) { return js.evaluate(QString::fromUtf8(code)).toString(); };
+        QCOMPARE(eval("Object.keys(placeGroups([], {x: 0, y: 0, width: 9, height: 9}, {gap: 1}).rects).length"),
+                 QStringLiteral("0"));
+        QCOMPARE(eval("appName('org.kde.kwrite', 'notes.txt \u2014 KWrite')"), QStringLiteral("KWrite"));
+        QCOMPARE(eval("appName('org.kde.dolphin.desktop', 'Home')"), QStringLiteral("Dolphin"));
+        QCOMPARE(eval("matches('Notes - KWrite', 'kwr  not')"), QStringLiteral("true"));
+        QCOMPARE(eval("matches('Notes - KWrite', 'kate')"), QStringLiteral("false"));
+
+        js.evaluate(
+            QStringLiteral("var grid = {a: {x: 0, y: 0, width: 9, height: 9}, b: {x: 20, y: 1, width: 9, height: 9},"
+                           "c: {x: 0, y: 20, width: 9, height: 9}}; var ids = ['a', 'b', 'c'];"));
+        QCOMPARE(eval("neighbour(grid, ids, 'a', 1, 0)"), QStringLiteral("b"));
+        QCOMPARE(eval("neighbour(grid, ids, 'a', 0, 1)"), QStringLiteral("c"));
+        QCOMPARE(eval("neighbour(grid, ids, 'a', -1, 0)"), QStringLiteral("a"));
+        QCOMPARE(eval("neighbour(grid, ids, '', 0, 1)"), QStringLiteral("a"));
+    }
+
+    void overviewSettingsRoundTripAndIgnoreBadValues() {
+        QTemporaryDir root;
+        const QString kwinRc = root.filePath(QStringLiteral("kwinrc"));
+        const PlasmaQoL::OverviewSettings defaults = PlasmaQoL::OverviewEffect::readSettings(kwinRc);
+        QCOMPARE(defaults, PlasmaQoL::OverviewSettings());
+
+        const PlasmaQoL::OverviewSettings changed = defaults.with({
+            {QStringLiteral("barEdge"), QStringLiteral("bottom")},
+            {QStringLiteral("barSize"), 9999},
+            {QStringLiteral("groupBy"), QStringLiteral("app")},
+            {QStringLiteral("background"), QStringLiteral("../../evil")},
+            {QStringLiteral("showSearch"), false},
+            {QStringLiteral("allMonitors"), true},
+            {QStringLiteral("screenEdge"), 3},
+            {QStringLiteral("unknown"), 1},
+        });
+        QCOMPARE(changed.barEdge, QStringLiteral("bottom"));
+        QCOMPARE(changed.barSize, 320);
+        QCOMPARE(changed.background, QStringLiteral("blur"));
+        QCOMPARE(changed.showSearch, false);
+        QCOMPARE(changed.allMonitors, true);
+        QCOMPARE(changed.screenEdge, 3);
+        QVERIFY(PlasmaQoL::OverviewEffect::writeSettings(kwinRc, changed));
+        QCOMPARE(PlasmaQoL::OverviewEffect::readSettings(kwinRc), changed);
+    }
+
+    void overviewReplacesPlasmasAndGivesItBack_data() {
+        QTest::addColumn<QString>("plasmaEdge"); // Raw entry, null = none
+        QTest::addColumn<int>("edge");
+        QTest::newRow("Plasma's default corner") << QString() << 7;
+        QTest::newRow("another corner") << QStringLiteral("3") << 3;
+        QTest::newRow("switched off") << QStringLiteral("9") << -1;
+    }
+
+    void overviewReplacesPlasmasAndGivesItBack() {
+        QFETCH(QString, plasmaEdge);
+        QFETCH(int, edge);
+        QTemporaryDir root;
+        const QString kwinRc = root.filePath(QStringLiteral("kwinrc"));
+        const auto plasmaEntry = [&kwinRc] { return PlasmaQoL::OverviewEffect::readPlasmaScreenEdge(kwinRc); };
+        if (!plasmaEdge.isNull()) {
+            KConfig cfg(kwinRc, KConfig::SimpleConfig);
+            cfg.group(QStringLiteral("Effect-overview")).writeEntry("BorderActivate", plasmaEdge);
+        }
+        const auto makeModule = [&] {
+            return std::make_unique<PlasmaQoL::DesktopGridModule>(
+                nullptr, kwinRc, root.filePath(QStringLiteral("profiles.json")), false);
+        };
+
+        auto mod = makeModule();
+        QVERIFY(!mod->overviewEnabled());
+        QCOMPARE(mod->overviewSettings().value(QStringLiteral("screenEdge")).toInt(), edge);
+        QVERIFY(!mod->snapshot().contains(QStringLiteral("overview")));
+
+        // Plasma's own setting, so it is saved with or without our overview and stays when ours is given back.
+        QVERIFY(!KConfig(kwinRc, KConfig::SimpleConfig).hasGroup(QStringLiteral("Windows")));
+        QVERIFY(mod->updateViewportSettings({{QStringLiteral("desktopsPerMonitor"), true}}));
+        QVERIFY(KConfig(kwinRc, KConfig::SimpleConfig)
+                    .group(QStringLiteral("Windows"))
+                    .readEntry("PerOutputVirtualDesktops", false));
+
+        QVariantMap design = mod->overviewSettings();
+        design.insert(QStringLiteral("barEdge"), QStringLiteral("right"));
+        QVERIFY(mod->applyOverview(design));
+        QVERIFY(mod->overviewEnabled());
+        QVERIFY(PlasmaQoL::OverviewEffect::isUpToDate(root.filePath(QStringLiteral("kwin-effects"))));
+        QCOMPARE(plasmaEntry(), QStringLiteral("9"));
+
+        // Still there after a restart, and an outdated copy of the effect is replaced.
+        QFile effect(root.filePath(QStringLiteral("kwin-effects/plasmaqol-overview/contents/ui/main.qml")));
+        QVERIFY(effect.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        effect.close();
+        mod = makeModule();
+        QVERIFY(mod->overviewEnabled());
+        QVERIFY(PlasmaQoL::OverviewEffect::isUpToDate(root.filePath(QStringLiteral("kwin-effects"))));
+        QCOMPARE(mod->overviewSettings(), design);
+
+        // Changing the design again must not forget what Plasma had.
+        design.insert(QStringLiteral("gap"), 40);
+        QVERIFY(mod->applyOverview(design));
+        const QJsonObject snapshot = mod->snapshot();
+        QCOMPARE(
+            snapshot.value(QStringLiteral("viewport")).toObject().value(QStringLiteral("overviewScreenEdge")).toInt(),
+            edge);
+        QVERIFY(mod->restorePlasmaOverview());
+        QVERIFY(!mod->overviewEnabled());
+        QCOMPARE(plasmaEntry(), plasmaEdge);
+        QCOMPARE(plasmaEntry().isNull(), plasmaEdge.isNull());
+        QCOMPARE(mod->overviewSettings().value(QStringLiteral("barEdge")).toString(), QStringLiteral("right"));
+
+        // Switched off in System Settings: Plasma's Overview is still without its screen edge at that point.
+        const auto switchOffElsewhere = [&] {
+            KConfig cfg(kwinRc, KConfig::SimpleConfig);
+            cfg.group(QStringLiteral("Plugins")).writeEntry("plasmaqol-overviewEnabled", false);
+            cfg.sync();
+            mod = makeModule();
+        };
+        QVERIFY(mod->applyOverview(design));
+        switchOffElsewhere();
+        QVERIFY(!mod->overviewEnabled());
+        QVERIFY(mod->applyOverview(design));
+        QVERIFY(mod->restorePlasmaOverview());
+        QCOMPARE(plasmaEntry(), plasmaEdge);
+
+        // An edge that was chosen in the meantime counts more than the remembered one.
+        QVERIFY(mod->applyOverview(design));
+        switchOffElsewhere();
+        QVERIFY(
+            PlasmaQoL::OverviewEffect::writeEnabled(kwinRc, false, {.keys = {}, .screenEdge = QStringLiteral("3")}));
+        QVERIFY(mod->applyOverview(design));
+        QVERIFY(mod->restorePlasmaOverview());
+        QCOMPARE(plasmaEntry(), QStringLiteral("3"));
+
+        // Restore on another PC, and once more on the same one.
+        QTemporaryDir other;
+        PlasmaQoL::DesktopGridModule target(nullptr, other.filePath(QStringLiteral("kwinrc")),
+                                            other.filePath(QStringLiteral("profiles.json")), false);
+        for (int i = 0; i < 2; ++i) {
+            const QVariantMap result = target.restoreSnapshot(snapshot);
+            QVERIFY2(result.value(QStringLiteral("ok")).toBool(),
+                     qPrintable(result.value(QStringLiteral("error")).toString()));
+            QVERIFY(target.overviewEnabled());
+            QCOMPARE(target.overviewSettings(), design);
+            QVERIFY(target.viewportSettings().value(QStringLiteral("desktopsPerMonitor")).toBool());
+        }
+        QVERIFY(target.restorePlasmaOverview());
+        QCOMPARE(target.viewportSettings().value(QStringLiteral("overviewScreenEdge")).toInt(), edge);
     }
 };
 

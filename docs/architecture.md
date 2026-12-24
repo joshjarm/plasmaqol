@@ -1,6 +1,6 @@
 # PlasmaQoL Architecture
 
-Version 1.3.0 includes seven modules. Desktop Grid, Quick Tiling and Easy Resize share one backend, giving the sidebar nine registered sections. The shell also hosts Settings and About.
+PlasmaQoL has seven modules. Desktop Overview, Alt+Tab, Quick Tiling and Easy Resize share one backend, giving the sidebar ten registered sections. The shell also hosts Settings and About.
 
 ## System overview
 
@@ -82,13 +82,20 @@ Desktop features that must react inside the compositor are generated as KWin 6 p
 | `scripts/plasmaqol-easy-snap` | `DesktopGridIO` | QML overlay for snapping by dragging without Shift |
 | `scripts/plasmaqol-app-shortcuts` | `LocalShortcutsIO` | Run a command only while its target app is focused |
 | `tabbox/plasmaqol_custom` | `DesktopGridIO` | Custom Alt+Tab layout |
+| `effects/plasmaqol-overview` | `OverviewEffect` | The overview that replaces Plasma's |
 
 KWin scripts cannot start processes. An app-specific shortcut therefore asks `kglobalaccel` to launch a matching `net.local.plasmaqol-scoped-*.desktop` entry. These entries live in `~/.local/share/kglobalaccel`, because KDE loads that folder at every login even for entries without a key. It skips files marked `NoDisplay`.
 
-`KWinSession` applies changes to the running session. Four KWin behaviors shape it:
+The overview is the only one that is not generated. Its files are in `src/modules/desktopgrid/overview`, and its settings are in `[Effect-plasmaqol-overview]` in `kwinrc`. Window placement is plain JavaScript without KWin types (`contents/code/layout.js`), so the settings page uses the same code for its preview and the tests can run it directly.
+
+When the overview is switched on, `DesktopGridModule` saves the keys and screen edge of Plasma's Overview in `~/.config/plasmaqol/plasma-overview.json`, clears them, loads the effect and gives it the same keys. This order matters, because KDE does not assign a key that is still in use. If KWin cannot load the effect, everything is put back. The file is deleted once Plasma has its keys again, so it also shows that they still have to be returned after someone switches the effect off in System Settings.
+
+`KWinSession` applies changes to the running session. Six KWin behaviors shape it:
 
 - **Saved keys win:** The key passed to `registerShortcut` is only a default. KDE prefers the key it saved for the same action, so old actions are unregistered before a script is loaded again.
 - **QML is cached:** KWin keeps one QML engine, which remembers every file and folder it has loaded from. Changed QML is therefore loaded from a copy in a new folder under `$XDG_RUNTIME_DIR`.
+- **New effects take a moment:** For about 20 seconds after it starts, KWin does not notice newly installed effects. An updated effect is loaded at the next login.
+- **One full-screen effect at a time:** While the desktop switch animation plays, KWin does not show another effect, but still reports it as visible. The overview checks whether its screens were created and tries again until the animation is over.
 - **Tiles are read at startup:** KWin reads `[Tiling]` in `kwinrc` only when it starts. A one-off script changes the tiles of the running session, and the file covers the next login.
 - **Tiles have a minimum size:** When KWin reads `[Tiling]`, it widens every tile below 15% of the screen. The layout designer keeps to the same limit.
 
@@ -98,6 +105,6 @@ KWin scripts cannot start processes. An app-specific shortcut therefore asks `kg
 - **No waking sleeping NAS drives:** `statvfs()` is strictly gated on a share being confirmed mounted as `cifs`/`smb3` in `/proc/self/mountinfo` — never called on `autofs` / `Ready` automount points.
 - **Direct mDNS + WS-Discovery + `smbclient`:** Using `KF6::DNSSD` + `KDSoap::WSDiscoveryClient` preserves server IP addresses and `mDNS` / `WS-Discovery` source tags, while `smbclient` (credentials via `0600` temp file) exposes negotiated SMB dialect, signing status, share descriptions, and `NT_STATUS_*` errors without triggering `KPasswdServer`.
 - **Kernel + unit journal correlation:** `JournalReader` merges `journalctl -u <unit>` with `journalctl -k -g CIFS` within ±3 seconds of mount attempts so `ErrorDecoder` can distinguish `STATUS_LOGON_FAILURE` from `STATUS_ACCESS_DENIED`.
-- **Snapshots describe a setup, not a PC:** Desktop Grid, Shortcuts and Start Menu each provide `snapshot()` and `restoreSnapshot()`. IDs that differ between PCs are replaced: a snap layout refers to its virtual desktop by position, not by KWin's UUID. New sections are added next to the old ones under the same `schemaVersion`, so older versions ignore them, and a missing section changes nothing.
+- **Snapshots describe a setup, not a PC:** Desktop Overview, Shortcuts and Start Menu each provide `snapshot()` and `restoreSnapshot()`. IDs that differ between PCs are replaced: a snap layout refers to its virtual desktop by position, not by KWin's UUID. New sections are added next to the old ones under the same `schemaVersion`, so older versions ignore them, and a missing section changes nothing.
 - **Snapshots are untrusted input:** Anything in a snapshot that becomes a file name is checked first, and a custom command can only replace a file that is a custom command itself.
 - **Self-contained Bazzite binaries:** Static internal libraries + compiled QML modules allow building inside a matching Fedora distrobox and executing directly on the Fedora Atomic host with zero host layering.

@@ -78,7 +78,7 @@ QString moduleDisplayName(const QString& moduleId) {
         return i18n("Network Shares");
     }
     if (moduleId == QLatin1StringView("desktopgrid")) {
-        return i18n("Desktop Grid Hub");
+        return i18n("Desktop Overview & Tiling");
     }
     if (moduleId == QLatin1StringView("shortcuts")) {
         return i18n("Shortcuts Hub");

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Category": "Window Management",
+        "Description": "The Meta+W screen designed in PlasmaQoL",
+        "EnabledByDefault": false,
+        "Id": "plasmaqol-overview",
+        "License": "GPL-3.0-or-later",
+        "Name": "PlasmaQoL Desktop Overview",
+        "Version": "1.0"
+    },
+    "X-KDE-Ordering": 60,
+    "X-Plasma-API": "declarativescript"
+}

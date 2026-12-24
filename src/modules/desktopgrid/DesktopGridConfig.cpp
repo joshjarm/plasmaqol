@@ -744,11 +744,11 @@ DesktopGridImportResult DesktopGridIO::parseProfilesJson(const QByteArray& jsonB
 
     const QJsonObject root = doc.object();
     if (root.value(QStringLiteral("format")).toString() != QLatin1StringView(kFormatId)) {
-        result.errorMessage = i18n("This file is not a PlasmaQoL Desktop Grid profile export.");
+        result.errorMessage = i18n("This file does not contain PlasmaQoL desktop setups.");
         return result;
     }
     if (root.value(QStringLiteral("version")).toInt() != kSchemaVersion) {
-        result.errorMessage = i18n("Unsupported Desktop Grid export version.");
+        result.errorMessage = i18n("These desktop setups were exported by an unsupported version.");
         return result;
     }
 
@@ -1082,6 +1082,9 @@ DesktopViewportSettings DesktopGridIO::readViewportSettings(const QString& kwinR
             s.overviewScreenEdge = (ok && parsed >= 0 && parsed <= 7) ? parsed : -1;
         }
 
+        s.desktopsPerMonitor =
+            cfg.group(QStringLiteral("Windows")).readEntry(QStringLiteral("PerOutputVirtualDesktops"), false);
+
         const KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
         const bool slideOn = plugins.readEntry(QStringLiteral("slideEnabled"), true);
         const bool fadeOn = plugins.readEntry(QStringLiteral("fadedesktopEnabled"), false);
@@ -1208,6 +1211,8 @@ bool DesktopGridIO::writeViewportSettings(const QString& kwinRcPath, const QStri
     put(overview, "IgnoreMinimized", old.overviewIgnoreMinimized, settings.overviewIgnoreMinimized);
     const auto edgeCode = [](int edge) { return edge >= 0 && edge <= 7 ? edge : 9; }; // 9 = ElectricNone
     put(overview, "BorderActivate", edgeCode(old.overviewScreenEdge), edgeCode(settings.overviewScreenEdge));
+
+    put(QStringLiteral("Windows"), "PerOutputVirtualDesktops", old.desktopsPerMonitor, settings.desktopsPerMonitor);
 
     if (old.switchAnimation != settings.switchAnimation) {
         KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));

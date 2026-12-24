@@ -147,12 +147,20 @@ DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPat
                                                        : profFi.dir().filePath(QStringLiteral("kwin-scripts"));
     m_kwinTabBoxDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/tabbox"))
                                                       : profFi.dir().filePath(QStringLiteral("kwin-tabbox"));
+    m_kwinEffectsDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/effects"))
+                                                       : profFi.dir().filePath(QStringLiteral("kwin-effects"));
+    m_overviewTriggersPath = profFi.dir().filePath(QStringLiteral("plasma-overview.json"));
     m_resizePresets = DesktopGridIO::loadResizePresets(m_resizePresetsPath);
     rebuildResizePresetsVariantList();
     m_customSnapLayouts = DesktopGridIO::loadCustomSnapLayouts(m_snapLayoutsPath);
     rebuildCustomSnapLayoutsVariantList();
     m_snapAssignments = DesktopGridIO::loadSnapAssignments(m_snapAssignmentsPath);
     m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    readOverview();
+    // KWin loads a new version of the effect at the next login.
+    if (m_overviewEnabled && !OverviewEffect::isUpToDate(m_kwinEffectsDir)) {
+        OverviewEffect::install(m_kwinEffectsDir);
+    }
 
     if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(guiApp, &QGuiApplication::screenAdded, this, &DesktopGridModule::rebuildMonitorsVariantList);
@@ -356,8 +364,16 @@ void DesktopGridModule::refresh() {
         m_registry->setBadgeCount(QStringLiteral("easy-resize"), resizePresetCount());
     }
 
+    // The effect can also be switched off in System Settings.
+    const OverviewSettings oldOverview = m_overview;
+    const bool wasEnabled = m_overviewEnabled;
+    readOverview();
+
     Q_EMIT stateChanged();
     Q_EMIT viewportSettingsChanged();
+    if (wasEnabled != m_overviewEnabled || oldOverview != m_overview) {
+        Q_EMIT overviewChanged();
+    }
 }
 
 bool DesktopGridModule::setRows(int rows) {
@@ -833,7 +849,7 @@ bool DesktopGridModule::saveCurrentAsProfile(const QString& profileName) {
 
     rebuildProfilesVariantList();
     Q_EMIT profilesChanged();
-    Q_EMIT statusBannerRequested(i18n("Saved Desktop Grid profile \"%1\".", clean), false);
+    Q_EMIT statusBannerRequested(i18n("Saved the desktop setup \"%1\".", clean), false);
     return true;
 }
 
@@ -889,7 +905,7 @@ bool DesktopGridModule::applyProfile(const QString& profileId) {
     }
 
     refresh();
-    Q_EMIT statusBannerRequested(i18n("Applied Desktop Grid profile \"%1\".", prof.name), false);
+    Q_EMIT statusBannerRequested(i18n("Switched to the desktop setup \"%1\".", prof.name), false);
     return true;
 }
 
@@ -907,7 +923,7 @@ bool DesktopGridModule::deleteProfile(const QString& profileId) {
 
     rebuildProfilesVariantList();
     Q_EMIT profilesChanged();
-    Q_EMIT statusBannerRequested(i18n("Deleted Desktop Grid profile."), false);
+    Q_EMIT statusBannerRequested(i18n("Deleted the desktop setup."), false);
     return true;
 }
 
@@ -981,7 +997,14 @@ QJsonObject DesktopGridModule::snapshot() const {
     if (hasOwnResizePresets()) {
         out.insert(QStringLiteral("resizePresets"), DesktopGridIO::resizePresetsToJson(m_resizePresets));
     }
-    out.insert(QStringLiteral("viewport"), QJsonObject::fromVariantMap(viewportSettings()));
+    QJsonObject viewport = QJsonObject::fromVariantMap(viewportSettings());
+    if (m_overviewEnabled) {
+        // Plasma's Overview has no screen edge right now, but it gets this one back.
+        const PlasmaOverviewTriggers plasma = OverviewEffect::loadTriggers(m_overviewTriggersPath);
+        viewport.insert(QStringLiteral("overviewScreenEdge"), OverviewEffect::screenEdgeFromPlasma(plasma.screenEdge));
+        out.insert(QStringLiteral("overview"), QJsonObject::fromVariantMap(overviewSettings()));
+    }
+    out.insert(QStringLiteral("viewport"), viewport);
     return out;
 }
 
@@ -1026,7 +1049,10 @@ QVariantMap DesktopGridModule::restoreSnapshot(const QJsonObject& snapshot) {
     }
 
     // Easy Snap comes last, because its KWin script is generated from the applied layouts.
-    const QJsonObject viewport = snapshot.value(QStringLiteral("viewport")).toObject();
+    QJsonObject viewport = snapshot.value(QStringLiteral("viewport")).toObject();
+    if (m_overviewEnabled) {
+        viewport.remove(QStringLiteral("overviewScreenEdge")); // It belongs to our overview at the moment
+    }
     const QJsonObject current = QJsonObject::fromVariantMap(viewportSettings());
     QVariantMap changes;
     for (auto it = viewport.begin(); it != viewport.end(); ++it) {
@@ -1038,6 +1064,10 @@ QVariantMap DesktopGridModule::restoreSnapshot(const QJsonObject& snapshot) {
     }
     if (!changes.isEmpty()) {
         updateViewportSettings(changes);
+    }
+    const QJsonObject overview = snapshot.value(QStringLiteral("overview")).toObject();
+    if (!overview.isEmpty()) {
+        applyOverview(overview.toVariantMap());
     }
 
     if (snapshot.value(QStringLiteral("tilePadding")).isDouble()) {
@@ -1221,6 +1251,7 @@ QVariantMap DesktopGridModule::viewportSettings() const {
         {QStringLiteral("overviewLayoutMode"), m_viewport.overviewLayoutMode},
         {QStringLiteral("overviewIgnoreMinimized"), m_viewport.overviewIgnoreMinimized},
         {QStringLiteral("overviewScreenEdge"), m_viewport.overviewScreenEdge},
+        {QStringLiteral("desktopsPerMonitor"), m_viewport.desktopsPerMonitor},
         {QStringLiteral("switchAnimation"), m_viewport.switchAnimation},
         {QStringLiteral("slideHorizontalGap"), m_viewport.slideHorizontalGap},
         {QStringLiteral("slideVerticalGap"), m_viewport.slideVerticalGap},
@@ -1263,6 +1294,9 @@ bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
     }
     if (updates.contains(QStringLiteral("overviewScreenEdge"))) {
         next.overviewScreenEdge = updates.value(QStringLiteral("overviewScreenEdge")).toInt();
+    }
+    if (updates.contains(QStringLiteral("desktopsPerMonitor"))) {
+        next.desktopsPerMonitor = updates.value(QStringLiteral("desktopsPerMonitor")).toBool();
     }
     if (updates.contains(QStringLiteral("switchAnimation"))) {
         next.switchAnimation = updates.value(QStringLiteral("switchAnimation")).toString().trimmed();
@@ -1392,7 +1426,114 @@ bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
     m_viewport = std::move(next);
     reconfigureKWin();
     Q_EMIT viewportSettingsChanged();
-    Q_EMIT statusBannerRequested(i18n("Updated Plasma viewport & switcher settings and reloaded KWin."), false);
+    Q_EMIT statusBannerRequested(i18n("Your settings are applied."), false);
+    return true;
+}
+
+void DesktopGridModule::readOverview() {
+    m_overviewEnabled = OverviewEffect::isEnabled(m_kwinRcPath) && OverviewEffect::isInstalled(m_kwinEffectsDir);
+    m_overview = OverviewEffect::readSettings(m_kwinRcPath);
+    if (!m_overviewEnabled) {
+        m_overview.screenEdge =
+            OverviewEffect::screenEdgeFromPlasma(OverviewEffect::readPlasmaScreenEdge(m_kwinRcPath));
+    }
+}
+
+bool DesktopGridModule::applyOverview(const QVariantMap& settings) {
+    const QString pluginId = QString::fromLatin1(OverviewEffect::kPluginId);
+    const OverviewSettings next = m_overview.with(settings);
+    QString err;
+    const auto fail = [this](const QString& message) {
+        Q_EMIT statusBannerRequested(message, true);
+        return false;
+    };
+
+    if (!OverviewEffect::writeSettings(m_kwinRcPath, next, &err)) {
+        return fail(err);
+    }
+    if (m_overviewEnabled) {
+        m_overview = next;
+        if (m_useDbus) {
+            KWinSession::reconfigureEffect(pluginId);
+        }
+        Q_EMIT overviewChanged();
+        Q_EMIT statusBannerRequested(i18n("Your overview is updated."), false);
+        return true;
+    }
+
+    const QString plasmaAction = QString::fromLatin1(OverviewEffect::kPlasmaActionId);
+    const QString action = QString::fromLatin1(OverviewEffect::kActionId);
+    PlasmaOverviewTriggers plasma;
+    plasma.screenEdge = OverviewEffect::readPlasmaScreenEdge(m_kwinRcPath);
+    if (m_useDbus) {
+        const std::optional<QStringList> keys = KWinSession::shortcutKeys(plasmaAction);
+        if (!keys) {
+            return fail(i18n("Could not read the shortcut of Plasma's Overview."));
+        }
+        plasma.keys = *keys;
+    }
+    plasma = OverviewEffect::withHeldTriggers(plasma, m_overviewTriggersPath);
+    if (!OverviewEffect::install(m_kwinEffectsDir, &err) ||
+        !OverviewEffect::saveTriggers(m_overviewTriggersPath, plasma, &err) ||
+        !OverviewEffect::writeEnabled(m_kwinRcPath, true, plasma, &err)) {
+        releaseOverview(plasma, nullptr);
+        return fail(err);
+    }
+
+    if (m_useDbus) {
+        // KDE refuses a key that is still in use, so Plasma's Overview has to let go of it first.
+        KWinSession::setShortcutKeys(plasmaAction, {});
+        KWinSession::reconfigureEffect(QStringLiteral("overview"));
+        KWinSession::forgetShortcuts(action);
+        if (!KWinSession::loadEffect(pluginId) || !KWinSession::setShortcutKeys(action, plasma.keys)) {
+            releaseOverview(plasma, nullptr);
+            // During its first 20 seconds KWin does not notice newly installed effects.
+            return fail(i18n("KWin could not load the new overview, so Plasma's Overview stays in place. If you have "
+                             "only just logged in, try again in half a minute."));
+        }
+    }
+
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    m_overviewEnabled = true;
+    m_overview = next;
+    Q_EMIT viewportSettingsChanged();
+    Q_EMIT overviewChanged();
+    Q_EMIT statusBannerRequested(plasma.keys.isEmpty()
+                                     ? i18n("Your overview is ready. Give it a key on the Shortcuts page.")
+                                     : i18n("Your overview is ready. Press %1 to open it.", plasma.keys.first()),
+                                 false);
+    return true;
+}
+
+bool DesktopGridModule::releaseOverview(const PlasmaOverviewTriggers& plasma, QString* errorOut) {
+    const bool ok = OverviewEffect::writeEnabled(m_kwinRcPath, false, plasma, errorOut);
+    bool keysReturned = true;
+    if (m_useDbus) {
+        KWinSession::unloadEffect(QString::fromLatin1(OverviewEffect::kPluginId));
+        KWinSession::forgetShortcuts(QString::fromLatin1(OverviewEffect::kActionId));
+        keysReturned = KWinSession::setShortcutKeys(QString::fromLatin1(OverviewEffect::kPlasmaActionId), plasma.keys);
+        KWinSession::reconfigureEffect(QStringLiteral("overview"));
+    }
+    if (ok && keysReturned) {
+        QFile::remove(m_overviewTriggersPath);
+    }
+    return ok;
+}
+
+bool DesktopGridModule::restorePlasmaOverview() {
+    if (!m_overviewEnabled) {
+        return true;
+    }
+    QString err;
+    if (!releaseOverview(OverviewEffect::loadTriggers(m_overviewTriggersPath), &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    readOverview();
+    Q_EMIT viewportSettingsChanged();
+    Q_EMIT overviewChanged();
+    Q_EMIT statusBannerRequested(i18n("Plasma's own Overview is back. Your design is kept for next time."), false);
     return true;
 }
 

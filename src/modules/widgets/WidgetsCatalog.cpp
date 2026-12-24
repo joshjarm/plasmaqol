@@ -257,9 +257,13 @@ PlasmoidItem {
 
         PlasmaComponents.Button {
             Layout.fillWidth: true
-            text: i18n("Toggle Plasma Overview")
+            text: i18n("Open Overview")
             icon.name: "view-grid-symbolic"
-            onClicked: execSource.connectSource("qdbus-qt6 org.kde.kglobalaccel /component/kwin invokeShortcut Overview")
+            // The PlasmaQoL overview if it is in use, otherwise Plasma's
+            onClicked: execSource.connectSource(
+                "if [ \"$(qdbus-qt6 org.kde.KWin /Effects isEffectLoaded plasmaqol-overview)\" = true ]; "
+                + "then a='PlasmaQoL Overview'; else a=Overview; fi; "
+                + "qdbus-qt6 org.kde.kglobalaccel /component/kwin invokeShortcut \"$a\"")
         }
 
         RowLayout {
@@ -267,7 +271,7 @@ PlasmoidItem {
             spacing: 4
             PlasmaComponents.Button {
                 Layout.fillWidth: true
-                text: i18n("Desktop Grid")
+                text: i18n("Customize")
                 onClicked: execSource.connectSource("plasmaqol --section desktop-grid")
             }
             PlasmaComponents.Button {
@@ -315,7 +319,7 @@ PlasmoidItem {
 
     readonly property var modules: [
         { id: "shares", label: i18n("Network Shares"), icon: "network-server-symbolic" },
-        { id: "desktop-grid", label: i18n("Desktop Grid"), icon: "view-grid-symbolic" },
+        { id: "desktop-grid", label: i18n("Desktop Overview"), icon: "view-grid-symbolic" },
         { id: "quick-tiling", label: i18n("Quick Tiling & Snap Zones"), icon: "view-split-left-right" },
         { id: "easy-resize", label: i18n("Easy Window Resize"), icon: "transform-scale-symbolic" },
         { id: "start-menu", label: i18n("Start Menu"), icon: "view-list-details-symbolic" },
@@ -375,7 +379,7 @@ QVector<CompanionWidgetSpec> builtInSpecs() {
     grid.id = QStringLiteral("io.github.joshjarm.plasmaqol.grid.widget");
     grid.name = i18n("PlasmaQoL Desktop Grid");
     grid.description =
-        i18n("Compact panel trigger for Plasma Overview, Desktop Grid Hub, and per-app Title Bar rules.");
+        i18n("Compact panel trigger for Plasma Overview, virtual desktops, and per-app Title Bar rules.");
     grid.iconName = QStringLiteral("view-grid-symbolic");
     grid.category = QStringLiteral("Windows and Tasks");
     grid.version = QStringLiteral(PLASMAQOL_VERSION);

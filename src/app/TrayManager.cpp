@@ -132,12 +132,12 @@ void TrayManager::rebuildMenu() {
 
     m_menu->addSeparator();
 
-    // Multi-module quick actions: Desktop Grid profiles, Konsole profiles, Borderless Maximized toggle
+    // Multi-module quick actions: desktop setups, Konsole profiles, Borderless Maximized toggle
     if (m_modules.desktopGrid != nullptr) {
         const QVariantList profiles = m_modules.desktopGrid->profiles();
         if (!profiles.isEmpty()) {
             auto* gridMenu = m_menu->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-virtualdesktops")),
-                                             i18n("Desktop Grid Profiles"));
+                                             i18n("Desktop Setups"));
             for (const QVariant& pVar : profiles) {
                 const QVariantMap p = pVar.toMap();
                 const QString id = p.value(QStringLiteral("id")).toString();

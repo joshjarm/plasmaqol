@@ -12,6 +12,7 @@
 #include <QVector>
 
 #include "DesktopGridConfig.h"
+#include "OverviewEffect.h"
 
 namespace PlasmaQoL {
 
@@ -34,6 +35,8 @@ class DesktopGridModule : public QObject {
     Q_PROPERTY(QVariantList resizePresets READ resizePresets NOTIFY resizePresetsChanged)
     Q_PROPERTY(int resizePresetCount READ resizePresetCount NOTIFY resizePresetsChanged)
     Q_PROPERTY(QVariantMap viewportSettings READ viewportSettings NOTIFY viewportSettingsChanged)
+    Q_PROPERTY(QVariantMap overviewSettings READ overviewSettings NOTIFY overviewChanged)
+    Q_PROPERTY(bool overviewEnabled READ overviewEnabled NOTIFY overviewChanged)
     Q_PROPERTY(QVariantList customSnapLayouts READ customSnapLayouts NOTIFY customSnapLayoutsChanged)
     Q_PROPERTY(QVariantList monitors READ monitors NOTIFY monitorsChanged)
     Q_PROPERTY(bool capturingWindow READ capturingWindow NOTIFY capturingWindowChanged)
@@ -57,6 +60,8 @@ class DesktopGridModule : public QObject {
     QVariantList resizePresets() const { return m_resizePresetsVariant; }
     int resizePresetCount() const { return static_cast<int>(m_resizePresets.size()); }
     QVariantMap viewportSettings() const;
+    QVariantMap overviewSettings() const { return m_overview.toVariantMap(); }
+    bool overviewEnabled() const { return m_overviewEnabled; }
     QVariantList customSnapLayouts() const { return m_customSnapLayoutsVariant; }
     QVariantList monitors() const { return m_monitorsVariant; }
     bool capturingWindow() const { return m_capturingWindow; }
@@ -93,6 +98,12 @@ class DesktopGridModule : public QObject {
     // Overview, Desktop Switcher, Alt+Tab TabBox, and Virtual Desktop Strip viewport controls
     Q_INVOKABLE bool updateViewportSettings(const QVariantMap& updates);
 
+    // The PlasmaQoL overview, which takes the place of Plasma's own Overview
+    /// Save the given settings and make the PlasmaQoL overview open with the keys and screen edge of Plasma's.
+    Q_INVOKABLE bool applyOverview(const QVariantMap& settings);
+    /// Give the keys and screen edge back to Plasma's Overview.
+    Q_INVOKABLE bool restorePlasmaOverview();
+
     // Quick Tiling & Custom Snap Zone Designer
     Q_INVOKABLE QString tilesJsonForPreset(const QString& presetId) const;
     Q_INVOKABLE QVariantList previewSnapZones(const QString& tilesJson) const;
@@ -115,6 +126,7 @@ class DesktopGridModule : public QObject {
     void profilesChanged();
     void resizePresetsChanged();
     void viewportSettingsChanged();
+    void overviewChanged();
     void customSnapLayoutsChanged();
     void monitorsChanged();
     void capturingWindowChanged();
@@ -141,6 +153,11 @@ class DesktopGridModule : public QObject {
     /// Until they are saved or applied, the resize presets are only built-in suggestions without active hotkeys.
     bool hasOwnResizePresets() const;
 
+    /// Read the overview state again; before the first use it suggests the screen edge Plasma's Overview has.
+    void readOverview();
+    /// Undo a takeover: unload our effect and return keys and screen edge to Plasma's Overview.
+    bool releaseOverview(const PlasmaOverviewTriggers& plasma, QString* errorOut);
+
     QStringList desktopIds() const;
     /// The applied layouts for use on another PC, with desktop positions in place of UUIDs, and the way back.
     /// The latter drops layouts for desktops that don't exist.
@@ -163,6 +180,8 @@ class DesktopGridModule : public QObject {
     QString m_desktopBarConfigPath;
     QString m_kwinScriptsDir;
     QString m_kwinTabBoxDir;
+    QString m_kwinEffectsDir;
+    QString m_overviewTriggersPath;
     bool m_useDbus = true;
     bool m_capturingWindow = false;
 
@@ -179,6 +198,8 @@ class DesktopGridModule : public QObject {
     QVariantList m_resizePresetsVariant;
 
     DesktopViewportSettings m_viewport;
+    OverviewSettings m_overview;
+    bool m_overviewEnabled = false;
     QVector<CustomSnapLayout> m_customSnapLayouts;
     QVariantList m_customSnapLayoutsVariant;
     QVector<SnapAssignment> m_snapAssignments;

@@ -93,6 +93,9 @@ struct DesktopViewportSettings {
     int overviewScreenEdge =
         7; // -1=None, 0=Top, 1=TopRight, 2=Right, 3=BottomRight, 4=Bottom, 5=BottomLeft, 6=Left, 7=TopLeft
 
+    // Whether every monitor switches desktops on its own ([Windows])
+    bool desktopsPerMonitor = false;
+
     // Virtual desktop switch animation & OSD ([Plugins], [Effect-slide], [Script-desktopchangeosd])
     QString switchAnimation = QStringLiteral("slide"); // "slide" | "fade" | "cube" | "none"
     int slideHorizontalGap = 45;
