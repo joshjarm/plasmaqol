@@ -24,6 +24,7 @@
 #include <KLocalizedQmlContext>
 #include <KLocalizedString>
 
+#include "ActivitiesModule.h"
 #include "AutostartManager.h"
 #include "DesktopGridModule.h"
 #include "KRunnerProvider.h"
@@ -48,6 +49,7 @@ Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_titlebarsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_terminalkeysPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_widgetsPlugin)
 Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_remotedesktopPlugin)
+Q_IMPORT_QML_PLUGIN(io_github_joshjarm_plasmaqol_activitiesPlugin)
 
 int main(int argc, char* argv[]) {
     KIconTheme::initTheme();
@@ -61,7 +63,7 @@ int main(int argc, char* argv[]) {
 
     KAboutData aboutData(QStringLiteral("plasmaqol"), i18n("PlasmaQoL"), QStringLiteral(PLASMAQOL_VERSION),
                          i18n("Quality-of-life suite for KDE Plasma 6"), KAboutLicense::GPL_V3, i18n("© 2026 Joshua J"),
-                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic) — complete 8-module desktop suite."),
+                         i18n("Built for KDE Plasma 6 on Bazzite (Fedora Atomic)."),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol"),
                          QStringLiteral("https://github.com/joshjarm/plasmaqol/issues"));
     aboutData.setOrganizationDomain(QByteArrayLiteral("joshjarm.github.io"));
@@ -82,7 +84,7 @@ int main(int argc, char* argv[]) {
     const QCommandLineOption minimizedOpt(QStringLiteral("minimized"),
                                           i18n("Start minimized to the system tray without showing the main window."));
     const QCommandLineOption exportBundleOpt(QStringLiteral("export-bundle"),
-                                             i18n("Export a full 8-module snapshot bundle to PATH and exit."),
+                                             i18n("Export a snapshot of all modules to PATH and exit."),
                                              QStringLiteral("path"));
     const QCommandLineOption importBundleOpt(
         QStringLiteral("import-bundle"), i18n("Restore user-space modules from a snapshot bundle at PATH and exit."),
@@ -96,7 +98,6 @@ int main(int argc, char* argv[]) {
     parser.process(app);
     aboutData.processCommandLine(&parser);
 
-    const QString initialSection = parser.value(sectionOpt);
     const QString screenshotPath = parser.value(screenshotOpt);
     const QString exportBundlePath = parser.value(exportBundleOpt);
     const QString importBundlePath = parser.value(importBundleOpt);
@@ -110,6 +111,11 @@ int main(int argc, char* argv[]) {
 
     PlasmaQoL::ModuleRegistry moduleRegistry;
     moduleRegistry.registerDefaultModules();
+    const auto knownSection = [&moduleRegistry](const QString& id) {
+        const bool known =
+            moduleRegistry.indexOf(id) >= 0 || id == QLatin1StringView("settings") || id == QLatin1StringView("about");
+        return known ? id : QStringLiteral("shares");
+    };
 
     PlasmaQoL::SettingsStore settingsStore;
 
@@ -137,6 +143,7 @@ int main(int argc, char* argv[]) {
     PlasmaQoL::TerminalKeysModule terminalKeysModule(&moduleRegistry);
     PlasmaQoL::WidgetsModule widgetsModule(&moduleRegistry);
     PlasmaQoL::RemoteDesktopModule remoteDesktopModule;
+    PlasmaQoL::ActivitiesModule activitiesModule(&moduleRegistry);
     const PlasmaQoL::SuiteModules allModules{
         .shares = &sharesModule,
         .desktopGrid = &desktopGridModule,
@@ -146,6 +153,7 @@ int main(int argc, char* argv[]) {
         .terminalKeys = &terminalKeysModule,
         .widgets = &widgetsModule,
         .remoteDesktop = &remoteDesktopModule,
+        .activities = &activitiesModule,
     };
     PlasmaQoL::SuiteBundleManager suiteBundleManager(allModules);
 
@@ -225,11 +233,12 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("terminalKeysModule"), &terminalKeysModule);
     engine.rootContext()->setContextProperty(QStringLiteral("widgetsModule"), &widgetsModule);
     engine.rootContext()->setContextProperty(QStringLiteral("remoteDesktopModule"), &remoteDesktopModule);
+    engine.rootContext()->setContextProperty(QStringLiteral("activitiesModule"), &activitiesModule);
     PlasmaQoL::ReadinessDoctor readinessDoctor;
     engine.rootContext()->setContextProperty(QStringLiteral("suiteBundleManager"), &suiteBundleManager);
     engine.rootContext()->setContextProperty(QStringLiteral("readinessDoctor"), &readinessDoctor);
     engine.rootContext()->setContextProperty(QStringLiteral("aboutInfo"), aboutInfo);
-    engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), initialSection);
+    engine.rootContext()->setContextProperty(QStringLiteral("initialSection"), knownSection(parser.value(sectionOpt)));
     engine.rootContext()->setContextProperty(QStringLiteral("startMinimized"), startMinimized);
     engine.rootContext()->setContextProperty(QStringLiteral("screenshotMode"), !screenshotPath.isEmpty());
 
@@ -248,7 +257,18 @@ int main(int argc, char* argv[]) {
             };
 
             if (service) {
-                QObject::connect(service.get(), &KDBusService::activateRequested, window, revealWindow);
+                // PlasmaQoL was started again, for example with "--section shortcuts" by the launcher widget.
+                QObject::connect(service.get(), &KDBusService::activateRequested, window,
+                                 [&parser, &sectionOpt, &minimizedOpt, knownSection, window,
+                                  revealWindow](const QStringList& arguments, const QString& /*workingDirectory*/) {
+                                     const bool parsed = !arguments.isEmpty() && parser.parse(arguments);
+                                     if (parsed && parser.isSet(sectionOpt)) {
+                                         window->setProperty("currentSection", knownSection(parser.value(sectionOpt)));
+                                     }
+                                     if (!parsed || !parser.isSet(minimizedOpt)) {
+                                         revealWindow();
+                                     }
+                                 });
             }
             QObject::connect(&sharesModule, &PlasmaQoL::SharesModule::openShareDetailsRequested, window,
                              [window, revealWindow](const QString& /*shareId*/) {
@@ -257,8 +277,8 @@ int main(int argc, char* argv[]) {
                              });
             if (krunnerProvider) {
                 QObject::connect(krunnerProvider.get(), &PlasmaQoL::KRunnerProvider::openSectionRequested, window,
-                                 [window, revealWindow](const QString& sectionId) {
-                                     window->setProperty("currentSection", sectionId);
+                                 [window, revealWindow, knownSection](const QString& sectionId) {
+                                     window->setProperty("currentSection", knownSection(sectionId));
                                      revealWindow();
                                  });
             }

@@ -4,7 +4,6 @@
 
 #include <QJsonArray>
 #include <QString>
-#include <QStringList>
 #include <QVector>
 
 namespace PlasmaQoL {

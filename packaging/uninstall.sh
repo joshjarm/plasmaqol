@@ -59,7 +59,7 @@ remove_owned "$HELPER_PATH" sudo
 run rmdir "$RECEIPTS" 2>/dev/null || true
 
 if [[ "${PURGE_POLKIT_RULE}" -eq 1 ]]; then
-    run sudo rm -f /etc/polkit-1/rules.d/50-plasmaqol.rules
+    run sudo rm -f /etc/polkit-1/rules.d/50-plasmaqol.rules /etc/plasmaqol/passwordless
 fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then

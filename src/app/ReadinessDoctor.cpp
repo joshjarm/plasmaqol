@@ -6,7 +6,6 @@
 
 #include <QFileInfo>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -28,9 +27,7 @@ bool binaryAvailable(const QString& name, const QStringList& extraPaths = {}) {
 } // namespace
 
 ReadinessDoctor::ReadinessDoctor(QObject* parent)
-    : QObject(parent), m_isAtomicOs(QFileInfo::exists(QStringLiteral("/run/ostree-booted"))) {
-    runChecks();
-}
+    : QObject(parent), m_isAtomicOs(QFileInfo::exists(QStringLiteral("/run/ostree-booted"))) {}
 
 void ReadinessDoctor::runChecks() {
     QVariantList list;

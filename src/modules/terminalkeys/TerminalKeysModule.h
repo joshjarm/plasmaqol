@@ -81,7 +81,7 @@ class TerminalKeysModule : public QObject {
     Q_INVOKABLE bool setDefaultProfile(const QString& fileName);
     Q_INVOKABLE bool duplicateProfile(const QString& fileName);
     Q_INVOKABLE bool deleteProfile(const QString& fileName);
-    Q_INVOKABLE bool launchProfile(const QString& profileName) const;
+    Q_INVOKABLE bool launchProfile(const QString& profileName);
     Q_INVOKABLE bool applyRecommendedKeybinds();
     Q_INVOKABLE bool clearAllManagedKeybinds();
     Q_INVOKABLE QVariantMap exportToFile(const QString& filePathOrUrl) const;
@@ -94,6 +94,7 @@ class TerminalKeysModule : public QObject {
   private:
     bool persistKeybinds(const QString& confirmation);
     const KonsoleProfile* findProfile(const QString& fileName) const;
+    QString freeFileName(const QString& profileName) const;
     void rebuildProfilesVariant();
 
     ModuleRegistry* m_registry = nullptr;

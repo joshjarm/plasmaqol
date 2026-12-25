@@ -3,19 +3,18 @@
 #include "SuiteBundleManager.h"
 
 #include <QDateTime>
-#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QHostInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
-#include <QUrl>
 
 #include <KLocalizedString>
 
+#include "ActivitiesModule.h"
 #include "DesktopGridModule.h"
+#include "FileUtils.h"
 #include "RemoteDesktopModule.h"
 #include "SharesModule.h"
 #include "ShortcutsModule.h"
@@ -39,12 +38,6 @@ bool readJsonObjectFile(const QString& path, QJsonObject& objOut) {
     }
     objOut = doc.object();
     return true;
-}
-
-bool writeJsonObjectFile(const QString& path, const QJsonObject& obj) {
-    QFile f(path);
-    const QByteArray bytes = QJsonDocument(obj).toJson(QJsonDocument::Indented);
-    return f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(bytes) == bytes.size();
 }
 
 int countEntries(const QJsonObject& modObj, const QStringList& sections) {
@@ -72,7 +65,8 @@ int countModuleItems(const QString& moduleId, const QJsonObject& modObj) {
           QStringLiteral("renamedCategories")}},
         {QStringLiteral("titlebars"), {QStringLiteral("rules")}},
         {QStringLiteral("terminalkeys"), {QStringLiteral("profiles")}},
-        {QStringLiteral("widgets"), {QStringLiteral("widgets")}},
+        {QStringLiteral("widgets"), {QStringLiteral("enabledWidgets")}},
+        {QStringLiteral("activities"), {QStringLiteral("apps")}},
     };
     return countEntries(modObj, kSections.value(moduleId));
 }
@@ -102,6 +96,9 @@ QString moduleDisplayName(const QString& moduleId) {
     if (moduleId == QLatin1StringView("remotedesktop")) {
         return i18n("Remote Desktop");
     }
+    if (moduleId == QLatin1StringView("activities")) {
+        return i18n("Activities");
+    }
     return moduleId;
 }
 
@@ -109,21 +106,9 @@ QString moduleDisplayName(const QString& moduleId) {
 
 SuiteBundleManager::SuiteBundleManager(SuiteModules modules, QObject* parent) : QObject(parent), m_modules(modules) {}
 
-QString SuiteBundleManager::normalizeLocalPath(const QString& filePathOrUrl) {
-    QString trimmed = filePathOrUrl.trimmed();
-    if (trimmed.isEmpty()) {
-        return {};
-    }
-    const QUrl url(trimmed);
-    if (url.isLocalFile()) {
-        return url.toLocalFile();
-    }
-    return trimmed;
-}
-
 QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
                                                    const QStringList& includedModules) const {
-    const QString destPath = normalizeLocalPath(filePathOrUrl);
+    const QString destPath = localPath(filePathOrUrl);
     if (destPath.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
@@ -183,6 +168,9 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
     if (shouldInclude(QStringLiteral("remotedesktop")) && m_modules.remoteDesktop != nullptr) {
         captureSnapshot(QStringLiteral("remotedesktop"), m_modules.remoteDesktop->snapshot());
     }
+    if (shouldInclude(QStringLiteral("activities")) && m_modules.activities != nullptr) {
+        captureSnapshot(QStringLiteral("activities"), m_modules.activities->snapshot());
+    }
 
     const QJsonObject bundle{
         {QStringLiteral("format"), QString::fromLatin1(kFormatId)},
@@ -192,9 +180,9 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
         {QStringLiteral("modules"), modulesObj},
     };
 
-    if (!writeJsonObjectFile(destPath, bundle)) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write snapshot file: %1", destPath)}};
+    QString err;
+    if (!writeWholeFile(destPath, QJsonDocument(bundle).toJson(), &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -205,7 +193,7 @@ QVariantMap SuiteBundleManager::exportBundleToFile(const QString& filePathOrUrl,
 }
 
 QVariantMap SuiteBundleManager::previewBundleFile(const QString& filePathOrUrl) const {
-    const QString srcPath = normalizeLocalPath(filePathOrUrl);
+    const QString srcPath = localPath(filePathOrUrl);
     if (srcPath.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No snapshot file selected.")}};
     }
@@ -227,7 +215,7 @@ QVariantMap SuiteBundleManager::previewBundleFile(const QString& filePathOrUrl) 
     static const QStringList kOrderedIds = {
         QStringLiteral("shares"),    QStringLiteral("desktopgrid"),   QStringLiteral("shortcuts"),
         QStringLiteral("startmenu"), QStringLiteral("titlebars"),     QStringLiteral("terminalkeys"),
-        QStringLiteral("widgets"),   QStringLiteral("remotedesktop"),
+        QStringLiteral("widgets"),   QStringLiteral("remotedesktop"), QStringLiteral("activities"),
     };
 
     QVariantList moduleList;
@@ -258,7 +246,7 @@ QVariantMap SuiteBundleManager::previewBundleFile(const QString& filePathOrUrl) 
 }
 
 QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUrl, const QStringList& selectedModules) {
-    const QString srcPath = normalizeLocalPath(filePathOrUrl);
+    const QString srcPath = localPath(filePathOrUrl);
     if (srcPath.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No snapshot file selected.")}};
     }
@@ -313,7 +301,7 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
             return;
         }
         const QString tmpPath = tempDir.filePath(id + QStringLiteral(".json"));
-        if (!writeJsonObjectFile(tmpPath, modulesObj.value(id).toObject())) {
+        if (!writeWholeFile(tmpPath, QJsonDocument(modulesObj.value(id).toObject()).toJson(), nullptr)) {
             errors.append(i18n("%1: failed to stage import data", moduleDisplayName(id)));
             return;
         }
@@ -324,6 +312,7 @@ QVariantMap SuiteBundleManager::importBundleFromFile(const QString& filePathOrUr
     restoreModule(QStringLiteral("shortcuts"), m_modules.shortcuts);
     restoreModule(QStringLiteral("startmenu"), m_modules.startMenu);
     restoreModule(QStringLiteral("remotedesktop"), m_modules.remoteDesktop);
+    restoreModule(QStringLiteral("activities"), m_modules.activities);
     if (m_modules.titleBars != nullptr) {
         runModuleImport(QStringLiteral("titlebars"),
                         [this](const QString& p) { return m_modules.titleBars->importFromFile(p); });

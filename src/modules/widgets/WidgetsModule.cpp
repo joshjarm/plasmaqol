@@ -2,6 +2,9 @@
 
 #include "WidgetsModule.h"
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -11,21 +14,10 @@
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 
 namespace PlasmaQoL {
-
-namespace {
-
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
-
-} // namespace
 
 WidgetsModule::WidgetsModule(ModuleRegistry* registry, QString userPlasmoidsDir, bool runSycoca, QObject* parent)
     : QObject(parent), m_registry(registry), m_userPlasmoidsDir(std::move(userPlasmoidsDir)), m_runSycoca(runSycoca) {
@@ -69,15 +61,11 @@ void WidgetsModule::rebuildVariants() {
             {QStringLiteral("name"), spec.name},
             {QStringLiteral("description"), spec.description},
             {QStringLiteral("iconName"), spec.iconName},
-            {QStringLiteral("category"), spec.category},
             {QStringLiteral("version"), spec.version},
-            {QStringLiteral("targetModule"), spec.targetModule},
             {QStringLiteral("metadataJson"), spec.metadataJson},
             {QStringLiteral("mainQml"), spec.mainQml},
             {QStringLiteral("installed"), spec.installed},
             {QStringLiteral("updateAvailable"), spec.updateAvailable},
-            {QStringLiteral("installedVersion"), spec.installedVersion},
-            {QStringLiteral("installPath"), spec.installPath},
         });
     }
 
@@ -89,7 +77,6 @@ void WidgetsModule::rebuildVariants() {
             {QStringLiteral("description"), info.description},
             {QStringLiteral("iconName"), info.iconName},
             {QStringLiteral("version"), info.version},
-            {QStringLiteral("category"), info.category},
             {QStringLiteral("path"), info.path},
             {QStringLiteral("isCompanion"), info.isCompanion},
         });
@@ -149,31 +136,38 @@ bool WidgetsModule::uninstallWidget(const QString& pluginId) {
 
 bool WidgetsModule::installAllCompanions() {
     int installed = 0;
-    for (const CompanionWidgetSpec& spec : m_catalog) {
-        QString err;
-        if (WidgetsCatalog::installCompanion(m_userPlasmoidsDir, spec, &err)) {
-            ++installed;
-        }
+    QString err;
+    for (const CompanionWidgetSpec& spec : std::as_const(m_catalog)) {
+        installed += static_cast<int>(WidgetsCatalog::installCompanion(m_userPlasmoidsDir, spec, &err));
     }
 
     triggerPlasmaCacheRefresh();
     refresh();
+    if (!err.isEmpty()) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
     Q_EMIT statusBannerRequested(
         i18np("Installed 1 PlasmaQoL companion widget.", "Installed %1 PlasmaQoL companion widgets.", installed),
         false);
-    return installed > 0;
+    return true;
 }
 
 bool WidgetsModule::uninstallAllCompanions() {
     int removed = 0;
-    for (const CompanionWidgetSpec& spec : m_catalog) {
-        if (spec.installed && WidgetsCatalog::uninstallPlasmoid(m_userPlasmoidsDir, spec.id)) {
+    QString err;
+    for (const CompanionWidgetSpec& spec : std::as_const(m_catalog)) {
+        if (spec.installed && WidgetsCatalog::uninstallPlasmoid(m_userPlasmoidsDir, spec.id, &err)) {
             ++removed;
         }
     }
 
     triggerPlasmaCacheRefresh();
     refresh();
+    if (!err.isEmpty()) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
     Q_EMIT statusBannerRequested(
         i18np("Uninstalled 1 PlasmaQoL companion widget.", "Uninstalled %1 PlasmaQoL companion widgets.", removed),
         false);
@@ -185,17 +179,22 @@ void WidgetsModule::openPlasmoidsFolder() const {
     QDesktopServices::openUrl(QUrl::fromLocalFile(m_userPlasmoidsDir));
 }
 
+void WidgetsModule::openWidgetExplorer() const {
+    QDBusConnection::sessionBus().asyncCall(
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.plasmashell"), QStringLiteral("/PlasmaShell"),
+                                       QStringLiteral("org.kde.PlasmaShell"), QStringLiteral("toggleWidgetExplorer")));
+}
+
 QVariantMap WidgetsModule::exportToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = WidgetsCatalog::exportToJson(m_catalog);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -206,7 +205,7 @@ QVariantMap WidgetsModule::exportToFile(const QString& filePathOrUrl) const {
 }
 
 QVariantMap WidgetsModule::importFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }

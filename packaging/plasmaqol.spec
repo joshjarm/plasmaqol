@@ -1,13 +1,15 @@
 Name:           plasmaqol
 Version:        1.3.0
 Release:        1%{?dist}
-Summary:        Quality-of-life suite for KDE Plasma 6 (Network Shares SMB/CIFS manager)
+Summary:        Manage network shares and customize the KDE Plasma desktop
 
 License:        GPL-3.0-or-later
 URL:            https://github.com/joshjarm/plasmaqol
 Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
+BuildRequires:  appstream
 BuildRequires:  cmake >= 3.24
+BuildRequires:  desktop-file-utils
 BuildRequires:  extra-cmake-modules >= 6.0
 BuildRequires:  gcc-c++
 BuildRequires:  ninja-build
@@ -34,15 +36,21 @@ BuildRequires:  cmake(KF6StatusNotifierItem)
 BuildRequires:  cmake(KDSoapWSDiscoveryClient)
 
 Requires:       cifs-utils
+Requires:       kf6-kirigami
+Requires:       kf6-qqc2-desktop-style
 Requires:       polkit
 Requires:       qt6-qtsvg
 Requires:       samba-client
+# For NFS and SSHFS shares
+Recommends:     fuse-sshfs
+Recommends:     nfs-utils
 
 %description
 PlasmaQoL is a native KDE Plasma 6 quality-of-life suite built with C++20,
-Qt 6, Kirigami, and KDE Frameworks 6. Module #1 is Network Shares, an SMB/CIFS
-mount manager powered by systemd mount/automount units and a minimal auditable
-polkit helper.
+Qt 6, Kirigami, and KDE Frameworks 6. It manages SMB, NFS and SSHFS shares
+through systemd mount units and a small polkit helper, and customizes the
+overview, snap zones, Alt+Tab, shortcuts, the start menu, title bars, activities
+and the monitor that Plasma's remote desktop server shows.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -59,6 +67,11 @@ install -Dm644 packaging/io.github.joshjarm.plasmaqol.policy \
     %{buildroot}%{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
 sed -i 's|/usr/local/libexec/plasmaqol/plasmaqol-helper|%{_libexecdir}/plasmaqol/plasmaqol-helper|g' \
     %{buildroot}%{_datadir}/polkit-1/actions/io.github.joshjarm.plasmaqol.policy
+
+# The unit tests need a helper with fake-root support, which must not be packaged. CI runs them.
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.joshjarm.plasmaqol.desktop
+appstreamcli validate --no-net %{buildroot}%{_metainfodir}/io.github.joshjarm.plasmaqol.metainfo.xml
 
 %files
 %license LICENSE

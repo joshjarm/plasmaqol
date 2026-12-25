@@ -170,6 +170,12 @@ bool setShortcutKeys(const QString& action, const QStringList& keys) {
     return QDBusConnection::sessionBus().call(msg, QDBus::Block, kTimeoutMs).type() != QDBusMessage::ErrorMessage;
 }
 
+bool reconfigure() {
+    return QDBusConnection::sessionBus().send(
+        QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+                                       QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")));
+}
+
 bool loadEffect(const QString& pluginId) {
     const QDBusReply<bool> loaded = QDBusConnection::sessionBus().call(
         effectsCall(QStringLiteral("loadEffect"), pluginId), QDBus::Block, kTimeoutMs * 4);

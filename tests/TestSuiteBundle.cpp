@@ -14,6 +14,7 @@
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "ActivitiesModule.h"
 #include "DesktopGridModule.h"
 #include "KRunnerProvider.h"
 #include "RdpSetup.h"
@@ -363,6 +364,37 @@ class TestSuiteBundle : public QObject {
         QVERIFY(QFile::exists(PlasmaQoL::RdpSetupIO::dropInPath(newPc.path())));
     }
 
+    void restoresTheAppsOfActivities() {
+        const QTemporaryDir oldPc;
+        const QTemporaryDir newPc;
+        const auto activitiesOf = [](const QTemporaryDir& pc, const QString& gamingId) {
+            QFile launcher(pc.filePath(QStringLiteral("steam.desktop")));
+            if (launcher.open(QIODevice::WriteOnly)) {
+                launcher.write("[Desktop Entry]\nType=Application\nName=Steam\nExec=steam\n");
+            }
+            launcher.close();
+            auto module = std::make_unique<PlasmaQoL::ActivitiesModule>(
+                nullptr, pc.filePath(QStringLiteral("kwinrulesrc")), pc.path(), QStringList(), false);
+            module->setActivities({{.id = gamingId, .name = QStringLiteral("Gaming"), .icon = {}}}, gamingId);
+            module->refresh();
+            return module;
+        };
+        const auto before = activitiesOf(oldPc, QStringLiteral("old-id"));
+        const auto after = activitiesOf(newPc, QStringLiteral("new-id"));
+        QVERIFY(before->setApps(QStringLiteral("old-id"), {QStringLiteral("steam")}));
+
+        PlasmaQoL::SuiteModules oldModules;
+        oldModules.activities = before.get();
+        PlasmaQoL::SuiteModules newModules;
+        newModules.activities = after.get();
+        const QString file = oldPc.filePath(QStringLiteral("pc.plasmaqol.json"));
+        QVERIFY(
+            PlasmaQoL::SuiteBundleManager(oldModules).exportBundleToFile(file).value(QStringLiteral("ok")).toBool());
+        const QVariantMap result = PlasmaQoL::SuiteBundleManager(newModules).importBundleFromFile(file);
+        QVERIFY2(result.value(QStringLiteral("ok")).toBool(), qPrintable(errorsOf(result)));
+        QVERIFY(readFile(newPc.filePath(QStringLiteral("kwinrulesrc"))).contains(QStringLiteral("activity=new-id")));
+    }
+
     void untouchedSetupChangesNothing() {
         // Before, a PC without any shortcut or launcher edits made a snapshot that failed to restore.
         const FakePc oldPc(QStringLiteral("old"), 1, {});
@@ -521,6 +553,8 @@ class TestSuiteBundle : public QObject {
 
     void readinessDoctorAndExpandedTitleBarRulesWork() {
         PlasmaQoL::ReadinessDoctor doctor;
+        QVERIFY(doctor.checks().isEmpty()); // The checks start other programs, so they only run when they are shown.
+        doctor.runChecks();
         QVERIFY(doctor.checks().size() >= 6);
         QCOMPARE(doctor.okCount() + doctor.warningCount() + doctor.errorCount(), doctor.checks().size());
 

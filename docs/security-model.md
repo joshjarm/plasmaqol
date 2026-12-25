@@ -15,14 +15,17 @@ Version 1.3.0 uses helper protocol v2.
 
 - **Ownership isolation:** The helper refuses to overwrite or delete any `/etc/systemd/system/*.mount` or `*.automount` file that does not carry the `X-PlasmaQoL-Id=` ownership marker.
 - **Path & input validation:**
-  - Share IDs must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`.
-  - Unit names must match `^[A-Za-z0-9_.:\\-]+\.(mount|automount)$` (no `/` or `..`).
+  - Share IDs must match `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z`.
+  - Unit names must match `^[A-Za-z0-9_.:\\-]+\.(mount|automount)\z` (no `/` or `..`). `\z` is used instead of `$`, which would also accept a trailing line break.
   - Mount points must be canonical absolute paths outside system roots (`/`, `/etc`, `/usr`, `/var`, `/var/mnt`, `/mnt`, `/boot`, `/proc`, `/sys`, `/dev`, `/run`, `/root`).
   - Protocols are limited to `cifs`, `nfs` and `sshfs`. The helper picks the filesystem type and base options for each one. Server and SSH user names cannot start with `-`, which mount tools could read as an option.
   - Extra mount options are checked against an explicit allowlist and strict value regex (blocking `credentials=`, `password=`, `username=`, commas, spaces, or newlines).
   - `remove_mount_dir_if_empty` uses `rmdir()` only — **never** `rm -rf`.
+- **Rollback covers more than files:** If an operation fails, the helper restores every file and removes the folders it created. Units that the transaction started, stopped, enabled or disabled go back to their earlier state.
 - **Secret isolation & AES-256-GCM encryption:**
   - By default when `systemd-creds` is available, `plasmaqol-helper` pipes credentials strictly over `stdin` into `systemd-creds encrypt --name=smb --with-key=auto - -` (**AES-256-GCM** authenticated encryption bound to TPM2 + host key) and writes the ciphertext to `/etc/plasmaqol/credentials/<share-id>.cred.enc` (`0600` inside `0700` dir). Plaintext never touches disk; systemd decrypts on demand via `LoadCredentialEncrypted=smb:...` into an unswappable RAM-only `/run/credentials/<unit>/smb` (`credentials=%d/smb`) strictly while mounting.
+  - A saved password belongs to one account. If the user name, domain or storage of a share changes, the password has to be entered again, and switching to guest access deletes it.
+  - SSHFS shares never use a saved password. They sign in with the SSH key of the root user.
   - Users can alternatively opt into a classic root-only `0600` file (`/etc/plasmaqol/credentials/<share-id>.cred`) in the wizard.
   - The helper rejects `write_share_meta` if any `password` key is present, and rejects control characters or newlines in credential values.
   - Connection tests (`SmbClientProbe`) pass credentials to `smbclient` via an owner-only `0600` temporary file (deleted immediately on process exit) — never on CLI arguments (`argv`).
@@ -33,6 +36,8 @@ Version 1.3.0 uses helper protocol v2.
   - `subject.local && subject.active && subject.isInGroup("wheel")`,
   - `action.lookup("verb")` is strictly `"start"`, `"stop"`, or `"restart"`, and
   - `action.lookup("unit")` matches the exact allowlist of currently managed PlasmaQoL units.
+
+  Only root can look into `rules.d`, so the helper also writes `/etc/plasmaqol/passwordless`. The file only tells the application that the rule exists and grants nothing.
 
 ## Per-user files and generated scripts
 

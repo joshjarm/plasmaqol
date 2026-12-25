@@ -59,9 +59,11 @@ Item {
         dragGhost.y = globalY - dragGhost.height / 2
     }
 
-    function finishDrag() {
+    function finishDrag(cancelled) {
         if (!dragActive) return
-        dragGhost.Drag.drop()
+        if (!cancelled) {
+            dragGhost.Drag.drop()
+        }
         dragActive = false
         dragMode = ""
         dragDesktopId = ""
@@ -410,12 +412,14 @@ Item {
                             spacing: 1
                             Controls.Label {
                                 text: modelData.name
+                                textFormat: Text.PlainText
                                 font.weight: Font.Medium
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
                             Controls.Label {
                                 text: modelData.primaryCategory
+                                textFormat: Text.PlainText
                                 font.pixelSize: 11
                                 color: Kirigami.Theme.disabledTextColor
                             }
@@ -492,7 +496,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Rescan Start Menu & Favorites (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Rescan Start Menu & Favorites (F5)")
                 onClicked: root.controller.refresh()
             }
         }
@@ -762,6 +766,7 @@ Item {
                                     Controls.Label {
                                         Layout.fillWidth: true
                                         text: modelData.label
+                                        textFormat: Text.PlainText
                                         font.weight: (catNavItem.selected || catNavItem.dropHover) ? Font.DemiBold : Font.Normal
                                         elide: Text.ElideRight
                                     }
@@ -878,6 +883,7 @@ Item {
                             Kirigami.Heading {
                                 level: 3
                                 text: root.activeTitle
+                                textFormat: Text.PlainText
                                 font.weight: Font.DemiBold
                             }
                             Controls.Label {
@@ -1001,7 +1007,6 @@ Item {
                                 }
 
                                 Rectangle {
-                                    id: favCard
                                     anchors.fill: parent
                                     anchors.margins: 5
                                     radius: 9
@@ -1022,7 +1027,6 @@ Item {
 
                                     // Click-and-hold / drag gesture handler (sits beneath the small tool buttons)
                                     MouseArea {
-                                        id: favDragArea
                                         anchors.fill: parent
                                         preventStealing: true
                                         cursorShape: root.dragActive ? Qt.ClosedHandCursor : Qt.OpenHandCursor
@@ -1068,7 +1072,7 @@ Item {
                                         }
                                         onCanceled: {
                                             if (started) {
-                                                root.finishDrag()
+                                                root.finishDrag(true)
                                                 started = false
                                             }
                                         }
@@ -1131,6 +1135,7 @@ Item {
                                             Layout.fillWidth: true
                                             horizontalAlignment: Text.AlignHCenter
                                             text: modelData.name
+                                            textFormat: Text.PlainText
                                             font.pixelSize: 12
                                             font.weight: Font.Medium
                                             maximumLineCount: 2
@@ -1194,7 +1199,6 @@ Item {
                             Controls.ScrollBar.vertical: Controls.ScrollBar {}
 
                             delegate: Rectangle {
-                                id: favRowDelegate
                                 required property var modelData
                                 readonly property bool isDraggedSelf:
                                     root.dragActive && root.dragMode === "favorite-reorder" && root.dragFromIndex === modelData.index
@@ -1261,7 +1265,7 @@ Item {
                                         if (started) root.updateDrag(pt.x, pt.y)
                                     }
                                     onReleased: { if (started) { root.finishDrag(); started = false } }
-                                    onCanceled: { if (started) { root.finishDrag(); started = false } }
+                                    onCanceled: { if (started) { root.finishDrag(true); started = false } }
                                 }
 
                                 RowLayout {
@@ -1296,12 +1300,14 @@ Item {
                                         spacing: 1
                                         Controls.Label {
                                             text: modelData.name
+                                            textFormat: Text.PlainText
                                             font.weight: Font.DemiBold
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }
                                         Controls.Label {
                                             text: modelData.comment.length > 0 ? modelData.comment : modelData.primaryCategory
+                                            textFormat: Text.PlainText
                                             font.pixelSize: 11
                                             color: Kirigami.Theme.disabledTextColor
                                             elide: Text.ElideRight
@@ -1437,7 +1443,7 @@ Item {
                                             if (started) root.updateDrag(pt.x, pt.y)
                                         }
                                         onReleased: { if (started) { root.finishDrag(); started = false } }
-                                        onCanceled: { if (started) { root.finishDrag(); started = false } }
+                                        onCanceled: { if (started) { root.finishDrag(true); started = false } }
                                     }
 
                                     // Star / Favorite toggle (top-right)
@@ -1474,6 +1480,7 @@ Item {
                                             Layout.fillWidth: true
                                             horizontalAlignment: Text.AlignHCenter
                                             text: name
+                                            textFormat: Text.PlainText
                                             font.pixelSize: 12
                                             font.weight: Font.Medium
                                             maximumLineCount: 2
@@ -1491,7 +1498,7 @@ Item {
                                                 id: gridMoveBtn
                                                 implicitWidth: 24
                                                 implicitHeight: 24
-                                                icon.name: "folder-move"
+                                                icon.name: "edit-move"
                                                 Controls.ToolTip.visible: hovered
                                                 Controls.ToolTip.text: i18n("Move to another category")
                                                 onClicked: {
@@ -1596,7 +1603,7 @@ Item {
                                         if (started) root.updateDrag(pt.x, pt.y)
                                     }
                                     onReleased: { if (started) { root.finishDrag(); started = false } }
-                                    onCanceled: { if (started) { root.finishDrag(); started = false } }
+                                    onCanceled: { if (started) { root.finishDrag(true); started = false } }
                                 }
 
                                 RowLayout {
@@ -1621,6 +1628,7 @@ Item {
 
                                             Controls.Label {
                                                 text: name
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.DemiBold
                                                 elide: Text.ElideRight
                                                 Layout.maximumWidth: 280
@@ -1653,6 +1661,7 @@ Item {
                                             color: Kirigami.Theme.disabledTextColor
                                             elide: Text.ElideRight
                                             text: comment.length > 0 ? comment : primaryCategory
+                                            textFormat: Text.PlainText
                                         }
                                     }
 
@@ -1667,7 +1676,7 @@ Item {
 
                                     Controls.ToolButton {
                                         id: rowMoveBtn
-                                        icon.name: "folder-move"
+                                        icon.name: "edit-move"
                                         Controls.ToolTip.visible: hovered
                                         Controls.ToolTip.text: i18n("Move to category")
                                         onClicked: {
@@ -1758,6 +1767,7 @@ Item {
 
             Controls.Label {
                 text: root.dragAppName
+                textFormat: Text.PlainText
                 font.weight: Font.DemiBold
                 font.pixelSize: 12
                 elide: Text.ElideRight

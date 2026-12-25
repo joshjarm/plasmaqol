@@ -27,7 +27,8 @@ class HelperEngine {
   public:
     static constexpr int kProtocolVersion = 2;
 
-    explicit HelperEngine(const QString& rootDir = QStringLiteral("/"));
+    // On a fake root, systemd steps are only simulated, unless a test passes a systemctl of its own.
+    explicit HelperEngine(const QString& rootDir = QStringLiteral("/"), const QString& systemctlForTests = {});
 
     const QString& rootDir() const { return m_rootDir; }
 
@@ -50,8 +51,10 @@ class HelperEngine {
     static QJsonObject makeError(const QString& message);
     QString joinRoot(const QString& absoluteSystemPath) const;
     bool isRealRoot() const;
+    bool managesUnits() const;
 
     QString m_rootDir;
+    QString m_systemctl;
 };
 
 } // namespace PlasmaQoL::Helper

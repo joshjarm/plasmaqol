@@ -298,7 +298,6 @@ FocusScope {
     Keys.onPressed: event => handleKey(event)
 
     KWinComponents.DesktopBackground {
-        id: wallpaper
         anchors.fill: parent
         activity: KWinComponents.Workspace.currentActivity
         desktop: root.currentDesktop

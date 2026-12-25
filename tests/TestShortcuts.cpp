@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QJSEngine>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -356,12 +357,48 @@ class TestShortcuts : public QObject {
         QCOMPARE(model->data(model->index(0, 0), PlasmaQoL::ShortcutsListModel::CommandExecRole).toString(), command);
     }
 
+    void saysWhenAnotherActionUsesTheKey() {
+        const QTemporaryDir dir;
+        const QString rcPath = dir.filePath(QStringLiteral("kglobalshortcutsrc"));
+        QFile f(rcPath);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("[kwin]\n_k_friendly_name=KWin\nExpose=Ctrl+F9,Ctrl+F9,Present Windows\n"
+                "PlasmaQoL_AppScoped_Meta+Alt+E=Meta+Alt+E,none,PlasmaQoL App-Scoped (Meta+Alt+E)\n");
+        f.close();
+        PlasmaQoL::ShortcutsModule mod(nullptr, rcPath, false);
+        QSignalSpy messages(&mod, &PlasmaQoL::ShortcutsModule::statusBannerRequested);
+        const auto create = [&mod](const QString& key) {
+            return mod.createAppScopedShortcut(QStringLiteral("Build"), QStringLiteral("make"), QString(),
+                                               QStringLiteral("org.kde.kate.desktop"), QStringLiteral("Kate"), key);
+        };
+
+        // KDE treats the key of an app-specific shortcut as a global one and runs the action that had it first.
+        QVERIFY(create(QStringLiteral("Ctrl+F9")));
+        QVERIFY2(messages.last().at(0).toString().contains(QStringLiteral("Present Windows")),
+                 qPrintable(messages.last().at(0).toString()));
+
+        // Several applications may use the same key.
+        QVERIFY(create(QStringLiteral("Meta+Alt+E")));
+        QVERIFY(!messages.last().at(0).toString().contains(QStringLiteral("also used")));
+        QCOMPARE(mod.findConflictsForKey(QStringLiteral("Meta+Alt+E"), QString(), QString()).size(), 1);
+    }
+
   private:
     static void writeDesktop(const QString& dir, const QString& id, const QByteArray& extra) {
         QVERIFY(QDir().mkpath(dir));
         QFile f(QDir(dir).filePath(id));
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write("[Desktop Entry]\nType=Application\nName=Example\nExec=example\n" + extra);
+    }
+
+    void keyPartsKeepThePlusKey() {
+        using PlasmaQoL::ShortcutsModule;
+        QCOMPARE(ShortcutsModule::keyParts(QStringLiteral("Ctrl+Alt+T")),
+                 QStringList({QStringLiteral("Ctrl"), QStringLiteral("Alt"), QStringLiteral("T")}));
+        QCOMPARE(ShortcutsModule::keyParts(QStringLiteral("Meta++")),
+                 QStringList({QStringLiteral("Meta"), QStringLiteral("+")}));
+        QCOMPARE(ShortcutsModule::keyParts(QStringLiteral("+")), QStringList({QStringLiteral("+")}));
+        QCOMPARE(ShortcutsModule::keyParts(QString()), QStringList());
     }
 };
 

@@ -24,7 +24,7 @@ QVariantMap DecodedError::toVariantMap() const {
     };
 }
 
-DecodedError ErrorDecoder::decode(const QString& logText, const Share& share, std::optional<bool> reachable) {
+static DecodedError decodeLog(const QString& logText, const Share& share, std::optional<bool> reachable) {
     static const QRegularExpression kMountErrRe(QStringLiteral("mount error\\((\\d+)\\):\\s*([^\\n]+)"));
     static const QRegularExpression kNtStatusRe(QStringLiteral("(STATUS_[A-Z0-9_]+)"));
 
@@ -112,9 +112,9 @@ DecodedError ErrorDecoder::decode(const QString& logText, const Share& share, st
         if (reachable.has_value() && !*reachable) {
             out.title = i18n("Server appears offline");
             out.shortSummary = i18n("Server offline");
-            out.explanation = i18n("%1 did not answer on SMB port 445. The server may be powered off, asleep, "
+            out.explanation = i18n("%1 did not answer on port %2. The server may be powered off, asleep, "
                                    "or on a different network.",
-                                   share.server);
+                                   share.server, QString::number(share.serverPort()));
             out.fixes = {
                 {.actionId = QStringLiteral("retry"), .label = i18n("Retry mount"), .primary = true},
                 {.actionId = QStringLiteral("edit_options"), .label = i18n("Edit options"), .primary = false},
@@ -163,18 +163,20 @@ DecodedError ErrorDecoder::decode(const QString& logText, const Share& share, st
         (reachable.has_value() && !*reachable)) {
         DecodedError out;
         out.recognized = true;
-        out.title = (errNum == 111) ? i18n("Server refused SMB connection") : i18n("Could not reach server");
-        out.shortSummary = (errNum == 111) ? i18n("Port 445 refused") : i18n("Server unreachable / timed out");
+        out.title = (errNum == 111) ? i18n("Server refused the connection") : i18n("Could not reach server");
+        out.shortSummary = (errNum == 111) ? i18n("Port %1 refused", QString::number(share.serverPort()))
+                                           : i18n("Server unreachable / timed out");
         out.explanation =
             (errNum == 111)
-                ? i18n("%1 is reachable on the network, but refused port 445. Check that SMB / Windows file sharing is "
+                ? i18n("%1 is reachable on the network, but refused port %2. Check that file sharing is "
                        "running and allowed through its firewall.",
-                       share.server)
+                       share.server, QString::number(share.serverPort()))
                 : i18n("%1 did not respond in time. The server may be asleep, offline, on another Wi-Fi/VLAN, or "
                        "blocked "
                        "by a firewall.",
                        share.server);
-        out.technicalSummary = buildTech(QStringLiteral("Network timeout / port 445 unreachable"));
+        out.technicalSummary =
+            buildTech(QStringLiteral("Network timeout / port %1 unreachable").arg(share.serverPort()));
         out.fixes = {
             {.actionId = QStringLiteral("retry"), .label = i18n("Retry mount"), .primary = true},
             {.actionId = QStringLiteral("edit_options"), .label = i18n("Edit options"), .primary = false},
@@ -239,15 +241,29 @@ DecodedError ErrorDecoder::decode(const QString& logText, const Share& share, st
     out.recognized = false;
     out.title = i18n("Mount failed");
     out.shortSummary = i18n("Mount failed — check logs");
-    out.explanation = i18n("systemd could not mount //%1/%2. Check the journal output below for details or test your "
+    out.explanation = i18n("systemd could not mount %1. Check the journal output below for details or test your "
                            "connection.",
-                           share.server, share.shareName);
+                           share.uncPath());
     out.technicalSummary = buildTech(QStringLiteral("systemd mount unit failed"));
     out.fixes = {
         {.actionId = QStringLiteral("test_connection"), .label = i18n("Test connection"), .primary = true},
         {.actionId = QStringLiteral("retry"), .label = i18n("Retry mount"), .primary = false},
         {.actionId = QStringLiteral("edit_options"), .label = i18n("Edit options"), .primary = false},
     };
+    return out;
+}
+
+DecodedError ErrorDecoder::decode(const QString& logText, const Share& share, std::optional<bool> reachable) {
+    DecodedError out = decodeLog(logText, share, reachable);
+    if (share.protocol != ShareProtocol::Cifs) {
+        // Guest sign-in, dialects and the connection test only exist for SMB
+        out.fixes.removeIf([](const DiagnosticFix& fix) {
+            return fix.actionId != QLatin1StringView("retry") && fix.actionId != QLatin1StringView("edit_options");
+        });
+        if (out.fixes.isEmpty()) {
+            out.fixes = {{.actionId = QStringLiteral("edit_options"), .label = i18n("Edit options"), .primary = true}};
+        }
+    }
     return out;
 }
 

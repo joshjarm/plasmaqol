@@ -19,7 +19,8 @@ struct MountMonitorConfig {
     QString sharesDir = QStringLiteral("/etc/plasmaqol/shares.d");
     QString fstabPath = QStringLiteral("/etc/fstab");
     QString mountInfoPath = QStringLiteral("/proc/self/mountinfo");
-    QString polkitRulePath = QStringLiteral("/etc/polkit-1/rules.d/50-plasmaqol.rules");
+    // The rule itself is in a folder that only root may read, so the helper leaves this file next to the shares.
+    QString passwordlessMarkerPath = QStringLiteral("/etc/plasmaqol/passwordless");
     bool useSystemdDbus = true;
     bool watchMountInfo = true;
     bool probeReachability = true;
@@ -63,7 +64,7 @@ class MountMonitor : public QObject {
     void setupMountInfoWatcher();
     void setupSystemdDbusWatcher();
     SystemdUnitState queryUnitState(const QString& unitName) const;
-    void probeServerPort445(const QString& server);
+    void probeServer(const Share& share);
     void requestDiskUsageAsync(const QString& mountPoint);
 
     struct DiskUsageSample {

@@ -5,13 +5,13 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QVariantList>
 #include <QVariantMap>
 
 namespace PlasmaQoL {
 
 class DesktopGridModule;
 class RemoteDesktopModule;
+class ActivitiesModule;
 class SharesModule;
 class ShortcutsModule;
 class StartMenuModule;
@@ -28,6 +28,7 @@ struct SuiteModules {
     TerminalKeysModule* terminalKeys = nullptr;
     WidgetsModule* widgets = nullptr;
     RemoteDesktopModule* remoteDesktop = nullptr;
+    ActivitiesModule* activities = nullptr;
 };
 
 class SuiteBundleManager : public QObject {
@@ -58,8 +59,6 @@ class SuiteBundleManager : public QObject {
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
-    static QString normalizeLocalPath(const QString& filePathOrUrl);
-
     SuiteModules m_modules;
 };
 

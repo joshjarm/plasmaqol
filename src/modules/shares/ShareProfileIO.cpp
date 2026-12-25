@@ -11,6 +11,7 @@
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "SettingsStore.h"
 #include "UnitGenerator.h"
 
@@ -105,21 +106,7 @@ ShareImportParseResult ShareProfileIO::parseFromJson(const QByteArray& jsonBytes
 }
 
 bool ShareProfileIO::writeExportFile(const QString& filePath, const QVector<Share>& shares, QString* errorOut) {
-    QFile f(filePath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write export file: %1", f.errorString());
-        }
-        return false;
-    }
-    const QByteArray payload = exportToJson(shares);
-    if (f.write(payload) != payload.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Failed while writing export file: %1", f.errorString());
-        }
-        return false;
-    }
-    return true;
+    return writeWholeFile(filePath, exportToJson(shares), errorOut);
 }
 
 ShareImportParseResult ShareProfileIO::readImportFile(const QString& filePath, int targetUid, int targetGid) {

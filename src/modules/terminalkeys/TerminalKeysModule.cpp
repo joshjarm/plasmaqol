@@ -2,27 +2,21 @@
 
 #include "TerminalKeysModule.h"
 
+#include <algorithm>
+
 #include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QStandardPaths>
-#include <QUrl>
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 
 namespace PlasmaQoL {
 
 namespace {
-
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
 
 QString cursorShapeLabel(int shape) {
     switch (shape) {
@@ -243,6 +237,16 @@ bool TerminalKeysModule::clearAllManagedKeybinds() {
     return persistKeybinds(i18n("Removed all PlasmaQoL managed shell snippets from ~/.inputrc and ~/.bashrc."));
 }
 
+QString TerminalKeysModule::freeFileName(const QString& profileName) const {
+    // A profile keeps its file when it is renamed, so a new name can still belong to the file of another profile.
+    const QDir userDir(m_userKonsoleDir);
+    QString fileName = TerminalConfigIO::sanitizeProfileFileName(profileName);
+    for (int number = 2; findProfile(fileName) != nullptr || userDir.exists(fileName); ++number) {
+        fileName = TerminalConfigIO::sanitizeProfileFileName(QStringLiteral("%1 %2").arg(profileName).arg(number));
+    }
+    return fileName;
+}
+
 bool TerminalKeysModule::saveProfile(const QVariantMap& data) {
     KonsoleProfile prof;
     const QString incomingFile = data.value(QStringLiteral("fileName")).toString().trimmed();
@@ -257,7 +261,15 @@ bool TerminalKeysModule::saveProfile(const QVariantMap& data) {
         return false;
     }
 
-    prof.fileName = incomingFile.isEmpty() ? TerminalConfigIO::sanitizeProfileFileName(prof.name) : incomingFile;
+    // Konsole starts profiles by name, so two with the same name could not be told apart.
+    if (std::ranges::any_of(m_profiles, [&](const KonsoleProfile& other) {
+            return other.name == prof.name && other.fileName != incomingFile;
+        })) {
+        Q_EMIT statusBannerRequested(i18n("There is already a profile named \"%1\".", prof.name), true);
+        return false;
+    }
+
+    prof.fileName = incomingFile.isEmpty() ? freeFileName(prof.name) : incomingFile;
     prof.command = data.value(QStringLiteral("command"), prof.command).toString().trimmed();
     prof.directory = data.value(QStringLiteral("directory"), prof.directory).toString().trimmed();
     prof.colorScheme = data.value(QStringLiteral("colorScheme"), prof.colorScheme).toString().trimmed();
@@ -275,13 +287,14 @@ bool TerminalKeysModule::saveProfile(const QVariantMap& data) {
         return false;
     }
 
-    if (data.value(QStringLiteral("setAsDefault"), false).toBool()) {
-        TerminalConfigIO::setDefaultProfile(m_konsoleRcPath, prof.fileName);
+    if (data.value(QStringLiteral("setAsDefault"), false).toBool() &&
+        !TerminalConfigIO::setDefaultProfile(m_konsoleRcPath, prof.fileName, &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+    } else {
+        Q_EMIT statusBannerRequested(isEdit ? i18n("Updated Konsole profile \"%1\".", prof.name)
+                                            : i18n("Created Konsole profile \"%1\".", prof.name),
+                                     false);
     }
-
-    Q_EMIT statusBannerRequested(isEdit ? i18n("Updated Konsole profile \"%1\".", prof.name)
-                                        : i18n("Created Konsole profile \"%1\".", prof.name),
-                                 false);
     refresh();
     return true;
 }
@@ -309,7 +322,11 @@ bool TerminalKeysModule::duplicateProfile(const QString& fileName) {
 
     KonsoleProfile copy = *existing;
     copy.name = i18n("%1 (Copy)", existing->name);
-    copy.fileName = TerminalConfigIO::sanitizeProfileFileName(copy.name);
+    const auto nameTaken = [&copy](const KonsoleProfile& other) { return other.name == copy.name; };
+    for (int number = 2; std::ranges::any_of(m_profiles, nameTaken); ++number) {
+        copy.name = i18n("%1 (Copy %2)", existing->name, number);
+    }
+    copy.fileName = freeFileName(copy.name);
     copy.isDefault = false;
     copy.isUserOwned = true;
 
@@ -339,25 +356,25 @@ bool TerminalKeysModule::deleteProfile(const QString& fileName) {
     return true;
 }
 
-bool TerminalKeysModule::launchProfile(const QString& profileName) const {
+bool TerminalKeysModule::launchProfile(const QString& profileName) {
     const QString konsoleBin = QStandardPaths::findExecutable(QStringLiteral("konsole"));
-    if (konsoleBin.isEmpty()) {
+    if (konsoleBin.isEmpty() || !QProcess::startDetached(konsoleBin, {QStringLiteral("--profile"), profileName})) {
+        Q_EMIT statusBannerRequested(i18n("Could not start Konsole. Is it installed?"), true);
         return false;
     }
-    return QProcess::startDetached(konsoleBin, {QStringLiteral("--profile"), profileName});
+    return true;
 }
 
 QVariantMap TerminalKeysModule::exportToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = TerminalConfigIO::exportToJson(m_profiles, m_keybinds);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -368,7 +385,7 @@ QVariantMap TerminalKeysModule::exportToFile(const QString& filePathOrUrl) const
 }
 
 QVariantMap TerminalKeysModule::importFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }

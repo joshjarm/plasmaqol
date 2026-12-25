@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -10,6 +11,7 @@
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 #include "TerminalConfig.h"
 #include "TerminalKeysModule.h"
@@ -48,7 +50,6 @@ class TestTerminalKeys : public QObject {
 
         QCOMPARE(mod.profileCount(), 1);
         QVERIFY(mod.colorSchemeChoices().contains(QStringLiteral("Vapor")));
-        QCOMPARE(registry.moduleById(QStringLiteral("terminal-keys")).value(QStringLiteral("isReady")).toBool(), true);
 
         // Refuse to delete system-only profile or traversal filename
         QVERIFY(!mod.deleteProfile(QStringLiteral("Vapor.profile")));
@@ -160,7 +161,7 @@ class TestTerminalKeys : public QObject {
         {
             QFile f(orphanRc);
             QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("# >>> PlasmaQoL managed block — do not edit manually\n# user custom line must survive\n");
+            f.write(QByteArray(PlasmaQoL::TerminalConfigIO::kBlockStart) + "\n# user custom line must survive\n");
         }
         PlasmaQoL::ShellKeybindOptions oneOpt;
         oneOpt.disableBell = true;
@@ -172,6 +173,89 @@ class TestTerminalKeys : public QObject {
         const QString sanitizedDots = PlasmaQoL::TerminalConfigIO::sanitizeProfileFileName(QStringLiteral("..."));
         QVERIFY(!sanitizedDots.contains(QLatin1StringView("..")));
         QVERIFY(sanitizedDots.endsWith(QLatin1StringView(".profile")));
+    }
+
+    void keepsProfileSettingsItDoesNotShow() {
+        const QTemporaryDir root;
+        const QDir dir(root.path());
+        const QString work = dir.filePath(QStringLiteral("Work.profile"));
+        const QByteArray content =
+            "[Appearance]\nFont=" + QFont(QStringLiteral("Hack"), 10, QFont::Bold).toString().toUtf8() +
+            "\n\n[General]\nName=Work\n"
+            "Parent=/home/me/Base.profile\n\n[Keyboard]\nKeyBindings=linux\n";
+        QVERIFY(PlasmaQoL::writeWholeFile(work, content, nullptr));
+        PlasmaQoL::TerminalKeysModule mod(nullptr, root.path(), {}, dir.filePath(QStringLiteral("konsolerc")),
+                                          dir.filePath(QStringLiteral(".inputrc")),
+                                          dir.filePath(QStringLiteral(".bashrc")));
+
+        // Saving without a change must not replace what the profile gets from its parent.
+        QVERIFY(mod.saveProfile(mod.profiles().first().toMap()));
+        QCOMPARE(read(work), content);
+
+        QVariantMap edited = mod.profiles().first().toMap();
+        edited.insert(QStringLiteral("fontSize"), 14);
+        QVERIFY(mod.saveProfile(edited));
+        QFont font;
+        const KConfig cfg(work, KConfig::SimpleConfig);
+        QVERIFY(font.fromString(cfg.group(QStringLiteral("Appearance")).readEntry("Font", QString())));
+        QCOMPARE(font.pointSize(), 14);
+        QCOMPARE(font.weight(), QFont::Bold);
+        QVERIFY(!cfg.group(QStringLiteral("Appearance")).hasKey("ColorScheme"));
+
+        QVERIFY(mod.duplicateProfile(QStringLiteral("Work.profile")));
+        QVERIFY(read(dir.filePath(QStringLiteral("Work (Copy).profile"))).contains("KeyBindings=linux"));
+    }
+
+    void neverReplacesAnotherProfile() {
+        const QTemporaryDir root;
+        const QDir dir(root.path());
+        PlasmaQoL::TerminalKeysModule mod(nullptr, root.path(), {}, dir.filePath(QStringLiteral("konsolerc")),
+                                          dir.filePath(QStringLiteral(".inputrc")),
+                                          dir.filePath(QStringLiteral(".bashrc")));
+        const auto save = [&mod](const QString& name, const QString& file, const QString& command) {
+            return mod.saveProfile({{QStringLiteral("name"), name},
+                                    {QStringLiteral("fileName"), file},
+                                    {QStringLiteral("command"), command}});
+        };
+        const QString workFile = QStringLiteral("Work.profile");
+        QVERIFY(save(QStringLiteral("Work"), {}, QStringLiteral("one")));
+        QVERIFY(!save(QStringLiteral("Work"), {}, QStringLiteral("two"))); // Same name
+
+        // The renamed profile still uses Work.profile.
+        QVERIFY(save(QStringLiteral("Home"), workFile, QStringLiteral("one")));
+        QVERIFY(save(QStringLiteral("Work"), {}, QStringLiteral("two")));
+        QVERIFY(read(dir.filePath(workFile)).contains("Command=one"));
+        QVERIFY(read(dir.filePath(QStringLiteral("Work 2.profile"))).contains("Command=two"));
+
+        QVERIFY(mod.duplicateProfile(workFile));
+        QVERIFY(mod.duplicateProfile(workFile));
+        QCOMPARE(mod.profileCount(), 4);
+    }
+
+    void shellFilesAreLeftAsTheyWere() {
+        const QTemporaryDir root;
+        const QString inputRc = root.filePath(QStringLiteral(".inputrc"));
+        const QString bashRc = root.filePath(QStringLiteral(".bashrc"));
+        const QByteArray latin1 = "alias caf\xe9='true'\r\n"; // Not valid UTF-8
+        QVERIFY(PlasmaQoL::writeWholeFile(bashRc, latin1, nullptr));
+
+        PlasmaQoL::ShellKeybindOptions opts;
+        opts.disableBell = true;
+        opts.enhancedBashHistory = true;
+        QVERIFY(PlasmaQoL::TerminalConfigIO::writeShellKeybinds(inputRc, bashRc, opts));
+        QVERIFY(read(bashRc).startsWith(latin1));
+        // A new ~/.inputrc replaces the system's file, so it has to include it.
+        QVERIFY(read(inputRc).contains("\n$include /etc/inputrc\nset bell-style none\n"));
+
+        QVERIFY(PlasmaQoL::TerminalConfigIO::writeShellKeybinds(inputRc, bashRc, {}));
+        QCOMPARE(read(bashRc), latin1);
+        QVERIFY(!QFileInfo::exists(inputRc));
+    }
+
+  private:
+    static QByteArray read(const QString& path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
     }
 };
 

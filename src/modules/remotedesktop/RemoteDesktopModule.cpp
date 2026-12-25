@@ -18,12 +18,12 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
-#include <QSaveFile>
 #include <QScreen>
 #include <QStandardPaths>
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "KeyCapture.h"
 
 namespace PlasmaQoL {
@@ -207,10 +207,7 @@ bool RemoteDesktopModule::writeSetup(const RdpSetup& setup) {
         ok = !QFileInfo::exists(dropInPath) || QFile::remove(dropInPath);
         QDir().rmdir(QFileInfo(dropInPath).path()); // Only succeeds if there are no other overrides
     } else if (ok) {
-        const QByteArray content = RdpSetupIO::dropIn(m_switchProgram);
-        QSaveFile file(dropInPath);
-        ok = QDir().mkpath(QFileInfo(dropInPath).path()) && file.open(QIODevice::WriteOnly) &&
-             file.write(content) == content.size() && file.commit();
+        ok = writeWholeFile(dropInPath, RdpSetupIO::dropIn(m_switchProgram), nullptr);
     }
     if (!ok) {
         Q_EMIT statusBannerRequested(i18n("Could not save the setting in %1.", m_configDir), true);

@@ -24,7 +24,6 @@ struct VirtualDesktopItem {
 struct TilingPreset {
     QString id;
     QString name;
-    QString subtitle;
     QString tilesJson;
 };
 
@@ -265,7 +264,6 @@ class DesktopGridIO {
     /// Custom Alt+Tab Task Switcher theme installed safely in user space
     /// (~/.local/share/kwin/tabbox/plasmaqol_custom/).
     static constexpr const char* kCustomTabBoxThemeId = "plasmaqol_custom";
-    static QString generateCustomTabBoxQml(const DesktopViewportSettings& settings);
     static bool installCustomTabBoxTheme(const QString& kwinTabBoxDir, const DesktopViewportSettings& settings,
                                          QString* errorOut = nullptr);
 };

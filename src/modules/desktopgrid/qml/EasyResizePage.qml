@@ -24,6 +24,12 @@ Item {
         return list[Math.min(selectedIndex, list.length - 1)]
     }
 
+    /// The first of Meta+Alt+1 to Meta+Alt+9 that no other preset has
+    function freeShortcut() {
+        const used = controller.resizePresets.map(preset => preset.shortcut)
+        return ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(key => "Meta+Alt+" + key).find(key => !used.includes(key)) ?? ""
+    }
+
     Connections {
         target: root.controller
         function onStatusBannerRequested(message, isError) {
@@ -35,7 +41,7 @@ Item {
             if (!presetDialog.opened) {
                 presetDialog.presetId = ""
                 presetDialog.presetName = info.suggestedName || ""
-                presetDialog.shortcutVal = "Meta+Alt+" + (root.controller.resizePresetCount + 1)
+                presetDialog.shortcutVal = root.freeShortcut()
                 presetDialog.recordingKey = false
             } else if (presetDialog.presetName.trim().length === 0 && info.suggestedName) {
                 presetDialog.presetName = info.suggestedName
@@ -318,7 +324,7 @@ Item {
                     presetDialog.heightVal = 720
                     presetDialog.isPercentage = false
                     presetDialog.positionVal = "center"
-                    presetDialog.shortcutVal = "Meta+Alt+" + (root.controller.resizePresetCount + 1)
+                    presetDialog.shortcutVal = root.freeShortcut()
                     presetDialog.recordingKey = false
                     presetDialog.open()
                 }
@@ -385,6 +391,7 @@ Item {
                                 text: root.selectedPreset
                                     ? i18n("Live Preview — %1 (%2)", root.selectedPreset.name, root.selectedPreset.dimensionLabel)
                                     : ""
+                                textFormat: Text.PlainText
                             }
                             Item { Layout.fillWidth: true }
                             Controls.Label {
@@ -515,6 +522,7 @@ Item {
                                     Controls.Label {
                                         font.weight: Font.DemiBold
                                         text: modelData.name
+                                        textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }

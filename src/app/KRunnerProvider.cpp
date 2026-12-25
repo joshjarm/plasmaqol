@@ -135,7 +135,7 @@ KRunnerRemoteMatches KRunnerProvider::Match(const QString& query) const {
             const QString name = p.value(QStringLiteral("name")).toString();
             addMatch(QStringLiteral("grid-profile:%1").arg(id), i18n("Desktop setup: %1", name),
                      i18n("Switch to these virtual desktops and snap layouts"),
-                     QStringLiteral("preferences-desktop-virtualdesktops"), 0.88);
+                     QStringLiteral("preferences-desktop-virtual"), 0.88);
         }
     }
 

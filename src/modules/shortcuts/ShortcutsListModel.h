@@ -17,7 +17,6 @@ class ShortcutsListModel : public QAbstractListModel {
 
   public:
     enum Roles {
-        UniqueKeyRole = Qt::UserRole + 1,
         ComponentIdRole,
         ComponentNameRole,
         ActionIdRole,
@@ -33,7 +32,6 @@ class ShortcutsListModel : public QAbstractListModel {
         IsCommandShortcutRole,
         CommandExecRole,
         IconNameRole,
-        SubCategoryRole,
     };
 
     explicit ShortcutsListModel(QObject* parent = nullptr);

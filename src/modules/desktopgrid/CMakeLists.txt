@@ -48,6 +48,14 @@ qt_add_resources(plasmaqol_desktopgrid "overview_effect"
         overview/contents/ui/main.qml
 )
 
+# The Alt+Tab switcher, installed the same way
+qt_add_resources(plasmaqol_desktopgrid "window_switcher"
+    PREFIX "/plasmaqol"
+    FILES
+        switcher/metadata.json
+        switcher/contents/ui/main.qml
+)
+
 target_include_directories(plasmaqol_desktopgrid
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}

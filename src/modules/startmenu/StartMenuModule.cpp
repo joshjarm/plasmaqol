@@ -15,44 +15,13 @@
 #include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
-#include <QUrl>
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 
 namespace PlasmaQoL {
-
-namespace {
-
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
-
-QStringList defaultSystemAppDirs(const QString& userAppsDir) {
-    QStringList dirs;
-    const QString home = QDir::homePath();
-    const QStringList candidates = {
-        QDir(home).filePath(QStringLiteral(".local/share/flatpak/exports/share/applications")),
-        QStringLiteral("/var/lib/flatpak/exports/share/applications"),
-        QStringLiteral("/usr/local/share/applications"),
-        QStringLiteral("/usr/share/applications"),
-    };
-    const QString cleanUser = QDir::cleanPath(userAppsDir);
-    for (const QString& c : candidates) {
-        const QString clean = QDir::cleanPath(c);
-        if (clean != cleanUser && !dirs.contains(clean)) {
-            dirs.append(clean);
-        }
-    }
-    return dirs;
-}
-
-} // namespace
 
 StartMenuModule::StartMenuModule(ModuleRegistry* registry, QString userAppsDir, QStringList systemAppsDirs,
                                  bool runSycoca, QString statsRcPath, QString menuFilePath, QString desktopDirsPath,
@@ -65,7 +34,7 @@ StartMenuModule::StartMenuModule(ModuleRegistry* registry, QString userAppsDir, 
         m_userAppsDir = QDir(dataHome).filePath(QStringLiteral("applications"));
     }
     if (m_systemAppsDirs.isEmpty()) {
-        m_systemAppsDirs = defaultSystemAppDirs(m_userAppsDir);
+        m_systemAppsDirs = DesktopEntryIO::systemAppDirs(m_userAppsDir);
     }
     if (m_runSycoca) {
         if (m_statsRcPath.isEmpty()) {
@@ -130,7 +99,6 @@ void StartMenuModule::refresh() {
     int visible = 0;
     int hidden = 0;
     int customized = 0;
-    QSet<QString> categories;
 
     for (DesktopAppEntry& item : m_allEntries) {
         item.isFavorite = favSet.contains(item.desktopId);
@@ -142,28 +110,11 @@ void StartMenuModule::refresh() {
         if (item.hasOverride) {
             ++customized;
         }
-        categories.insert(item.primaryCategory);
     }
 
     m_visibleCount = visible;
     m_hiddenCount = hidden;
     m_customizedCount = customized;
-
-    QStringList sortedCats(categories.cbegin(), categories.cend());
-    std::ranges::sort(
-        sortedCats, [](const QString& a, const QString& b) { return QString::compare(a, b, Qt::CaseInsensitive) < 0; });
-
-    m_categoryChoices.clear();
-    m_categoryChoices.append(QVariantMap{
-        {QStringLiteral("id"), QStringLiteral("__all__")},
-        {QStringLiteral("name"), i18n("All categories (%1)", sortedCats.size())},
-    });
-    for (const QString& cat : sortedCats) {
-        m_categoryChoices.append(QVariantMap{
-            {QStringLiteral("id"), cat},
-            {QStringLiteral("name"), cat},
-        });
-    }
 
     rebuildFavoritesVariant();
     rebuildMenuLocations();
@@ -611,16 +562,15 @@ bool StartMenuModule::removeAppFromCustomCategory(const QString& desktopId, cons
 }
 
 QVariantMap StartMenuModule::exportOverridesToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = DesktopEntryIO::exportOverridesToJson(m_allEntries);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -631,7 +581,7 @@ QVariantMap StartMenuModule::exportOverridesToFile(const QString& filePathOrUrl)
 }
 
 QVariantMap StartMenuModule::importOverridesFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }

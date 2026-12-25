@@ -38,7 +38,6 @@ class SharesModule : public QObject {
     Q_PROPERTY(int externalCount READ externalCount NOTIFY countsChanged)
     Q_PROPERTY(bool passwordlessEnabled READ passwordlessEnabled NOTIFY passwordlessEnabledChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-    Q_PROPERTY(bool helperInstalled READ helperInstalled CONSTANT)
     Q_PROPERTY(QString lastCheckedLabel READ lastCheckedLabel NOTIFY lastCheckedChanged)
     Q_PROPERTY(QString selectedShareId READ selectedShareId WRITE setSelectedShareId NOTIFY selectedShareIdChanged)
     Q_PROPERTY(QString activeDetailsShareId READ activeDetailsShareId WRITE setActiveDetailsShareId NOTIFY
@@ -66,7 +65,6 @@ class SharesModule : public QObject {
     int externalCount() const;
     bool passwordlessEnabled() const;
     bool busy() const { return m_busy; }
-    bool helperInstalled() const { return m_broker.isHelperInstalled(); }
     QString lastCheckedLabel() const;
 
     int currentUid() const;
@@ -116,7 +114,8 @@ class SharesModule : public QObject {
     Q_INVOKABLE void applyImportedShares(const QVariantList& importItems);
     Q_INVOKABLE QVariantList managedSummaryList() const;
     Q_INVOKABLE QVariantMap shareDetails(const QString& shareId) const;
-    Q_INVOKABLE QString loadShareLogs(const QString& shareId) const;
+    /// Reads the journal in the background and answers with shareLogsReady().
+    Q_INVOKABLE void requestShareLogs(const QString& shareId);
     Q_INVOKABLE QVariantMap diagnoseShare(const QString& shareId, const QString& logs) const;
     Q_INVOKABLE void updateSharePassword(const QString& shareId, const QString& newPassword);
     Q_INVOKABLE void applyQuickFix(const QString& shareId, const QString& actionId);
@@ -143,6 +142,7 @@ class SharesModule : public QObject {
     void applyFinished(bool ok, const QString& errorMessage);
     void backupsChanged();
     void connectionTestFinished(const QVariantMap& result);
+    void shareLogsReady(const QString& shareId, const QString& logs);
     void networksChanged();
 
   private Q_SLOTS:

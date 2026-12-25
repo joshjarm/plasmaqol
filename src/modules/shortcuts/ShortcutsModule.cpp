@@ -19,15 +19,14 @@
 #include <QMap>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QSet>
 #include <QStandardPaths>
-#include <QUrl>
 #include <QUuid>
 
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "KWinSession.h"
 #include "KeyCapture.h"
 #include "ModuleRegistry.h"
@@ -55,45 +54,13 @@ QDBusArgument& operator<<(QDBusArgument& arg, const PlasmaQoLKeySequenceTuple& t
 
 namespace {
 
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
-
-QStringList defaultSystemAppDirs(const QString& userAppsDir) {
-    QStringList dirs;
-    const QString home = QDir::homePath();
-    const QStringList candidates = {
-        QDir(home).filePath(QStringLiteral(".local/share/flatpak/exports/share/applications")),
-        QStringLiteral("/var/lib/flatpak/exports/share/applications"),
-        QStringLiteral("/usr/local/share/applications"),
-        QStringLiteral("/usr/share/applications"),
-    };
-    const QString cleanUser = QDir::cleanPath(userAppsDir);
-    for (const QString& c : candidates) {
-        const QString clean = QDir::cleanPath(c);
-        if (clean != cleanUser && !dirs.contains(clean)) {
-            dirs.append(clean);
-        }
-    }
-    return dirs;
-}
-
 QString sanitizeCommandSlug(const QString& name) {
     QString slug = name.trimmed().toLower();
     static const QRegularExpression kBad(QStringLiteral("[^a-z0-9]+"));
+    static const QRegularExpression kOuterDashes(QStringLiteral("^-+|-+$"));
     slug.replace(kBad, QStringLiteral("-"));
-    slug.remove(QRegularExpression(QStringLiteral("^-+|-+$")));
-    if (slug.isEmpty()) {
-        slug = QStringLiteral("command");
-    }
-    if (slug.size() > 36) {
-        slug.truncate(36);
-    }
-    return slug;
+    slug.remove(kOuterDashes);
+    return slug.isEmpty() ? QStringLiteral("command") : slug.left(36);
 }
 
 bool isCommandDesktopFile(const QString& desktopPath) {
@@ -128,7 +95,7 @@ bool writeCommandDesktopFile(const QString& path, const QString& name, const QSt
         grp.writeEntry(QStringLiteral("NoDisplay"), true);
     }
     grp.writeEntry(QStringLiteral("X-KDE-GlobalAccel-CommandShortcut"), true);
-    return cfg.sync();
+    return PlasmaQoL::saveSettings(cfg, nullptr);
 }
 
 QString commandIcon(const QString& iconName) {
@@ -204,7 +171,7 @@ ShortcutsModule::ShortcutsModule(ModuleRegistry* registry, QString configPath, b
     // KDE's shortcut service loads every .desktop file in this folder at login, bound to a key or not.
     m_runnersDir = QFileInfo(m_userAppsDir).dir().filePath(QStringLiteral("kglobalaccel"));
     if (m_useDbus) {
-        m_systemAppsDirs = defaultSystemAppDirs(m_userAppsDir);
+        m_systemAppsDirs = DesktopEntryIO::systemAppDirs(m_userAppsDir);
         if (m_kxmlguiDir.isEmpty()) {
             m_kxmlguiDir = LocalShortcutsIO::defaultKXmlGuiDir();
         }
@@ -226,36 +193,9 @@ ShortcutsModule::ShortcutsModule(ModuleRegistry* registry, QString configPath, b
         m_kwinRcPath = QDir(cfgBaseDir).filePath(QStringLiteral("kwinrc"));
     }
 
-    m_reloadTimer.setSingleShot(true);
-    m_reloadTimer.setInterval(200);
-    connect(&m_reloadTimer, &QTimer::timeout, this, &ShortcutsModule::refresh);
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] {
-        watchConfigFile();
-        m_reloadTimer.start();
-    });
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &ShortcutsModule::onConfigDirChanged);
-
-    watchConfigFile();
+    connect(&m_watcher, &SettingsWatcher::changed, this, &ShortcutsModule::refresh);
+    m_watcher.setPaths({m_configPath});
     refresh();
-}
-
-void ShortcutsModule::watchConfigFile() {
-    const QFileInfo info(m_configPath);
-    const QString parentDir = info.absolutePath();
-    if (!parentDir.isEmpty() && QDir(parentDir).exists() && !m_watcher.directories().contains(parentDir)) {
-        m_watcher.addPath(parentDir);
-    }
-    if (info.exists() && !m_watcher.files().contains(m_configPath)) {
-        m_watcher.addPath(m_configPath);
-    }
-}
-
-void ShortcutsModule::onConfigDirChanged() {
-    // The folder is ~/.config, where every application saves its settings. React only to our own file.
-    watchConfigFile();
-    if (QFileInfo(m_configPath).lastModified() != m_configStamp) {
-        m_reloadTimer.start();
-    }
 }
 
 QString ShortcutsModule::serviceDesktopPath(const QString& desktopId) const {
@@ -401,10 +341,7 @@ void ShortcutsModule::rebuildSidebarGroups() {
         QString name;
         QString icon;
         QString group;
-        bool isCommand = false;
-        bool isService = false;
         int assigned = 0;
-        int total = 0;
         int conflicts = 0;
     };
 
@@ -416,10 +353,7 @@ void ShortcutsModule::rebuildSidebarGroups() {
             m.name = act.componentName;
             m.icon = act.iconName;
             m.group = act.groupCategory;
-            m.isCommand = act.isCommandShortcut;
-            m.isService = act.isServiceShortcut;
         }
-        m.total += 1;
         if (act.isAssigned()) {
             m.assigned += 1;
         }
@@ -445,7 +379,6 @@ void ShortcutsModule::rebuildSidebarGroups() {
          .title = i18n("AUDIO, MEDIA & POWER"),
          .icon = QStringLiteral("audio-volume-high")},
         {.id = QStringLiteral("apps"), .title = i18n("APPLICATIONS"), .icon = QStringLiteral("applications-other")},
-        {.id = QStringLiteral("other"), .title = i18n("OTHER SERVICES"), .icon = QStringLiteral("preferences-other")},
     };
 
     QVariantList groupsOut;
@@ -470,14 +403,10 @@ void ShortcutsModule::rebuildSidebarGroups() {
                 {QStringLiteral("name"), m.name},
                 {QStringLiteral("icon"), m.icon.isEmpty() ? gs.icon : m.icon},
                 {QStringLiteral("assignedCount"), m.assigned},
-                {QStringLiteral("totalCount"), m.total},
                 {QStringLiteral("conflictCount"), m.conflicts},
-                {QStringLiteral("isCommand"), m.isCommand},
-                {QStringLiteral("isService"), m.isService},
             });
         }
         groupsOut.append(QVariantMap{
-            {QStringLiteral("groupId"), gs.id},
             {QStringLiteral("title"), gs.title},
             {QStringLiteral("icon"), gs.icon},
             {QStringLiteral("items"), items},
@@ -487,7 +416,7 @@ void ShortcutsModule::rebuildSidebarGroups() {
 }
 
 void ShortcutsModule::refresh() {
-    m_configStamp = QFileInfo(m_configPath).lastModified();
+    m_watcher.markRead();
     m_allActions = ShortcutConfigIO::parseFile(m_configPath);
     enrichServiceActions();
 
@@ -561,7 +490,6 @@ void ShortcutsModule::refreshLocalShortcuts() {
         QString targetDesktopId;
         QString kdeAppId;
         QString matchKey;
-        int nativeCount = 0;
         int nativeOverrides = 0;
         int scopedCount = 0;
     };
@@ -577,7 +505,6 @@ void ShortcutsModule::refreshLocalShortcuts() {
             s.kdeAppId = a.appId;
             s.matchKey = key;
         }
-        s.nativeCount += 1;
         if (a.hasOverride && !a.shortcut.isEmpty()) {
             s.nativeOverrides += 1;
         }
@@ -607,10 +534,8 @@ void ShortcutsModule::refreshLocalShortcuts() {
 
     QVector<LocalAppSummary> sorted;
     sorted.reserve(byKey.size());
-    int totalLocal = 0;
     for (auto it = byKey.cbegin(); it != byKey.cend(); ++it) {
         sorted.push_back(it.value());
-        totalLocal += it.value().nativeOverrides + it.value().scopedCount;
     }
     std::ranges::sort(sorted, [](const LocalAppSummary& a, const LocalAppSummary& b) {
         const int aActive = a.scopedCount + a.nativeOverrides;
@@ -631,7 +556,6 @@ void ShortcutsModule::refreshLocalShortcuts() {
             {QStringLiteral("targetDesktopId"), s.targetDesktopId},
             {QStringLiteral("name"), s.name},
             {QStringLiteral("icon"), s.icon.isEmpty() ? QStringLiteral("application-x-executable") : s.icon},
-            {QStringLiteral("nativeCount"), s.nativeCount},
             {QStringLiteral("nativeOverridesCount"), s.nativeOverrides},
             {QStringLiteral("scopedCount"), s.scopedCount},
             {QStringLiteral("isKdeNative"), !s.kdeAppId.isEmpty()},
@@ -639,7 +563,6 @@ void ShortcutsModule::refreshLocalShortcuts() {
     }
 
     m_localApps = std::move(out);
-    m_totalAppSpecificCount = totalLocal;
     Q_EMIT localShortcutsChanged();
 }
 
@@ -678,6 +601,22 @@ QStringList ShortcutsModule::findConflictsForKey(const QString& keySequence, con
         }
     }
     return conflicts;
+}
+
+QStringList ShortcutsModule::findConflictsForAppShortcut(const QString& keySequence) const {
+    // App-specific shortcuts share one KWin action per key, which is not in the way of another one.
+    return findConflictsForKey(keySequence, QStringLiteral("kwin"),
+                               QStringLiteral("PlasmaQoL_AppScoped_") +
+                                   ShortcutConfigIO::normalizeKeySequence(keySequence));
+}
+
+void ShortcutsModule::reportSaved(const QString& message, const QStringList& conflicts) {
+    Q_EMIT statusBannerRequested(conflicts.isEmpty()
+                                     ? message
+                                     : message + QLatin1Char(' ') +
+                                           i18n("This key is also used by %1, and KDE runs only one of them.",
+                                                conflicts.join(QStringLiteral(", "))),
+                                 false);
 }
 
 const ShortcutAction* ShortcutsModule::findAction(const QString& componentId, const QString& actionId) const {
@@ -752,17 +691,12 @@ bool ShortcutsModule::applyViaDbus(const ShortcutAction& act, const QStringList&
 
 bool ShortcutsModule::writeServiceShortcutOffline(const QString& desktopId, const QString& actionId,
                                                   const QStringList& newKeys) const {
-    const QFileInfo fi(m_configPath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        return false;
-    }
     KConfig cfg(m_configPath, KConfig::SimpleConfig);
     KConfigGroup servicesGrp = cfg.group(QStringLiteral("services"));
     KConfigGroup grp = servicesGrp.group(desktopId);
     const QString activeStr = newKeys.isEmpty() ? QStringLiteral("none") : newKeys.join(QLatin1Char('\t'));
     grp.writeEntry(actionId, activeStr);
-    cfg.sync();
-    return cfg.accessMode() != KConfigBase::NoAccess;
+    return saveSettings(cfg, nullptr);
 }
 
 bool ShortcutsModule::setShortcut(const QString& componentId, const QString& actionId, const QStringList& newKeys) {
@@ -797,12 +731,16 @@ bool ShortcutsModule::setShortcut(const QString& componentId, const QString& act
         const QString defStr =
             act->defaultKeys.isEmpty() ? QStringLiteral("none") : act->defaultKeys.join(QLatin1Char('\t'));
         grp.writeEntry(act->actionId, QStringList{activeStr, defStr, act->actionName});
-        cfg.sync();
+        saveSettings(cfg, nullptr);
     }
 
     if (!m_batchSuppressRefresh) {
         const QString label = normalized.isEmpty() ? i18n("cleared") : normalized.join(QStringLiteral(", "));
-        Q_EMIT statusBannerRequested(i18n("Updated \"%1\" to %2.", act->actionName, label), false);
+        QStringList conflicts;
+        for (const QString& key : std::as_const(normalized)) {
+            conflicts += findConflictsForKey(key, componentId, actionId);
+        }
+        reportSaved(i18n("Updated \"%1\" to %2.", act->actionName, label), conflicts);
         refresh();
     }
     return true;
@@ -887,10 +825,9 @@ bool ShortcutsModule::createCommandShortcut(const QString& name, const QString& 
     }
     bindNewServices({ServiceBinding{.action = act, .keys = keys}});
 
-    Q_EMIT statusBannerRequested(cleanKey.isEmpty()
-                                     ? i18n("Created custom command \"%1\".", cleanName)
-                                     : i18n("Created custom command \"%1\" bound to %2.", cleanName, cleanKey),
-                                 false);
+    reportSaved(cleanKey.isEmpty() ? i18n("Created custom command \"%1\".", cleanName)
+                                   : i18n("Created custom command \"%1\" bound to %2.", cleanName, cleanKey),
+                findConflictsForKey(cleanKey, desktopId, QStringLiteral("_launch")));
     refresh();
     return true;
 }
@@ -959,7 +896,8 @@ bool ShortcutsModule::createAppShortcut(const QString& desktopId, const QString&
         return false;
     }
 
-    Q_EMIT statusBannerRequested(i18n("Bound \"%1\" to %2.", appName(cleanId), cleanKey), false);
+    reportSaved(i18n("Bound \"%1\" to %2.", appName(cleanId), cleanKey),
+                findConflictsForKey(cleanKey, cleanId, QStringLiteral("_launch")));
     refresh();
     return true;
 }
@@ -1027,7 +965,7 @@ bool ShortcutsModule::deleteCustomShortcut(const QString& componentId, const QSt
         if (compGrp.keyList().isEmpty()) {
             servicesGrp.deleteGroup(componentId);
         }
-        cfg.sync();
+        saveSettings(cfg, nullptr);
     }
 
     // Remove the generated .desktop file ONLY if it is a user-owned command shortcut
@@ -1060,9 +998,7 @@ QVariantList ShortcutsModule::kxmlGuiActionsForApp(const QString& appId, const Q
             continue;
         }
         out.append(QVariantMap{
-            {QStringLiteral("appId"), a.appId},
             {QStringLiteral("appName"), a.appName},
-            {QStringLiteral("appIcon"), a.appIcon},
             {QStringLiteral("rcFilePath"), a.rcFilePath},
             {QStringLiteral("actionId"), a.actionId},
             {QStringLiteral("actionName"), a.actionName},
@@ -1150,9 +1086,9 @@ bool ShortcutsModule::createAppScopedShortcut(const QString& name, const QString
     if (!saveAppScopedShortcuts()) {
         return false;
     }
-    Q_EMIT statusBannerRequested(i18n("Created app-specific shortcut \"%1\" (%2) active only inside %3.", cleanName,
-                                      cleanKey, targetAppName.trimmed().isEmpty() ? winClass : targetAppName.trimmed()),
-                                 false);
+    reportSaved(i18n("Created app-specific shortcut \"%1\" (%2) active only inside %3.", cleanName, cleanKey,
+                     targetAppName.trimmed().isEmpty() ? winClass : targetAppName.trimmed()),
+                findConflictsForAppShortcut(cleanKey));
     return true;
 }
 
@@ -1216,7 +1152,7 @@ bool ShortcutsModule::updateAppScopedShortcutKey(const QString& shortcutId, cons
     if (!found || !saveAppScopedShortcuts()) {
         return false;
     }
-    Q_EMIT statusBannerRequested(i18n("Updated app-specific shortcut to %1.", cleanKey), false);
+    reportSaved(i18n("Updated app-specific shortcut to %1.", cleanKey), findConflictsForAppShortcut(cleanKey));
     return true;
 }
 
@@ -1259,6 +1195,19 @@ bool ShortcutsModule::deleteAppScopedShortcut(const QString& shortcutId) {
     return true;
 }
 
+QStringList ShortcutsModule::keyParts(const QString& sequence) {
+    if (sequence.isEmpty()) {
+        return {};
+    }
+    QStringList parts = sequence.split(QLatin1Char('+'));
+    if (sequence.endsWith(QLatin1Char('+'))) {
+        // The plus key itself: "Meta++" is Meta and +
+        parts.removeLast();
+        parts.last() = QStringLiteral("+");
+    }
+    return parts;
+}
+
 bool ShortcutsModule::isPlainEditingKey(const QString& keySequence) const {
     return LocalShortcutsIO::isPlainEditingKey(keySequence);
 }
@@ -1281,7 +1230,6 @@ QVariantList ShortcutsModule::kwinActionsMatching(const QStringList& actionPatte
                 {QStringLiteral("actionId"), act.actionId},
                 {QStringLiteral("actionName"), act.actionName},
                 {QStringLiteral("activeKeys"), act.activeKeys},
-                {QStringLiteral("defaultKeys"), act.defaultKeys},
                 {QStringLiteral("displayKeys"),
                  act.activeKeys.isEmpty() ? i18n("Unassigned") : act.activeKeys.join(QStringLiteral(", "))},
             });
@@ -1291,16 +1239,15 @@ QVariantList ShortcutsModule::kwinActionsMatching(const QStringList& actionPatte
 }
 
 QVariantMap ShortcutsModule::exportShortcutsToFile(const QString& filePathOrUrl, bool customizedOnly) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = ShortcutConfigIO::exportToJson(m_allActions, customizedOnly);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     const int exportedCount = customizedOnly ? m_customCount : totalCount();
@@ -1312,7 +1259,7 @@ QVariantMap ShortcutsModule::exportShortcutsToFile(const QString& filePathOrUrl,
 }
 
 QVariantMap ShortcutsModule::importShortcutsFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }
@@ -1495,7 +1442,7 @@ int ShortcutsModule::restoreCommands(const QJsonArray& commands, QStringList& er
 }
 
 int ShortcutsModule::restoreAppScopedShortcuts(const QJsonArray& shortcuts, QStringList& errors) {
-    static const QRegularExpression kPlainId(QStringLiteral("^[A-Za-z0-9]{1,32}$"));
+    static const QRegularExpression kPlainId(QStringLiteral("^[A-Za-z0-9]{1,32}\\z"));
     int restored = 0;
     for (AppScopedShortcut s : LocalShortcutsIO::appScopedShortcutsFromJson(shortcuts)) {
         s.keySequence = ShortcutConfigIO::normalizeKeySequence(s.keySequence);
@@ -1534,7 +1481,7 @@ int ShortcutsModule::restoreAppScopedShortcuts(const QJsonArray& shortcuts, QStr
 
 int ShortcutsModule::restoreInAppShortcuts(const QJsonArray& shortcuts, QStringList& errors) {
     // Both become part of a path below the kxmlgui5 folder.
-    static const QRegularExpression kPlainName(QStringLiteral("^[A-Za-z0-9_+-][A-Za-z0-9._+-]*$"));
+    static const QRegularExpression kPlainName(QStringLiteral("^[A-Za-z0-9_+-][A-Za-z0-9._+-]*\\z"));
     int skipped = 0;
     for (const auto& val : shortcuts) {
         const QJsonObject obj = val.toObject();

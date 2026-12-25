@@ -24,44 +24,10 @@ QVariant TitleBarsListModel::data(const QModelIndex& index, int role) const {
         return rule.id;
     case DescriptionRole:
         return rule.description;
-    case WmClassRole:
-        return rule.wmClass;
-    case WmClassMatchRole:
-        return rule.wmClassMatch;
-    case WmClassCompleteRole:
-        return rule.wmClassComplete;
-    case TitleRole:
-        return rule.title;
-    case TitleMatchRole:
-        return rule.titleMatch;
-    case WindowTypesRole:
-        return rule.windowTypes;
-    case NoBorderRuleRole:
-        return rule.noBorderRule;
-    case NoBorderRole:
-        return rule.noBorder;
     case DecoColorRuleRole:
         return rule.decoColorRule;
     case DecoColorRole:
         return rule.decoColor;
-    case AboveRuleRole:
-        return rule.aboveRule;
-    case AboveRole:
-        return rule.above;
-    case SkipTaskbarRuleRole:
-        return rule.skipTaskbarRule;
-    case SkipTaskbarRole:
-        return rule.skipTaskbar;
-    case OpacityActiveRuleRole:
-        return rule.opacityActiveRule;
-    case OpacityActiveRole:
-        return rule.opacityActive;
-    case OpacityInactiveRuleRole:
-        return rule.opacityInactiveRule;
-    case OpacityInactiveRole:
-        return rule.opacityInactive;
-    case IsTitleBarRelatedRole:
-        return rule.isTitleBarRelated();
     case IsBorderlessRole:
         return rule.isBorderless();
     case ForcesTitleBarRole:
@@ -79,25 +45,8 @@ QHash<int, QByteArray> TitleBarsListModel::roleNames() const {
     return {
         {RuleIdRole, QByteArrayLiteral("ruleId")},
         {DescriptionRole, QByteArrayLiteral("description")},
-        {WmClassRole, QByteArrayLiteral("wmClass")},
-        {WmClassMatchRole, QByteArrayLiteral("wmClassMatch")},
-        {WmClassCompleteRole, QByteArrayLiteral("wmClassComplete")},
-        {TitleRole, QByteArrayLiteral("title")},
-        {TitleMatchRole, QByteArrayLiteral("titleMatch")},
-        {WindowTypesRole, QByteArrayLiteral("windowTypes")},
-        {NoBorderRuleRole, QByteArrayLiteral("noBorderRule")},
-        {NoBorderRole, QByteArrayLiteral("noBorder")},
         {DecoColorRuleRole, QByteArrayLiteral("decoColorRule")},
         {DecoColorRole, QByteArrayLiteral("decoColor")},
-        {AboveRuleRole, QByteArrayLiteral("aboveRule")},
-        {AboveRole, QByteArrayLiteral("above")},
-        {SkipTaskbarRuleRole, QByteArrayLiteral("skipTaskbarRule")},
-        {SkipTaskbarRole, QByteArrayLiteral("skipTaskbar")},
-        {OpacityActiveRuleRole, QByteArrayLiteral("opacityActiveRule")},
-        {OpacityActiveRole, QByteArrayLiteral("opacityActive")},
-        {OpacityInactiveRuleRole, QByteArrayLiteral("opacityInactiveRule")},
-        {OpacityInactiveRole, QByteArrayLiteral("opacityInactive")},
-        {IsTitleBarRelatedRole, QByteArrayLiteral("isTitleBarRelated")},
         {IsBorderlessRole, QByteArrayLiteral("isBorderless")},
         {ForcesTitleBarRole, QByteArrayLiteral("forcesTitleBar")},
         {MatchLabelRole, QByteArrayLiteral("matchLabel")},

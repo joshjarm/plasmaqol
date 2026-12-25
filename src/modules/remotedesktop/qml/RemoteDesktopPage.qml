@@ -15,7 +15,6 @@ Item {
     readonly property var monitors: controller.monitors
     readonly property string mode: controller.mode
     readonly property var shownMonitor: monitors.find(m => m.shown) ?? null
-    readonly property int viewerCount: monitors.reduce((sum, m) => sum + m.viewers.length, 0)
 
     /// Asks first if a running server has to restart for this.
     function chooseMode(mode, monitor) {
@@ -121,6 +120,7 @@ Item {
                     elide: Text.ElideRight
                     font.weight: Font.DemiBold
                     text: monitorButton.modelData.label
+                    textFormat: Text.PlainText
                 }
 
                 Controls.Label {
@@ -129,6 +129,7 @@ Item {
                     elide: Text.ElideRight
                     color: Kirigami.Theme.disabledTextColor
                     text: monitorButton.modelData.name
+                    textFormat: Text.PlainText
                 }
 
                 Controls.Label {
@@ -147,6 +148,7 @@ Item {
                     elide: Text.ElideRight
                     color: Kirigami.Theme.positiveTextColor
                     text: i18n("Connected: %1", monitorButton.modelData.viewers.join(", "))
+                    textFormat: Text.PlainText
                 }
             }
         }

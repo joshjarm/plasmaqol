@@ -1,4 +1,10 @@
 add_library(plasmaqol_core STATIC
+    FileUtils.h
+    FileUtils.cpp
+    KWinPackage.h
+    KWinPackage.cpp
+    KWinRules.h
+    KWinRules.cpp
     KWinSession.h
     KWinSession.cpp
     KeyCapture.h
@@ -11,6 +17,8 @@ add_library(plasmaqol_core STATIC
     PrivilegedBroker.cpp
     SettingsStore.h
     SettingsStore.cpp
+    SettingsWatcher.h
+    SettingsWatcher.cpp
     Transaction.h
     Transaction.cpp
 )

@@ -25,7 +25,12 @@ Controls.ScrollView {
         }
     }
 
-    Component.onCompleted: reloadBackups()
+    Component.onCompleted: {
+        reloadBackups()
+        if (doctor) {
+            doctor.runChecks()
+        }
+    }
 
     Connections {
         target: root.controller
@@ -192,7 +197,6 @@ Controls.ScrollView {
                     }
 
                     Controls.TextField {
-                        id: mountBaseField
                         Layout.preferredWidth: 220
                         text: root.settings.defaultMountBase
                         onEditingFinished: root.settings.defaultMountBase = text
@@ -263,6 +267,7 @@ Controls.ScrollView {
                         font.pixelSize: 11
                         wrapMode: Text.WrapAnywhere
                         text: root.controller ? root.controller.previewPolkitRule() : ""
+                        textFormat: Text.PlainText
                     }
                 }
             }
@@ -326,6 +331,7 @@ Controls.ScrollView {
                             Controls.Label {
                                 Layout.fillWidth: true
                                 text: modelData.description
+                                textFormat: Text.PlainText
                                 font.weight: Font.Medium
                                 elide: Text.ElideRight
                             }
@@ -335,6 +341,7 @@ Controls.ScrollView {
                                 color: Kirigami.Theme.disabledTextColor
                                 text: i18np("%2 · 1 file recorded", "%2 · %1 files recorded",
                                             modelData.fileCount, modelData.displayTime || modelData.id)
+                                textFormat: Text.PlainText
                                 elide: Text.ElideRight
                             }
                         }
@@ -390,7 +397,7 @@ Controls.ScrollView {
                         spacing: 2
 
                         Controls.Label {
-                            text: i18n("Full PC Snapshot (All 7 Modules)")
+                            text: i18n("Full PC Snapshot")
                             font.weight: Font.DemiBold
                         }
 
@@ -509,6 +516,7 @@ Controls.ScrollView {
                             Controls.Label {
                                 font.weight: Font.Medium
                                 text: modelData.title
+                                textFormat: Text.PlainText
                             }
 
                             Controls.Label {
@@ -676,6 +684,9 @@ Controls.ScrollView {
                 if (!moduleItems[i].requiresPrivilege && !!selectedMap[id]) {
                     chosen.push(id)
                 }
+            }
+            if (chosen.length === 0) {
+                return // An empty list would mean everything
             }
             var res = root.bundleManager.importBundleFromFile(sourcePath, chosen)
             if (res.ok) {

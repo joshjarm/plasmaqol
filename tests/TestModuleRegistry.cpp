@@ -17,24 +17,24 @@ class TestModuleRegistry : public QObject {
         PlasmaQoL::ModuleRegistry registry;
         registry.registerDefaultModules();
 
-        QCOMPARE(registry.rowCount(), 11);
+        QCOMPARE(registry.rowCount(), 12);
         QCOMPARE(registry.indexOf(QStringLiteral("shares")), 0);
 
         const QVariantMap shares = registry.moduleById(QStringLiteral("shares"));
-        QCOMPARE(shares.value(QStringLiteral("isReady")).toBool(), true);
+        QVERIFY(!shares.isEmpty());
         QCOMPARE(shares.value(QStringLiteral("badgeCount")).toInt(), 0);
 
         const QVariantMap grid = registry.moduleById(QStringLiteral("desktop-grid"));
-        QCOMPARE(grid.value(QStringLiteral("isReady")).toBool(), true);
+        QVERIFY(!grid.isEmpty());
 
         const QVariantMap tiling = registry.moduleById(QStringLiteral("quick-tiling"));
-        QCOMPARE(tiling.value(QStringLiteral("isReady")).toBool(), true);
+        QVERIFY(!tiling.isEmpty());
 
         const QVariantMap resize = registry.moduleById(QStringLiteral("easy-resize"));
-        QCOMPARE(resize.value(QStringLiteral("isReady")).toBool(), true);
+        QVERIFY(!resize.isEmpty());
 
         const QVariantMap widgets = registry.moduleById(QStringLiteral("widgets"));
-        QCOMPARE(widgets.value(QStringLiteral("isReady")).toBool(), true);
+        QVERIFY(!widgets.isEmpty());
 
         QVERIFY(registry.moduleById(QStringLiteral("nonexistent")).isEmpty());
     }
@@ -59,10 +59,7 @@ class TestModuleRegistry : public QObject {
         registry.registerModule(PlasmaQoL::ModuleInfo{
             .id = QStringLiteral("demo"),
             .name = QStringLiteral("Demo"),
-            .subtitle = QStringLiteral("Initial"),
-            .description = QStringLiteral("Desc"),
             .iconName = QStringLiteral("folder"),
-            .status = PlasmaQoL::ModuleInfo::Status::Soon,
             .badgeCount = 0,
         });
         QCOMPARE(registry.rowCount(), 1);
@@ -70,16 +67,12 @@ class TestModuleRegistry : public QObject {
         registry.registerModule(PlasmaQoL::ModuleInfo{
             .id = QStringLiteral("demo"),
             .name = QStringLiteral("Demo Updated"),
-            .subtitle = QStringLiteral("Ready now"),
-            .description = QStringLiteral("Desc"),
             .iconName = QStringLiteral("folder"),
-            .status = PlasmaQoL::ModuleInfo::Status::Ready,
             .badgeCount = 3,
         });
         QCOMPARE(registry.rowCount(), 1);
         QCOMPARE(registry.moduleById(QStringLiteral("demo")).value(QStringLiteral("name")).toString(),
                  QStringLiteral("Demo Updated"));
-        QCOMPARE(registry.moduleById(QStringLiteral("demo")).value(QStringLiteral("isReady")).toBool(), true);
     }
 };
 

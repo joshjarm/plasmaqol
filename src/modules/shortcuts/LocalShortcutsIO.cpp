@@ -13,14 +13,14 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QXmlStreamReader>
 
-#include <KConfig>
-#include <KConfigGroup>
 #include <KLocalizedString>
+
+#include "FileUtils.h"
+#include "KWinPackage.h"
 
 namespace PlasmaQoL {
 
@@ -293,21 +293,7 @@ bool LocalShortcutsIO::writeKXmlGuiShortcut(const QString& rcFilePath, const QSt
         content.replace(openEnd + 1, propsEnd - (openEnd + 1), inner);
     }
 
-    QSaveFile out(rcFilePath);
-    if (!out.open(QIODevice::WriteOnly)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write %1: %2", rcFilePath, out.errorString());
-        }
-        return false;
-    }
-    const QByteArray bytes = content.toUtf8();
-    if (out.write(bytes) != bytes.size() || !out.commit()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Incomplete write to %1.", rcFilePath);
-        }
-        return false;
-    }
-    return true;
+    return writeWholeFile(rcFilePath, content.toUtf8(), errorOut);
 }
 
 bool LocalShortcutsIO::createKXmlGuiFile(const QString& rcFilePath, const QString& appId, QString* errorOut) {
@@ -321,15 +307,7 @@ bool LocalShortcutsIO::createKXmlGuiFile(const QString& rcFilePath, const QStrin
                                             "</gui>\n")
                                  .arg(appId.toHtmlEscaped())
                                  .toUtf8();
-    QSaveFile out(rcFilePath);
-    if (!QDir().mkpath(QFileInfo(rcFilePath).absolutePath()) || !out.open(QIODevice::WriteOnly) ||
-        out.write(bytes) != bytes.size() || !out.commit()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write %1: %2", rcFilePath, out.errorString());
-        }
-        return false;
-    }
-    return true;
+    return writeWholeFile(rcFilePath, bytes, errorOut);
 }
 
 QJsonArray LocalShortcutsIO::appScopedShortcutsToJson(const QVector<AppScopedShortcut>& shortcuts) {
@@ -393,27 +371,11 @@ bool LocalShortcutsIO::saveAppScopedShortcuts(const QString& jsonPath, const QVe
         }
         return false;
     }
-    const QFileInfo fi(jsonPath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create config directory %1.", fi.absolutePath());
-        }
-        return false;
-    }
-
-    const QByteArray bytes = QJsonDocument(QJsonObject{
-                                               {QStringLiteral("schemaVersion"), 1},
-                                               {QStringLiteral("shortcuts"), appScopedShortcutsToJson(shortcuts)},
-                                           })
-                                 .toJson(QJsonDocument::Indented);
-    QFile f(jsonPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(bytes) != bytes.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write app-scoped shortcuts: %1", f.errorString());
-        }
-        return false;
-    }
-    return true;
+    const QJsonDocument doc(QJsonObject{
+        {QStringLiteral("schemaVersion"), 1},
+        {QStringLiteral("shortcuts"), appScopedShortcutsToJson(shortcuts)},
+    });
+    return writeWholeFile(jsonPath, doc.toJson(), errorOut);
 }
 
 QString LocalShortcutsIO::deriveWindowClass(const QString& desktopId, const QString& appName) {
@@ -428,8 +390,8 @@ QString LocalShortcutsIO::deriveWindowClass(const QString& desktopId, const QStr
         base = appName.trimmed();
     }
     base = base.toLower();
-    base.remove(QRegularExpression(QStringLiteral("[^a-z0-9_-]")));
-    return base;
+    static const QRegularExpression kOther(QStringLiteral("[^a-z0-9_-]"));
+    return base.remove(kOther);
 }
 
 QString LocalShortcutsIO::kglobalaccelComponentPath(const QString& desktopId) {
@@ -495,62 +457,14 @@ for (const group of groups) {
 
 bool LocalShortcutsIO::installAppScopedKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
                                                   const QVector<AppScopedShortcut>& shortcuts, QString* errorOut) {
-    if (kwinScriptsDir.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No KWin scripts directory configured.");
-        }
-        return false;
-    }
-
-    const QString scriptRoot = QDir(kwinScriptsDir).filePath(QString::fromLatin1(kAppShortcutsScriptPluginId));
-    const QString codeDir = QDir(scriptRoot).filePath(QStringLiteral("contents/code"));
-    if (!QDir().mkpath(codeDir)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create KWin script directory %1.", codeDir);
-        }
-        return false;
-    }
-
-    const QJsonObject meta{
-        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/Script")},
-        {QStringLiteral("X-Plasma-API"), QStringLiteral("javascript")},
-        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("code/main.js")},
-        {QStringLiteral("KPlugin"),
-         QJsonObject{
-             {QStringLiteral("Id"), QString::fromLatin1(kAppShortcutsScriptPluginId)},
-             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL App-Specific Shortcuts")},
-             {QStringLiteral("Description"),
-              QStringLiteral("Runs app-scoped commands only when the target app is focused")},
-             {QStringLiteral("Version"), QStringLiteral("1.0")},
-         }},
+    const KWinPackage package{
+        .id = QLatin1StringView(kAppShortcutsScriptPluginId),
+        .name = QStringLiteral("PlasmaQoL App-Specific Shortcuts"),
+        .description = QStringLiteral("Runs app-scoped commands only when the target app is focused"),
+        .mainFile = QStringLiteral("code/main.js"),
     };
-
-    QFile metaFile(QDir(scriptRoot).filePath(QStringLiteral("metadata.json")));
-    if (!metaFile.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-        metaFile.write(QJsonDocument(meta).toJson(QJsonDocument::Indented)) < 0) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write KWin script metadata.json.");
-        }
-        return false;
-    }
-
-    const QByteArray jsBytes = generateAppScopedKWinScript(shortcuts).toUtf8();
-    QFile jsFile(QDir(codeDir).filePath(QStringLiteral("main.js")));
-    if (!jsFile.open(QIODevice::WriteOnly | QIODevice::Truncate) || jsFile.write(jsBytes) != jsBytes.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write KWin script main.js.");
-        }
-        return false;
-    }
-
-    if (!kwinRcPath.isEmpty()) {
-        KConfig cfg(kwinRcPath, KConfig::SimpleConfig);
-        KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
-        plugins.writeEntry(QString::fromLatin1(kAppShortcutsScriptPluginId) + QStringLiteral("Enabled"),
-                           !shortcuts.isEmpty());
-        cfg.sync();
-    }
-    return true;
+    return package.install(kwinScriptsDir, generateAppScopedKWinScript(shortcuts).toUtf8(), errorOut) &&
+           package.setEnabled(kwinRcPath, !shortcuts.isEmpty(), errorOut);
 }
 
 bool LocalShortcutsIO::isPlainEditingKey(const QString& keySequence) {

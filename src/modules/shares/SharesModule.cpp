@@ -26,6 +26,7 @@
 #include <KLocalizedString>
 
 #include "ErrorDecoder.h"
+#include "FileUtils.h"
 #include "JournalReader.h"
 #include "ModuleRegistry.h"
 #include "SettingsStore.h"
@@ -35,19 +36,12 @@
 namespace PlasmaQoL {
 
 namespace {
-QString normalizeLocalFilePath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
-
 QString sanitizeFolderLeaf(const QString& rawName) {
     QString leaf = rawName.trimmed();
     leaf.replace(QLatin1Char('/'), QLatin1Char('_'));
     leaf.replace(QLatin1Char('\\'), QLatin1Char('_'));
-    leaf.remove(QRegularExpression(QStringLiteral("^\\.+")));
+    static const QRegularExpression kLeadingDots(QStringLiteral("^\\.+"));
+    leaf.remove(kLeadingDots);
     if (leaf.isEmpty()) {
         leaf = QStringLiteral("share");
     }
@@ -102,7 +96,6 @@ SharesModule::SharesModule(ModuleRegistry* registry, SettingsStore* settings, Mo
             {QStringLiteral("visibleShareCount"), visibleCount},
             {QStringLiteral("shares"), shareList},
             {QStringLiteral("errorMessage"), res.errorMessage},
-            {QStringLiteral("ntStatusCode"), res.ntStatusCode},
         });
     });
 
@@ -396,7 +389,6 @@ QVariantList SharesModule::buildReviewPreview(const QVariantList& drafts, bool u
     for (const GeneratedFilePreview& fp : previews) {
         out.append(QVariantMap{
             {QStringLiteral("displayPath"), fp.displayPath},
-            {QStringLiteral("fullPath"), fp.fullPath},
             {QStringLiteral("content"), fp.content},
             {QStringLiteral("isSecret"), fp.isSecret},
         });
@@ -460,9 +452,9 @@ void SharesModule::applyDraftShares(const QVariantList& drafts, const QString& p
     for (const QVariant& item : drafts) {
         Share s = shareFromVariantMap(item.toMap());
         if (existingEntry != nullptr && !updateCredentials && s.auth.kind == ShareAuth::Kind::Password) {
-            if (s.auth.encryptCredentials != existingEntry->share.auth.encryptCredentials) {
-                Q_EMIT applyFinished(
-                    false, i18n("Re-enter the share password when changing the credential encryption setting."));
+            const QString problem = UnitGenerator::keptPasswordProblem(existingEntry->share, s);
+            if (!problem.isEmpty()) {
+                Q_EMIT applyFinished(false, problem);
                 return;
             }
             if (!existingEntry->share.auth.credentialFile.isEmpty()) {
@@ -626,7 +618,8 @@ void SharesModule::wakeShare(const QString& shareId, bool mountAfterWake) {
         Q_EMIT statusBannerRequested(i18n("Sending Wake-on-LAN to %1 (%2) and waiting up to %3s to mount…",
                                           entry->share.server, entry->share.wolMac, entry->share.wolWaitSec),
                                      false);
-        m_wol.wakeAndWaitAsync(shareId, entry->share.server, entry->share.wolMac, entry->share.wolWaitSec);
+        m_wol.wakeAndWaitAsync(shareId, entry->share.server, entry->share.serverPort(), entry->share.wolMac,
+                               entry->share.wolWaitSec);
     } else {
         const WolSendResult res = WakeOnLan::sendMagicPacket(entry->share.wolMac);
         if (res.ok) {
@@ -663,7 +656,7 @@ void SharesModule::refreshNetworks() {
 }
 
 QVariantMap SharesModule::exportManagedSharesToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalFilePath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file path selected.")}};
     }
@@ -691,7 +684,7 @@ QVariantMap SharesModule::exportManagedSharesToFile(const QString& filePathOrUrl
 }
 
 QVariantMap SharesModule::previewImportProfile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalFilePath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No profile file selected.")}};
     }
@@ -857,7 +850,8 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
     if (entry->status == ShareStatus::Mounted) {
         reachableLabel = i18n("Yes · mounted");
     } else if (entry->reachable.has_value()) {
-        reachableLabel = *entry->reachable ? i18n("Yes · port 445 open") : i18n("No · port 445 unreachable");
+        reachableLabel = *entry->reachable ? i18n("Yes · port %1 open", QString::number(s.serverPort()))
+                                           : i18n("No · port %1 unreachable", QString::number(s.serverPort()));
     }
 
     QString usageText;
@@ -899,7 +893,6 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
         {QStringLiteral("vers"), s.options.vers == QLatin1StringView("auto") ? i18n("Auto") : s.options.vers},
         {QStringLiteral("negotiatedDialect"), entry->negotiatedDialect},
         {QStringLiteral("mountUnitName"), s.mountUnitName()},
-        {QStringLiteral("automountUnitName"), s.automountUnitName()},
         {QStringLiteral("mountOptions"), s.toMountOptionsString(true)},
         {QStringLiteral("fstabLine"), s.toFstabLine()},
         {QStringLiteral("usageText"), usageText},
@@ -915,13 +908,14 @@ QVariantMap SharesModule::shareDetails(const QString& shareId) const {
     };
 }
 
-QString SharesModule::loadShareLogs(const QString& shareId) const {
+void SharesModule::requestShareLogs(const QString& shareId) {
     const ShareEntry* entry = findEntryById(shareId);
     if (entry == nullptr) {
-        return {};
+        return;
     }
     const QString autoUnit = (entry->share.mode == MountMode::Automount) ? entry->share.automountUnitName() : QString();
-    return JournalReader::readShareLogs(entry->share.mountUnitName(), autoUnit, entry->share.server);
+    JournalReader::readShareLogsAsync(entry->share.mountUnitName(), autoUnit, entry->share.server, 80, this,
+                                      [this, shareId](const QString& logs) { Q_EMIT shareLogsReady(shareId, logs); });
 }
 
 QVariantMap SharesModule::diagnoseShare(const QString& shareId, const QString& logs) const {
@@ -1192,7 +1186,8 @@ QString SharesModule::previewPolkitRule() const {
     const QStringList units = allManagedUnitNames();
     QStringList quoted;
     for (const QString& u : units) {
-        quoted.append(QStringLiteral("        \"%1\"").arg(u));
+        quoted.append(
+            QStringLiteral("        \"%1\"").arg(QString(u).replace(QLatin1Char('\\'), QStringLiteral("\\\\"))));
     }
     return QStringLiteral("// /etc/polkit-1/rules.d/50-plasmaqol.rules\n"
                           "polkit.addRule(function(action, subject) {\n"

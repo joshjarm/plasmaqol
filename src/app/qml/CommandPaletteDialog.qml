@@ -35,8 +35,10 @@ Controls.Dialog {
         var list = [
             { title: i18n("Go to Network Shares"), category: i18n("Navigate"), icon: "network-server-symbolic",
               run: function() { root.navigateRequested("shares") } },
-            { title: i18n("Go to Desktop Overview"), category: i18n("Navigate"), icon: "preferences-desktop-virtualdesktops",
+            { title: i18n("Go to Desktop Overview"), category: i18n("Navigate"), icon: "preferences-desktop-virtual",
               run: function() { root.navigateRequested("desktop-grid") } },
+            { title: i18n("Go to Activities"), category: i18n("Navigate"), icon: "preferences-desktop-activities",
+              run: function() { root.navigateRequested("activities") } },
             { title: i18n("Go to Alt+Tab"), category: i18n("Navigate"), icon: "preferences-system-tabbox",
               run: function() { root.navigateRequested("alt-tab") } },
             { title: i18n("Go to Quick Tiling & Snap Zones"), category: i18n("Navigate"), icon: "view-split-left-right",
@@ -104,7 +106,7 @@ Controls.Dialog {
                     list.push({
                         title: i18n("Switch to Desktop Setup: %1", p.name),
                         category: i18n("Desktop Overview"),
-                        icon: "preferences-desktop-virtualdesktops",
+                        icon: "preferences-desktop-virtual",
                         run: function() { desktopGridModule.applyProfile(p.id) }
                     })
                 })(profiles[j])
@@ -119,7 +121,7 @@ Controls.Dialog {
                     : i18n("Enable Borderless Maximized Windows"),
                 category: i18n("Title Bars"),
                 icon: "preferences-system-windows",
-                run: function() { titleBarsModule.setBorderlessMaximized(!titleBarsModule.borderlessMaximized) }
+                run: function() { titleBarsModule.borderlessMaximized = !titleBarsModule.borderlessMaximized }
             })
         }
 

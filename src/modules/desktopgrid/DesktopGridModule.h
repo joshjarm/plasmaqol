@@ -2,17 +2,16 @@
 
 #pragma once
 
-#include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
 
 #include "DesktopGridConfig.h"
 #include "OverviewEffect.h"
+#include "SettingsWatcher.h"
 
 namespace PlasmaQoL {
 
@@ -69,12 +68,9 @@ class DesktopGridModule : public QObject {
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool setRows(int rows);
     Q_INVOKABLE bool setWrapAround(bool enabled);
-    Q_INVOKABLE bool switchToDesktop(const QString& desktopId);
     Q_INVOKABLE bool addDesktop(const QString& name = QString());
     Q_INVOKABLE bool removeDesktop(const QString& desktopId);
     Q_INVOKABLE bool renameDesktop(const QString& desktopId, const QString& newName);
-    Q_INVOKABLE bool applyGridDimensions(int rows, int cols);
-    Q_INVOKABLE bool applyTilingPreset(const QString& presetId, const QString& targetDesktopId = QString());
     Q_INVOKABLE bool setTilePadding(int padding);
     Q_INVOKABLE bool saveCurrentAsProfile(const QString& profileName);
     Q_INVOKABLE bool applyProfile(const QString& profileId);
@@ -106,9 +102,6 @@ class DesktopGridModule : public QObject {
 
     // Quick Tiling & Custom Snap Zone Designer
     Q_INVOKABLE QString tilesJsonForPreset(const QString& presetId) const;
-    Q_INVOKABLE QVariantList previewSnapZones(const QString& tilesJson) const;
-    Q_INVOKABLE bool applyCustomSnapLayout(const QString& tilesJson, const QStringList& zoneShortcuts = {},
-                                           const QString& targetDesktopId = QString());
     Q_INVOKABLE bool saveCustomSnapLayout(const QString& id, const QString& name, const QString& tilesJson,
                                           const QStringList& zoneShortcuts = {});
     Q_INVOKABLE bool deleteCustomSnapLayout(const QString& layoutId);
@@ -134,7 +127,6 @@ class DesktopGridModule : public QObject {
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
-    void watchConfigFile();
     void connectDbusSignals();
     bool readLiveDbusState(DesktopGridState& state) const;
     bool setDbusProperty(const QString& propName, const QVariant& value) const;
@@ -185,8 +177,7 @@ class DesktopGridModule : public QObject {
     bool m_useDbus = true;
     bool m_capturingWindow = false;
 
-    QFileSystemWatcher m_watcher;
-    QTimer m_reloadTimer;
+    SettingsWatcher m_watcher;
 
     DesktopGridState m_state;
     QVariantList m_desktopsVariant;

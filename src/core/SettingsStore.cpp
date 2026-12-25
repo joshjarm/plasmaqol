@@ -8,6 +8,8 @@
 
 #include <KConfigGroup>
 
+#include "FileUtils.h"
+
 namespace PlasmaQoL {
 
 namespace {
@@ -67,6 +69,9 @@ QString SettingsStore::defaultMountBase() const {
 void SettingsStore::setDefaultMountBase(const QString& path) {
     const QString normalized = normalizeMountBase(path);
     if (m_defaultMountBase == normalized) {
+        if (path != normalized) {
+            Q_EMIT defaultMountBaseChanged(); // So that the text field shows what is really in use
+        }
         return;
     }
     m_defaultMountBase = normalized;
@@ -174,7 +179,7 @@ void SettingsStore::save() {
     sharesGroup.writeEntry(QStringLiteral("DefaultMountBase"), m_defaultMountBase);
     sharesGroup.writeEntry(QStringLiteral("ActiveFilter"), m_activeFilter);
 
-    m_config->sync();
+    saveSettings(*m_config, nullptr);
 }
 
 } // namespace PlasmaQoL

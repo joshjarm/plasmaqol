@@ -10,17 +10,9 @@
 namespace PlasmaQoL {
 
 struct ModuleInfo {
-    enum class Status {
-        Ready,
-        Soon,
-    };
-
     QString id;
     QString name;
-    QString subtitle;
-    QString description;
     QString iconName;
-    Status status = Status::Soon;
     int badgeCount = 0;
 };
 
@@ -31,11 +23,7 @@ class ModuleRegistry : public QAbstractListModel {
     enum Roles {
         IdRole = Qt::UserRole + 1,
         NameRole,
-        SubtitleRole,
-        DescriptionRole,
         IconNameRole,
-        IsReadyRole,
-        StatusLabelRole,
         BadgeCountRole,
     };
 

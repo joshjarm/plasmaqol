@@ -24,8 +24,6 @@ QVariant ShortcutsListModel::data(const QModelIndex& index, int role) const {
 
     const ShortcutAction& act = m_items.at(index.row());
     switch (role) {
-    case UniqueKeyRole:
-        return act.uniqueKey();
     case ComponentIdRole:
         return act.componentId;
     case ComponentNameRole:
@@ -55,9 +53,7 @@ QVariant ShortcutsListModel::data(const QModelIndex& index, int role) const {
     case CommandExecRole:
         return act.commandExec;
     case IconNameRole:
-        return act.iconName.isEmpty() ? QStringLiteral("preferences-desktop-keyboard-shortcuts") : act.iconName;
-    case SubCategoryRole:
-        return act.subCategory;
+        return act.iconName.isEmpty() ? QStringLiteral("preferences-desktop-keyboard-shortcut") : act.iconName;
     default:
         return {};
     }
@@ -65,7 +61,6 @@ QVariant ShortcutsListModel::data(const QModelIndex& index, int role) const {
 
 QHash<int, QByteArray> ShortcutsListModel::roleNames() const {
     return {
-        {UniqueKeyRole, QByteArrayLiteral("uniqueKey")},
         {ComponentIdRole, QByteArrayLiteral("componentId")},
         {ComponentNameRole, QByteArrayLiteral("componentName")},
         {ActionIdRole, QByteArrayLiteral("actionId")},
@@ -81,7 +76,6 @@ QHash<int, QByteArray> ShortcutsListModel::roleNames() const {
         {IsCommandShortcutRole, QByteArrayLiteral("isCommandShortcut")},
         {CommandExecRole, QByteArrayLiteral("commandExec")},
         {IconNameRole, QByteArrayLiteral("iconName")},
-        {SubCategoryRole, QByteArrayLiteral("subCategory")},
     };
 }
 

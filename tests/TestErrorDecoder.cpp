@@ -78,6 +78,34 @@ class TestErrorDecoder : public QObject {
                     .recognized);
     }
 
+    void offersOnlyFixesThatFitTheProtocol() {
+        PlasmaQoL::Share share;
+        share.server = QStringLiteral("nas.local");
+        share.shareName = QStringLiteral("srv/media");
+        const QString refused = QStringLiteral("mount error(111): could not connect to nas.local");
+        const QString unknown = QStringLiteral("something nobody has seen before");
+        const auto actions = [&share](const QString& log) {
+            QStringList ids;
+            for (const PlasmaQoL::DiagnosticFix& fix : PlasmaQoL::ErrorDecoder::decode(log, share, true).fixes) {
+                ids.append(fix.actionId);
+            }
+            return ids;
+        };
+        QVERIFY(actions(unknown).contains(QStringLiteral("test_connection")));
+
+        share.protocol = PlasmaQoL::ShareProtocol::Nfs;
+        for (const QString& log : {refused, unknown, QStringLiteral("mount error(13): Permission denied")}) {
+            const QStringList ids = actions(log);
+            QVERIFY(!ids.isEmpty());
+            for (const QString& id : ids) {
+                QVERIFY2(id == QLatin1StringView("retry") || id == QLatin1StringView("edit_options"), qPrintable(id));
+            }
+        }
+        const PlasmaQoL::DecodedError error = PlasmaQoL::ErrorDecoder::decode(refused, share, true);
+        QVERIFY2(error.shortSummary.contains(QStringLiteral("2049")), qPrintable(error.shortSummary));
+        QVERIFY(!error.explanation.contains(QStringLiteral("SMB")));
+    }
+
     void correlatesKernelCifsLogsWithUnitTimestamps() {
         const QString unitLog =
             QStringLiteral("2026-12-18T09:12:04-0500 bazzite systemd[1]: Mounting var-mnt-clips.mount...\n"

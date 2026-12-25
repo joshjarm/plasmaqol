@@ -103,6 +103,7 @@ Item {
                                 delegate: Controls.Button {
                                     required property var modelData
                                     checkable: true
+                                    autoExclusive: true // A click on the chosen one must not switch it off
                                     checked: tabBoxProfileBar.activeTab === modelData.idx
                                     text: modelData.label
                                     onClicked: tabBoxProfileBar.activeTab = modelData.idx
@@ -236,14 +237,22 @@ Item {
                                                 color: Kirigami.Theme.disabledTextColor
                                             }
                                             Controls.Slider {
+                                                id: thumbnailSlider
                                                 Layout.preferredWidth: 160
                                                 from: 160; to: 340; stepSize: 10
                                                 value: root.vp.tabBoxCustomThumbWidth || 240
-                                                onMoved: root.controller.updateViewportSettings({ tabBoxCustomThumbWidth: Math.round(value) })
+                                                onMoved: thumbnailTimer.restart()
+
+                                                // Each change rewrites KWin's settings, so wait until the slider settles.
+                                                Timer {
+                                                    id: thumbnailTimer
+                                                    interval: 300
+                                                    onTriggered: root.controller.updateViewportSettings({ tabBoxCustomThumbWidth: Math.round(thumbnailSlider.value) })
+                                                }
                                             }
                                             Controls.Label {
                                                 font.weight: Font.Medium
-                                                text: (root.vp.tabBoxCustomThumbWidth || 240) + " px"
+                                                text: Math.round(thumbnailSlider.value) + " px"
                                             }
                                         }
 
@@ -383,14 +392,21 @@ Item {
                                     color: Kirigami.Theme.disabledTextColor
                                 }
                                 Controls.Slider {
+                                    id: delaySlider
                                     Layout.preferredWidth: 150
                                     from: 0; to: 500; stepSize: 10
                                     value: root.vp.tabBoxDelayMs !== undefined ? root.vp.tabBoxDelayMs : 90
-                                    onMoved: root.controller.updateViewportSettings({ tabBoxDelayMs: Math.round(value) })
+                                    onMoved: delayTimer.restart()
+
+                                    Timer {
+                                        id: delayTimer
+                                        interval: 300
+                                        onTriggered: root.controller.updateViewportSettings({ tabBoxDelayMs: Math.round(delaySlider.value) })
+                                    }
                                 }
                                 Controls.Label {
                                     font.weight: Font.Medium
-                                    text: (root.vp.tabBoxDelayMs !== undefined ? root.vp.tabBoxDelayMs : 90) + " ms"
+                                    text: Math.round(delaySlider.value) + " ms"
                                 }
                                 Item { Layout.fillWidth: true }
                             }

@@ -17,6 +17,8 @@
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "FileUtils.h"
+
 namespace PlasmaQoL {
 
 namespace {
@@ -41,6 +43,7 @@ KonsoleProfile parseProfileFile(const QString& filePath, const QString& fileName
     const KConfigGroup features = cfg.group(QStringLiteral("Terminal Features"));
 
     KonsoleProfile prof;
+    prof.filePath = filePath;
     prof.fileName = fileName;
     prof.isUserOwned = userOwned;
     prof.name = general.readEntry(QStringLiteral("Name"), QFileInfo(fileName).completeBaseName()).trimmed();
@@ -90,84 +93,48 @@ QString extractManagedBlock(const QString& content) {
     return content.mid(startIdx, (endIdx + endTag.size()) - startIdx);
 }
 
-bool upsertManagedBlock(const QString& filePath, const QString& innerSnippet, QString* errorOut) {
-    const QString startTag = QString::fromLatin1(TerminalConfigIO::kBlockStart);
-    const QString endTag = QString::fromLatin1(TerminalConfigIO::kBlockEnd);
+/// Replace the managed block of a shell file, or remove it if `snippet` is empty. `whenAlone` is added to the block if
+/// the file has no other content.
+bool updateManagedBlock(const QString& filePath, const QString& snippet, const QByteArray& whenAlone,
+                        QString* errorOut) {
+    const QByteArray startTag(TerminalConfigIO::kBlockStart);
+    const QByteArray endTag(TerminalConfigIO::kBlockEnd);
 
-    QString existing;
-    if (QFileInfo::exists(filePath)) {
-        QFile in(filePath);
-        if (!in.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not read %1: %2", filePath, in.errorString());
-            }
-            return false;
-        }
-        existing = QString::fromUtf8(in.readAll());
-    }
-
-    // Strip any existing managed block cleanly (handling orphaned start markers without deleting user content).
-    QString stripped = existing;
-    const qsizetype startIdx = stripped.indexOf(startTag);
-    if (startIdx >= 0) {
-        const qsizetype endIdx = stripped.indexOf(endTag, startIdx + startTag.size());
-        if (endIdx >= 0) {
-            qsizetype cutStart = startIdx;
-            if (cutStart > 0 && stripped.at(cutStart - 1) == QLatin1Char('\n')) {
-                --cutStart;
-            }
-            qsizetype cutEnd = endIdx + endTag.size();
-            if (cutEnd < stripped.size() && stripped.at(cutEnd) == QLatin1Char('\n')) {
-                ++cutEnd;
-            }
-            stripped.remove(cutStart, cutEnd - cutStart);
-        } else {
-            qsizetype lineEnd = stripped.indexOf(QLatin1Char('\n'), startIdx);
-            if (lineEnd < 0) {
-                lineEnd = stripped.size();
-            } else {
-                ++lineEnd;
-            }
-            stripped.remove(startIdx, lineEnd - startIdx);
-        }
-    }
-
-    QString updated = stripped;
-    if (!innerSnippet.trimmed().isEmpty()) {
-        if (!updated.isEmpty() && !updated.endsWith(QLatin1Char('\n'))) {
-            updated.append(QLatin1Char('\n'));
-        }
-        if (!updated.isEmpty() && !updated.endsWith(QLatin1StringView("\n\n"))) {
-            updated.append(QLatin1Char('\n'));
-        }
-        updated.append(startTag);
-        updated.append(QLatin1Char('\n'));
-        updated.append(innerSnippet.trimmed());
-        updated.append(QLatin1Char('\n'));
-        updated.append(endTag);
-        updated.append(QLatin1Char('\n'));
-    } else if (!QFileInfo::exists(filePath)) {
-        // Nothing to write and file does not exist yet — leave disk clean.
-        return true;
-    }
-
-    const QFileInfo fi(filePath);
-    if (!QDir().mkpath(fi.absolutePath())) {
+    QFile file(filePath);
+    if (file.exists() && !file.open(QIODevice::ReadOnly)) {
         if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create directory %1.", fi.absolutePath());
+            *errorOut = i18n("Could not read %1: %2", filePath, file.errorString());
         }
         return false;
     }
+    // Handled as bytes, so that text in another encoding stays as it is.
+    const QByteArray before = file.isOpen() ? file.readAll() : QByteArray();
+    file.close();
 
-    QFile out(filePath);
-    const QByteArray bytes = updated.toUtf8();
-    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate) || out.write(bytes) != bytes.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write %1: %2", filePath, out.errorString());
-        }
-        return false;
+    QByteArray content = before;
+    const qsizetype start = content.indexOf(startTag);
+    if (start >= 0) {
+        // Without an end tag, remove only the start tag's line: the rest may belong to the user.
+        const qsizetype endTagAt = content.indexOf(endTag, start);
+        const qsizetype lineEnd = content.indexOf('\n', endTagAt >= 0 ? endTagAt : start);
+        const bool blankLineBefore = endTagAt >= 0 && start > 0 && content.at(start - 1) == '\n';
+        const qsizetype from = blankLineBefore ? start - 1 : start;
+        content.remove(from, (lineEnd >= 0 ? lineEnd + 1 : content.size()) - from);
     }
-    return true;
+
+    const bool alone = content.trimmed().isEmpty();
+    if (!snippet.isEmpty()) {
+        if (!content.isEmpty() && !content.endsWith('\n')) {
+            content.append('\n');
+        }
+        if (!content.isEmpty() && !content.endsWith("\n\n")) {
+            content.append('\n');
+        }
+        content.append(startTag + '\n' + (alone ? whenAlone : QByteArray()) + snippet.toUtf8() + '\n' + endTag + '\n');
+    } else if (alone && start >= 0 && !QFileInfo(filePath).isSymLink()) {
+        return QFile::remove(filePath); // The block was all there was
+    }
+    return content == before || writeWholeFile(filePath, content, errorOut);
 }
 
 } // namespace
@@ -317,49 +284,66 @@ bool TerminalConfigIO::writeProfile(const QString& userKonsoleDir, const Konsole
     }
 
     const QString targetPath = QDir(userKonsoleDir).filePath(fileName);
+    const bool fromScratch = !QFileInfo::exists(targetPath) && profile.filePath.isEmpty();
+    if (!fromScratch && !QFileInfo::exists(targetPath)) {
+        // A duplicate, or the user's own version of a profile that belongs to the system
+        QFile source(profile.filePath);
+        if (!source.copy(targetPath) ||
+            !QFile::setPermissions(targetPath, source.permissions() | QFileDevice::WriteOwner)) {
+            if (errorOut != nullptr) {
+                *errorOut = i18n("Could not write %1: %2", targetPath, source.errorString());
+            }
+            return false;
+        }
+    }
+
+    // Konsole has more settings than shown here, and a profile can take them from its Parent=. So write only the
+    // changes.
+    const KonsoleProfile before = fromScratch ? KonsoleProfile{} : parseProfileFile(targetPath, fileName, true);
     KConfig cfg(targetPath, KConfig::SimpleConfig);
+    const auto write = [&cfg, fromScratch](const char* group, const char* key, const auto& value, const auto& old) {
+        if (fromScratch || value != old) {
+            cfg.group(QString::fromLatin1(group)).writeEntry(key, value);
+        }
+    };
+    const auto writeOptional = [&cfg](const char* key, const QString& value, const QString& old) {
+        KConfigGroup general = cfg.group(QStringLiteral("General"));
+        if (value.isEmpty()) {
+            general.deleteEntry(key);
+        } else if (value != old) {
+            general.writeEntry(key, value);
+        }
+    };
 
-    KConfigGroup general = cfg.group(QStringLiteral("General"));
-    general.writeEntry(QStringLiteral("Name"), profile.name.trimmed());
-    general.writeEntry(QStringLiteral("Parent"), QStringLiteral("FALLBACK/"));
-    if (profile.command.trimmed().isEmpty()) {
-        general.deleteEntry(QStringLiteral("Command"));
-    } else {
-        general.writeEntry(QStringLiteral("Command"), profile.command.trimmed());
+    if (fromScratch) {
+        cfg.group(QStringLiteral("General")).writeEntry("Parent", "FALLBACK/");
     }
-    if (profile.directory.trimmed().isEmpty()) {
-        general.deleteEntry(QStringLiteral("Directory"));
-    } else {
-        general.writeEntry(QStringLiteral("Directory"), profile.directory.trimmed());
-    }
-    general.writeEntry(QStringLiteral("TerminalMargin"), std::clamp(profile.terminalMargin, 0, 24));
+    write("General", "Name", profile.name.trimmed(), before.name);
+    writeOptional("Command", profile.command.trimmed(), before.command);
+    writeOptional("Directory", profile.directory.trimmed(), before.directory);
+    write("General", "TerminalMargin", std::clamp(profile.terminalMargin, 0, 24), before.terminalMargin);
 
-    KConfigGroup appearance = cfg.group(QStringLiteral("Appearance"));
-    appearance.writeEntry(QStringLiteral("ColorScheme"), profile.colorScheme.trimmed().isEmpty()
-                                                             ? QStringLiteral("Breeze")
-                                                             : profile.colorScheme.trimmed());
+    const QString scheme = profile.colorScheme.trimmed();
+    write("Appearance", "ColorScheme", scheme.isEmpty() ? QStringLiteral("Breeze") : scheme, before.colorScheme);
     const QString family =
         profile.fontFamily.trimmed().isEmpty() ? QStringLiteral("Monospace") : profile.fontFamily.trimmed();
-    const QFont font(family, std::clamp(profile.fontSize, 6, 36));
-    appearance.writeEntry(QStringLiteral("Font"), font.toString());
-
-    KConfigGroup scrolling = cfg.group(QStringLiteral("Scrolling"));
-    scrolling.writeEntry(QStringLiteral("HistoryMode"), std::clamp(profile.historyMode, 0, 2));
-    scrolling.writeEntry(QStringLiteral("HistorySize"), std::clamp(profile.historySize, 100, 1000000));
-
-    KConfigGroup cursor = cfg.group(QStringLiteral("Cursor Options"));
-    cursor.writeEntry(QStringLiteral("CursorShape"), std::clamp(profile.cursorShape, 0, 2));
-
-    KConfigGroup features = cfg.group(QStringLiteral("Terminal Features"));
-    features.writeEntry(QStringLiteral("BlinkingCursorEnabled"), profile.blinkingCursor);
-
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not save Konsole profile %1.", targetPath);
+    const int fontSize = std::clamp(profile.fontSize, 6, 36);
+    if (fromScratch || family != before.fontFamily || fontSize != before.fontSize) {
+        KConfigGroup appearance = cfg.group(QStringLiteral("Appearance"));
+        QFont font(family, fontSize);
+        const QString fontBefore = appearance.readEntry("Font", QString());
+        if (family == before.fontFamily && !fontBefore.isEmpty() && font.fromString(fontBefore)) {
+            font.setPointSize(fontSize); // Keeps its weight and style
         }
-        return false;
+        appearance.writeEntry("Font", font.toString());
     }
-    return true;
+
+    write("Scrolling", "HistoryMode", std::clamp(profile.historyMode, 0, 2), before.historyMode);
+    write("Scrolling", "HistorySize", std::clamp(profile.historySize, 100, 1000000), before.historySize);
+    write("Cursor Options", "CursorShape", std::clamp(profile.cursorShape, 0, 2), before.cursorShape);
+    write("Terminal Features", "BlinkingCursorEnabled", profile.blinkingCursor, before.blinkingCursor);
+
+    return saveSettings(cfg, errorOut);
 }
 
 bool TerminalConfigIO::deleteProfile(const QString& userKonsoleDir, const QString& fileName, QString* errorOut) {
@@ -406,13 +390,7 @@ bool TerminalConfigIO::setDefaultProfile(const QString& konsoleRcPath, const QSt
     KConfig cfg(konsoleRcPath, KConfig::SimpleConfig);
     KConfigGroup desktopEntry = cfg.group(QStringLiteral("Desktop Entry"));
     desktopEntry.writeEntry(QStringLiteral("DefaultProfile"), fileName);
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not update %1.", konsoleRcPath);
-        }
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 QString TerminalConfigIO::renderInputRcSnippet(const ShellKeybindOptions& opts) {
@@ -492,13 +470,9 @@ bool TerminalConfigIO::writeShellKeybinds(const QString& inputRcPath, const QStr
         return false;
     }
 
-    if (!upsertManagedBlock(inputRcPath, renderInputRcSnippet(opts), errorOut)) {
-        return false;
-    }
-    if (!upsertManagedBlock(bashRcPath, renderBashRcSnippet(opts), errorOut)) {
-        return false;
-    }
-    return true;
+    // Readline reads /etc/inputrc only as long as there is no ~/.inputrc.
+    return updateManagedBlock(inputRcPath, renderInputRcSnippet(opts), "$include /etc/inputrc\n", errorOut) &&
+           updateManagedBlock(bashRcPath, renderBashRcSnippet(opts), {}, errorOut);
 }
 
 QByteArray TerminalConfigIO::exportToJson(const QVector<KonsoleProfile>& profiles,

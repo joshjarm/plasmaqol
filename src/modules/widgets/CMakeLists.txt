@@ -20,6 +20,15 @@ qt_add_qml_module(plasmaqol_widgets
         qml/WidgetsPage.qml
 )
 
+# The panel widgets, copied to ~/.local/share/plasma/plasmoids/ when they are installed
+qt_add_resources(plasmaqol_widgets "plasmoids"
+    PREFIX "/plasmaqol"
+    FILES
+        plasmoids/grid/contents/ui/main.qml
+        plasmoids/hub/contents/ui/main.qml
+        plasmoids/shares/contents/ui/main.qml
+)
+
 target_include_directories(plasmaqol_widgets
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}

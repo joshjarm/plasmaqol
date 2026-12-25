@@ -9,26 +9,17 @@
 #include <QDBusPendingReply>
 #include <QDir>
 #include <QFile>
-#include <QFileInfo>
 #include <QStandardPaths>
-#include <QUrl>
 #include <QUuid>
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 
 namespace PlasmaQoL {
 
 namespace {
-
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
 
 QString generateRuleId() {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -51,34 +42,9 @@ TitleBarsModule::TitleBarsModule(ModuleRegistry* registry, QString kwinRulesPath
         m_breezeRcPath = QDir(cfgDir).filePath(QStringLiteral("breezerc"));
     }
 
-    m_reloadTimer.setSingleShot(true);
-    m_reloadTimer.setInterval(200);
-    connect(&m_reloadTimer, &QTimer::timeout, this, &TitleBarsModule::refresh);
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] {
-        watchConfigFiles();
-        m_reloadTimer.start();
-    });
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
-        watchConfigFiles();
-        m_reloadTimer.start();
-    });
-
-    watchConfigFiles();
+    connect(&m_watcher, &SettingsWatcher::changed, this, &TitleBarsModule::refresh);
+    m_watcher.setPaths({m_kwinRulesPath, m_kwinRcPath, m_breezeRcPath});
     refresh();
-}
-
-void TitleBarsModule::watchConfigFiles() {
-    const QStringList paths = {m_kwinRulesPath, m_kwinRcPath, m_breezeRcPath};
-    for (const QString& path : paths) {
-        const QFileInfo info(path);
-        const QString parentDir = info.absolutePath();
-        if (!parentDir.isEmpty() && QDir(parentDir).exists() && !m_watcher.directories().contains(parentDir)) {
-            m_watcher.addPath(parentDir);
-        }
-        if (info.exists() && !m_watcher.files().contains(path)) {
-            m_watcher.addPath(path);
-        }
-    }
 }
 
 void TitleBarsModule::setFilterMode(const QString& mode) {
@@ -190,7 +156,9 @@ QVariantList TitleBarsModule::buttonSizeChoices() const {
 }
 
 void TitleBarsModule::refresh() {
-    m_globalSettings = TitleBarConfigIO::readGlobalSettings(m_kwinRcPath, m_breezeRcPath);
+    m_watcher.markRead();
+    const GlobalTitleBarSettings oldSettings =
+        std::exchange(m_globalSettings, TitleBarConfigIO::readGlobalSettings(m_kwinRcPath, m_breezeRcPath));
     m_allRules = TitleBarConfigIO::readRules(m_kwinRulesPath);
 
     int titleBarCnt = 0;
@@ -223,7 +191,9 @@ void TitleBarsModule::refresh() {
     }
 
     applyFilters();
-    Q_EMIT globalSettingsChanged();
+    if (m_globalSettings != oldSettings) {
+        Q_EMIT globalSettingsChanged();
+    }
     Q_EMIT countsChanged();
 }
 
@@ -283,52 +253,22 @@ const TitleBarRule* TitleBarsModule::findRule(const QString& ruleId) const {
     return nullptr;
 }
 
+QVariantMap TitleBarsModule::ruleData(const QString& ruleId) const {
+    const TitleBarRule* rule = findRule(ruleId);
+    return rule != nullptr ? TitleBarConfigIO::toJson(*rule).toVariantMap() : QVariantMap{};
+}
+
 bool TitleBarsModule::saveRule(const QVariantMap& ruleData) {
-    TitleBarRule rule;
-    const QString incomingId = ruleData.value(QStringLiteral("ruleId")).toString().trimmed();
-    const bool isEdit = !incomingId.isEmpty() && findRule(incomingId) != nullptr;
+    const QString ruleId = ruleData.value(QStringLiteral("id")).toString().trimmed();
+    const TitleBarRule* existing = findRule(ruleId);
+    const bool isEdit = existing != nullptr;
 
-    if (isEdit) {
-        rule = *findRule(incomingId);
-    } else {
-        rule.id = incomingId.isEmpty() ? generateRuleId() : incomingId;
+    QVariantMap fields = TitleBarConfigIO::toJson(isEdit ? *existing : TitleBarRule{}).toVariantMap();
+    fields.insert(ruleData);
+    TitleBarRule rule = TitleBarConfigIO::fromJson(QJsonObject::fromVariantMap(fields));
+    if (rule.id.isEmpty()) {
+        rule.id = generateRuleId();
     }
-
-    rule.description = ruleData.value(QStringLiteral("description"), rule.description).toString().trimmed();
-    rule.wmClass = ruleData.value(QStringLiteral("wmClass"), rule.wmClass).toString().trimmed();
-    rule.wmClassMatch = ruleData.value(QStringLiteral("wmClassMatch"), rule.wmClassMatch).toInt();
-    rule.wmClassComplete = ruleData.value(QStringLiteral("wmClassComplete"), rule.wmClassComplete).toBool();
-    rule.title = ruleData.value(QStringLiteral("title"), rule.title).toString().trimmed();
-    rule.titleMatch = ruleData.value(QStringLiteral("titleMatch"), rule.titleMatch).toInt();
-    rule.windowTypes = ruleData.value(QStringLiteral("windowTypes"), rule.windowTypes).toInt();
-
-    rule.noBorderRule = ruleData.value(QStringLiteral("noBorderRule"), rule.noBorderRule).toInt();
-    rule.noBorder = ruleData.value(QStringLiteral("noBorder"), rule.noBorder).toBool();
-
-    rule.decoColorRule = ruleData.value(QStringLiteral("decoColorRule"), rule.decoColorRule).toInt();
-    rule.decoColor = ruleData.value(QStringLiteral("decoColor"), rule.decoColor).toString().trimmed();
-
-    rule.aboveRule = ruleData.value(QStringLiteral("aboveRule"), rule.aboveRule).toInt();
-    rule.above = ruleData.value(QStringLiteral("above"), rule.above).toBool();
-
-    rule.skipTaskbarRule = ruleData.value(QStringLiteral("skipTaskbarRule"), rule.skipTaskbarRule).toInt();
-    rule.skipTaskbar = ruleData.value(QStringLiteral("skipTaskbar"), rule.skipTaskbar).toBool();
-
-    rule.opacityActiveRule = ruleData.value(QStringLiteral("opacityActiveRule"), rule.opacityActiveRule).toInt();
-    rule.opacityActive = ruleData.value(QStringLiteral("opacityActive"), rule.opacityActive).toInt();
-
-    rule.opacityInactiveRule = ruleData.value(QStringLiteral("opacityInactiveRule"), rule.opacityInactiveRule).toInt();
-    rule.opacityInactive = ruleData.value(QStringLiteral("opacityInactive"), rule.opacityInactive).toInt();
-
-    rule.blockCompositingRule =
-        ruleData.value(QStringLiteral("blockCompositingRule"), rule.blockCompositingRule).toInt();
-    rule.blockCompositing = ruleData.value(QStringLiteral("blockCompositing"), rule.blockCompositing).toBool();
-
-    rule.fullscreenRule = ruleData.value(QStringLiteral("fullscreenRule"), rule.fullscreenRule).toInt();
-    rule.fullscreen = ruleData.value(QStringLiteral("fullscreen"), rule.fullscreen).toBool();
-
-    rule.maximizeRule = ruleData.value(QStringLiteral("maximizeRule"), rule.maximizeRule).toInt();
-    rule.maximize = ruleData.value(QStringLiteral("maximize"), rule.maximize).toBool();
 
     if (rule.description.isEmpty() && !rule.wmClass.isEmpty()) {
         rule.description = i18n("Title bar rule for %1", rule.wmClass);
@@ -355,8 +295,8 @@ bool TitleBarsModule::toggleNoBorder(const QString& ruleId) {
     }
 
     TitleBarRule updated = *existing;
-    if (updated.noBorderRule == 0) {
-        updated.noBorderRule = 2;
+    if (updated.noBorderRule <= DoNotAffect) {
+        updated.noBorderRule = Force;
         updated.noBorder = true;
     } else {
         updated.noBorder = !updated.noBorder;
@@ -382,18 +322,15 @@ bool TitleBarsModule::duplicateRule(const QString& ruleId) {
         return false;
     }
 
-    TitleBarRule copy = *existing;
-    copy.id = generateRuleId();
-    copy.description = i18n("%1 (copy)", existing->description);
-
+    const QString label = existing->description;
     QString err;
-    if (!TitleBarConfigIO::upsertRule(m_kwinRulesPath, copy, &err)) {
+    if (!TitleBarConfigIO::copyRule(m_kwinRulesPath, ruleId, generateRuleId(), i18n("%1 (copy)", label), &err)) {
         Q_EMIT statusBannerRequested(err, true);
         return false;
     }
 
     reconfigureKWin();
-    Q_EMIT statusBannerRequested(i18n("Duplicated rule \"%1\".", existing->description), false);
+    Q_EMIT statusBannerRequested(i18n("Duplicated rule \"%1\".", label), false);
     refresh();
     return true;
 }
@@ -466,16 +403,15 @@ void TitleBarsModule::pickWindow() {
 }
 
 QVariantMap TitleBarsModule::exportToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = TitleBarConfigIO::exportToJson(m_globalSettings, m_allRules);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -486,7 +422,7 @@ QVariantMap TitleBarsModule::exportToFile(const QString& filePathOrUrl) const {
 }
 
 QVariantMap TitleBarsModule::importFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }

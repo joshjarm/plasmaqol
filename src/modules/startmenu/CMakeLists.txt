@@ -6,7 +6,7 @@ add_library(plasmaqol_desktop_entries STATIC
     DesktopEntryItem.cpp
 )
 target_include_directories(plasmaqol_desktop_entries PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(plasmaqol_desktop_entries PUBLIC Qt6::Core KF6::ConfigCore KF6::I18n)
+target_link_libraries(plasmaqol_desktop_entries PUBLIC plasmaqol_core Qt6::Core KF6::ConfigCore KF6::I18n)
 
 qt_add_library(plasmaqol_startmenu STATIC
     StartMenuLayoutIO.h

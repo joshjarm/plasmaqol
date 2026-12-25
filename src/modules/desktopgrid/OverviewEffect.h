@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
@@ -46,11 +45,9 @@ class OverviewEffect {
     static constexpr const char* kActionId = "PlasmaQoL Overview";
     static constexpr const char* kPlasmaActionId = "Overview";
 
-    /// Copy the effect into KWin's per-user effects folder, replacing an older copy.
+    /// Copy the effect into KWin's per-user effects folder. Does nothing if this version is there already.
     static bool install(const QString& kwinEffectsDir, QString* errorOut = nullptr);
     static bool isInstalled(const QString& kwinEffectsDir);
-    /// Whether the installed copy is the one this version of PlasmaQoL ships.
-    static bool isUpToDate(const QString& kwinEffectsDir);
 
     static bool isEnabled(const QString& kwinRcPath);
     static OverviewSettings readSettings(const QString& kwinRcPath);

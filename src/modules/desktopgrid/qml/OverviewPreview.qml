@@ -28,8 +28,8 @@ Rectangle {
         { desktop: 1, app: i18n("Browser"), title: i18n("Inbox"), icon: "internet-web-browser", w: 0.6, h: 0.75 },
         { desktop: 2, app: i18n("Editor"), title: i18n("main.cpp"), icon: "accessories-text-editor", w: 0.5, h: 0.8 },
         { desktop: 2, app: i18n("Terminal"), title: i18n("Build"), icon: "utilities-terminal", w: 0.45, h: 0.45 },
-        { desktop: 3, app: i18n("Music"), title: i18n("Playlist"), icon: "multimedia-audio-player", w: 0.5, h: 0.6 },
-        { desktop: 1, app: i18n("Chat"), title: i18n("Messages"), icon: "internet-chat", w: 0.4, h: 0.7, monitor: 2 }
+        { desktop: 3, app: i18n("Music"), title: i18n("Playlist"), icon: "applications-multimedia", w: 0.5, h: 0.6 },
+        { desktop: 1, app: i18n("Chat"), title: i18n("Messages"), icon: "dialog-messages", w: 0.4, h: 0.7, monitor: 2 }
     ]
     readonly property var windows: examples.map((example, index) => Object.assign({ id: String(index) }, example, {
         desktop: example.desktop % Math.max(1, desktops.length),

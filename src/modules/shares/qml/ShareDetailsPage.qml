@@ -25,13 +25,14 @@ Item {
 
     function reload() {
         details = controller.shareDetails(shareId)
-        fullLogs = controller.loadShareLogs(shareId)
         decodedError = controller.diagnoseShare(shareId, fullLogs)
+        controller.requestShareLogs(shareId)
     }
 
     onShareIdChanged: {
         activeTab = 0
         probeBanner = ""
+        fullLogs = ""
         reload()
     }
 
@@ -42,6 +43,12 @@ Item {
         function onCountsChanged() {
             if (root.visible && root.shareId.length > 0) {
                 root.reload()
+            }
+        }
+        function onShareLogsReady(shareId, logs) {
+            if (shareId === root.shareId) {
+                root.fullLogs = logs
+                root.decodedError = root.controller.diagnoseShare(shareId, logs)
             }
         }
         function onConnectionTestFinished(res) {
@@ -102,6 +109,7 @@ Item {
                     }
                     Controls.Label {
                         text: root.details.displayName || ""
+                        textFormat: Text.PlainText
                         font.pixelSize: 12
                         color: Kirigami.Theme.disabledTextColor
                     }
@@ -112,6 +120,7 @@ Item {
 
                     Kirigami.Heading {
                         text: root.details.displayName || ""
+                        textFormat: Text.PlainText
                         level: 1
                         font.weight: Font.DemiBold
                     }
@@ -139,6 +148,7 @@ Item {
 
                 Controls.Label {
                     text: (root.details.uncPath || "") + "  →  " + (root.details.mountPoint || "")
+                    textFormat: Text.PlainText
                     color: Kirigami.Theme.disabledTextColor
                 }
             }
@@ -292,6 +302,7 @@ Item {
                                     }
                                     Controls.Label {
                                         text: root.decodedError.title || i18n("Couldn't mount share")
+                                        textFormat: Text.PlainText
                                         font.pixelSize: 15
                                         font.weight: Font.DemiBold
                                         color: Kirigami.Theme.negativeTextColor
@@ -302,6 +313,7 @@ Item {
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
                                     text: root.decodedError.explanation || ""
+                                    textFormat: Text.PlainText
                                 }
 
                                 Controls.Label {
@@ -312,6 +324,7 @@ Item {
                                     font.pixelSize: 11
                                     color: Kirigami.Theme.disabledTextColor
                                     text: root.decodedError.technicalSummary || ""
+                                    textFormat: Text.PlainText
                                 }
 
                                 Flow {
@@ -481,6 +494,7 @@ Item {
                                             var lines = root.fullLogs.split("\n")
                                             return lines.slice(-8).join("\n")
                                         }
+                                        textFormat: Text.PlainText
                                     }
                                 }
                             }
@@ -535,6 +549,7 @@ Item {
                                     text: root.details.resolvedAddress
                                         ? (root.details.server + " · " + root.details.resolvedAddress)
                                         : (root.details.server || "")
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 12
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
@@ -561,12 +576,14 @@ Item {
                                 Controls.Label { text: i18n("Signed in as"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
                                 Controls.Label {
                                     text: root.details.authKind === "password" ? (root.details.username || "") : i18n("Guest")
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 12
                                 }
 
                                 Controls.Label { text: i18n("Credentials"); color: Kirigami.Theme.disabledTextColor; font.pixelSize: 12 }
                                 Controls.Label {
                                     text: root.details.credentialStorageLabel || i18n("—")
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 12
                                     color: root.details.encryptCredentials ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.textColor
                                     Layout.fillWidth: true
@@ -646,6 +663,7 @@ Item {
                             font.pixelSize: 12
                             color: Kirigami.Theme.disabledTextColor
                             text: root.details.mountOptions || ""
+                            textFormat: Text.PlainText
                         }
 
                         RowLayout {
@@ -692,6 +710,7 @@ Item {
 
                     Controls.Label {
                         text: i18n("Journal for %1 (+ correlated kernel CIFS logs)", root.details.mountUnitName || "")
+                        textFormat: Text.PlainText
                         color: Kirigami.Theme.disabledTextColor
                     }
 
@@ -784,6 +803,7 @@ Item {
                 text: i18n("Enter the new password for \"%1\" on %2. It will overwrite the root-only credentials file and retry mounting.",
                            root.details.username || "",
                            root.details.server || "")
+                textFormat: Text.PlainText
             }
 
             Controls.TextField {

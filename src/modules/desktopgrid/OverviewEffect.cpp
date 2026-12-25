@@ -5,16 +5,17 @@
 #include <algorithm>
 
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSaveFile>
+#include <QJsonObject>
 
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
+
+#include "FileUtils.h"
 
 namespace PlasmaQoL {
 
@@ -28,27 +29,8 @@ void setError(QString* errorOut, const QString& message) {
     }
 }
 
-QString sourceRoot() {
-    return QStringLiteral(":/plasmaqol/overview");
-}
-
 QString effectRoot(const QString& kwinEffectsDir) {
     return QDir(kwinEffectsDir).filePath(QString::fromLatin1(OverviewEffect::kPluginId));
-}
-
-QStringList sourceFiles() {
-    QStringList out;
-    QDirIterator it(sourceRoot(), QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        out.append(it.next().mid(sourceRoot().size() + 1));
-    }
-    out.sort();
-    return out;
-}
-
-QByteArray readAll(const QString& path) {
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
 QString settingsGroup() {
@@ -119,30 +101,11 @@ bool OverviewEffect::install(const QString& kwinEffectsDir, QString* errorOut) {
         setError(errorOut, i18n("No KWin effects directory configured."));
         return false;
     }
-    const QDir root(effectRoot(kwinEffectsDir));
-    const QStringList files = sourceFiles();
-    for (const QString& name : files) {
-        const QString path = root.filePath(name);
-        const QByteArray content = readAll(sourceRoot() + QLatin1Char('/') + name);
-        QSaveFile file(path);
-        if (!QDir().mkpath(QFileInfo(path).path()) || !file.open(QIODevice::WriteOnly) ||
-            file.write(content) != content.size() || !file.commit()) {
-            setError(errorOut, i18n("Could not write %1: %2", path, file.errorString()));
-            return false;
-        }
-    }
-    return !files.isEmpty();
+    return installFolder(QStringLiteral(":/plasmaqol/overview"), effectRoot(kwinEffectsDir), errorOut);
 }
 
 bool OverviewEffect::isInstalled(const QString& kwinEffectsDir) {
     return QFileInfo::exists(QDir(effectRoot(kwinEffectsDir)).filePath(QStringLiteral("metadata.json")));
-}
-
-bool OverviewEffect::isUpToDate(const QString& kwinEffectsDir) {
-    const QDir root(effectRoot(kwinEffectsDir));
-    return std::ranges::all_of(sourceFiles(), [&root](const QString& name) {
-        return readAll(root.filePath(name)) == readAll(sourceRoot() + QLatin1Char('/') + name);
-    });
 }
 
 bool OverviewEffect::isEnabled(const QString& kwinRcPath) {
@@ -178,11 +141,7 @@ bool OverviewEffect::writeSettings(const QString& kwinRcPath, const OverviewSett
     } else {
         group.deleteEntry("BorderActivate");
     }
-    if (!cfg.sync()) {
-        setError(errorOut, i18n("Could not write overview settings to %1.", kwinRcPath));
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 bool OverviewEffect::writeEnabled(const QString& kwinRcPath, bool enabled, const PlasmaOverviewTriggers& plasma,
@@ -197,11 +156,7 @@ bool OverviewEffect::writeEnabled(const QString& kwinRcPath, bool enabled, const
     } else {
         overview.writeEntry("BorderActivate", plasma.screenEdge);
     }
-    if (!cfg.sync()) {
-        setError(errorOut, i18n("Could not write overview settings to %1.", kwinRcPath));
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 QString OverviewEffect::readPlasmaScreenEdge(const QString& kwinRcPath) {
@@ -220,7 +175,9 @@ int OverviewEffect::screenEdgeFromPlasma(const QString& raw) {
 }
 
 PlasmaOverviewTriggers OverviewEffect::loadTriggers(const QString& path) {
-    const QJsonObject obj = QJsonDocument::fromJson(readAll(path)).object();
+    QFile file(path);
+    const QByteArray content = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    const QJsonObject obj = QJsonDocument::fromJson(content).object();
     PlasmaOverviewTriggers out;
     if (obj.value(QStringLiteral("plasmaKeys")).isArray()) {
         out.keys.clear();
@@ -257,14 +214,7 @@ bool OverviewEffect::saveTriggers(const QString& path, const PlasmaOverviewTrigg
     if (!triggers.screenEdge.isNull()) {
         obj.insert(QStringLiteral("plasmaScreenEdge"), triggers.screenEdge);
     }
-    const QByteArray bytes = QJsonDocument(obj).toJson();
-    QSaveFile file(path);
-    if (!QDir().mkpath(QFileInfo(path).path()) || !file.open(QIODevice::WriteOnly) ||
-        file.write(bytes) != bytes.size() || !file.commit()) {
-        setError(errorOut, i18n("Could not write %1: %2", path, file.errorString()));
-        return false;
-    }
-    return true;
+    return writeWholeFile(path, QJsonDocument(obj).toJson(), errorOut);
 }
 
 } // namespace PlasmaQoL

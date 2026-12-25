@@ -20,6 +20,9 @@ std::optional<QStringList> shortcutKeys(const QString& action);
 /// Give one of KWin's global shortcuts these keys; none clears it.
 bool setShortcutKeys(const QString& action, const QStringList& keys);
 
+/// Make KWin read its settings and window rules again. Rules that force something also apply to open windows.
+bool reconfigure();
+
 /// Load an installed effect now. Returns false if KWin could not load it.
 bool loadEffect(const QString& pluginId);
 void unloadEffect(const QString& pluginId);

@@ -1,6 +1,6 @@
 # PlasmaQoL Architecture
 
-PlasmaQoL has eight modules. Desktop Overview, Alt+Tab, Quick Tiling and Easy Resize share one backend, giving the sidebar eleven registered sections. The shell also hosts Settings and About.
+PlasmaQoL has nine modules. Desktop Overview, Alt+Tab, Quick Tiling and Easy Resize share one backend, giving the sidebar twelve registered sections. The shell also hosts Settings and About.
 
 ## System overview
 
@@ -47,12 +47,12 @@ Only Network Shares uses the privileged transaction path. The other modules work
 
 ## Build targets
 
-The shell links the eight static QML modules and their plugins. Each module links `plasmaqol_core`, Qt Quick and KDE translation support. The table lists the main responsibilities and additional dependencies.
+The shell links the nine static QML modules and their plugins. Each module links `plasmaqol_core`, Qt Quick and KDE translation support. The table lists the main responsibilities and additional dependencies.
 
 | Target | Responsibilities |
 |---|---|
 | `plasmaqol` | Kirigami shell, command palette, single-instance service, tray and autostart |
-| `plasmaqol_core` | Module registry, KConfig preferences, notifications, transaction builder, `PrivilegedBroker`, key recording and `KWinSession` |
+| `plasmaqol_core` | Module registry, KConfig preferences, notifications, transaction builder, `PrivilegedBroker`, key recording, `KWinSession`, and shared code for settings files (`FileUtils`, `SettingsWatcher`) and KWin packages (`KWinPackage`, `KWinRules`) |
 | `plasmaqol_desktop_entries` | Shared launcher scanning and override I/O using Qt Core, KConfig and KI18n |
 | `plasmaqol_shares` | Share monitoring, discovery, diagnostics and unit previews using Qt Network, D-Bus, DNSSD, KDSoap and KIO |
 | `plasmaqol_desktopgrid` | Virtual desktops, tiling, resize settings and workspace profiles using KWin and KConfig |
@@ -61,6 +61,7 @@ The shell links the eight static QML modules and their plugins. Each module link
 | `plasmaqol_titlebars` | Window rules, decorations and live KWin reconfiguration |
 | `plasmaqol_terminalkeys` | Konsole profiles and managed Readline and Bash snippets |
 | `plasmaqol_widgets` | Companion widget catalog and per-user installation |
+| `plasmaqol_activities` | Which apps belong to which activity, stored as KWin window rules |
 | `plasmaqol_remotedesktop` | Remote Desktop page: chooses a monitor and controls Plasma's RDP service through systemd and D-Bus |
 | `plasmaqol_rdp` | Settings, service override, relay and monitor switch, shared by the page and `plasmaqol-rdp` |
 | `plasmaqol-rdp` | Runs inside Plasma's RDP service and decides which monitor viewers see. It has no QML, so it keeps working when the shell cannot start |
@@ -76,7 +77,7 @@ The broker checks `/usr/local/libexec/plasmaqol/plasmaqol-helper` first and then
 
 ## Generated KWin packages
 
-Desktop features that must react inside the compositor are generated as KWin 6 packages under `~/.local/share/kwin/`. Each one is rewritten from saved settings, so manual edits are lost.
+Desktop features that must react inside the compositor are installed as KWin 6 packages under `~/.local/share/kwin/`. Each one is written again when its settings change, so manual edits are lost.
 
 | Package | Written by | Purpose |
 |---|---|---|
@@ -89,7 +90,7 @@ Desktop features that must react inside the compositor are generated as KWin 6 p
 
 KWin scripts cannot start processes. An app-specific shortcut therefore asks `kglobalaccel` to launch a matching `net.local.plasmaqol-scoped-*.desktop` entry. These entries live in `~/.local/share/kglobalaccel`, because KDE loads that folder at every login even for entries without a key. It skips files marked `NoDisplay`.
 
-The overview is the only one that is not generated. Its files are in `src/modules/desktopgrid/overview`, and its settings are in `[Effect-plasmaqol-overview]` in `kwinrc`. Window placement is plain JavaScript without KWin types (`contents/code/layout.js`), so the settings page uses the same code for its preview and the tests can run it directly.
+The scripts are generated. The overview and the Alt+Tab layout are ordinary files in `src/modules/desktopgrid/overview` and `switcher`. The overview's settings are in `[Effect-plasmaqol-overview]` in `kwinrc`. Window placement is plain JavaScript without KWin types (`contents/code/layout.js`), so the settings page uses the same code for its preview and the tests can run it directly.
 
 When the overview is switched on, `DesktopGridModule` saves the keys and screen edge of Plasma's Overview in `~/.config/plasmaqol/plasma-overview.json`, clears them, loads the effect and gives it the same keys. This order matters, because KDE does not assign a key that is still in use. If KWin cannot load the effect, everything is put back. The file is deleted once Plasma has its keys again, so it also shows that they still have to be returned after someone switches the effect off in System Settings.
 
@@ -101,6 +102,16 @@ When the overview is switched on, `DesktopGridModule` saves the keys and screen 
 - **One full-screen effect at a time:** While the desktop switch animation plays, KWin does not show another effect, but still reports it as visible. The overview checks whether its screens were created and tries again until the animation is over.
 - **Tiles are read at startup:** KWin reads `[Tiling]` in `kwinrc` only when it starts. A one-off script changes the tiles of the running session, and the file covers the next login.
 - **Tiles have a minimum size:** When KWin reads `[Tiling]`, it widens every tile below 15% of the screen. The layout designer keeps to the same limit.
+
+## Activities
+
+Every assigned app has one rule in `kwinrulesrc`, named `plasmaqol-activity-` plus the launcher's name. KWin does all the work, so nothing has to run in the background. The Title Bars page leaves these rules out, so they can only be changed in one place.
+
+The rules use "Force". With "Apply Initially", X11 windows also stay in the current activity, and open windows are left where they are.
+
+A rule finds windows by their class. Launchers rarely say which class their app uses, so the pattern combines the launcher's name, `StartupWMClass`, Steam's `steam_app_<id>` and the program, which only counts if no other launcher starts it. A class learned by clicking a window is added to the pattern.
+
+When an activity is deleted, its id is removed from the rules, at the latest when the page is opened again. Snapshots store activity names too, because the ids differ between PCs.
 
 ## Remote Desktop
 
@@ -118,6 +129,8 @@ Plasma's `krdpserver` can show a single monitor, but only the one it was started
 - **No waking sleeping NAS drives:** `statvfs()` is strictly gated on a share being confirmed mounted as `cifs`/`smb3` in `/proc/self/mountinfo` — never called on `autofs` / `Ready` automount points.
 - **Direct mDNS + WS-Discovery + `smbclient`:** Using `KF6::DNSSD` + `KDSoap::WSDiscoveryClient` preserves server IP addresses and `mDNS` / `WS-Discovery` source tags, while `smbclient` (credentials via `0600` temp file) exposes negotiated SMB dialect, signing status, share descriptions, and `NT_STATUS_*` errors without triggering `KPasswdServer`.
 - **Kernel + unit journal correlation:** `JournalReader` merges `journalctl -u <unit>` with `journalctl -k -g CIFS` within ±3 seconds of mount attempts so `ErrorDecoder` can distinguish `STATUS_LOGON_FAILURE` from `STATUS_ACCESS_DENIED`.
-- **Snapshots describe a setup, not a PC:** Desktop Overview, Shortcuts and Start Menu each provide `snapshot()` and `restoreSnapshot()`. IDs that differ between PCs are replaced: a snap layout refers to its virtual desktop by position, not by KWin's UUID. New sections are added next to the old ones under the same `schemaVersion`, so older versions ignore them, and a missing section changes nothing.
+- **Snapshots describe a setup, not a PC:** Desktop Overview, Shortcuts, Start Menu and Activities each provide `snapshot()` and `restoreSnapshot()`. IDs that differ between PCs are replaced: a snap layout refers to its virtual desktop by position, not by KWin's UUID. New sections are added next to the old ones under the same `schemaVersion`, so older versions ignore them, and a missing section changes nothing.
 - **Snapshots are untrusted input:** Anything in a snapshot that becomes a file name is checked first, and a custom command can only replace a file that is a custom command itself.
+- **Settings files have other owners too:** `SettingsWatcher` notices when System Settings or KWin changes a file, and compares its time and size so that PlasmaQoL's own saves do not cause another refresh. `FileUtils` writes through links and keeps permissions, because some people keep their settings in a dotfiles folder.
+- **Text from outside stays text:** Labels that show window titles, server names or commands use `Text.PlainText`. Qt Quick would otherwise read tags in them as HTML.
 - **Self-contained Bazzite binaries:** Static internal libraries + compiled QML modules allow building inside a matching Fedora distrobox and executing directly on the Fedora Atomic host with zero host layering.
