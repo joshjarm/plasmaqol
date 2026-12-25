@@ -175,6 +175,7 @@ Rectangle {
 
                 Controls.Label {
                     text: root.displayName
+                    textFormat: Text.PlainText
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
@@ -219,6 +220,7 @@ Rectangle {
                         id: extTagLbl
                         anchors.centerIn: parent
                         text: root.externalSourceTag
+                        textFormat: Text.PlainText
                         font.pixelSize: 11
                         color: Kirigami.Theme.disabledTextColor
                     }
@@ -228,6 +230,7 @@ Rectangle {
             Controls.Label {
                 Layout.fillWidth: true
                 text: root.uncPath + "  →  " + root.mountPoint
+                textFormat: Text.PlainText
                 font.pixelSize: 12
                 color: Kirigami.Theme.disabledTextColor
                 elide: Text.ElideMiddle

@@ -63,11 +63,24 @@ PlasmaQoL only runs with the Qt version it was built for (6.11 for this download
 - Global options: hide title bars on maximized windows, border size, title alignment and button size.
 - Works with both the Plasma 6.8 window rule format and the older one.
 
-### Desktop Grid
+### Desktop Overview
 
-- Add, remove, rename and arrange virtual desktops, and save setups as profiles you can switch between.
-- Overview layout and screen edge, desktop switch animation, and on-screen indicator settings.
-- **Alt+Tab Studio:** design your own switcher (position, card style, thumbnail size, number badges, close button).
+- **Design the Meta+W screen:** put the desktop bar on any edge or turn it off, show windows from every desktop or only this one, and group them by desktop or app.
+- **Find a window faster:** type part of its name, press its number, or use the arrow keys. Drag a window onto another desktop's group, or onto the desktop bar, to move it there.
+- **Several monitors:** list every monitor's windows on your main one, and let each monitor show a different desktop. Numbered buttons in the desktop bar switch any monitor from there.
+- Your design opens with the keys and screen edge that Plasma's Overview had. One click gives them back.
+- Add, remove, rename and arrange virtual desktops, and save setups you can switch between.
+- Desktop switch animation and popup settings.
+
+### Activities
+
+- **Give each activity its own apps:** tick them in a list you can search or filter by category, so all your games go into one activity in a few clicks.
+- Their windows open and stay there, also when PlasmaQoL is not running. Windows that are already open move right away.
+- An app can be in several activities. If an app is not in the list, click its window instead.
+
+### Alt+Tab
+
+- Pick one of Plasma's switchers or design your own (position, card style, thumbnail size, number badges, close button).
 
 ### Quick Tiling & Snap Zones
 
@@ -90,30 +103,46 @@ PlasmaQoL only runs with the Qt version it was built for (6.11 for this download
 
 - **Network Shares**, **Desktop Grid** (a strip you can dock on any screen edge) and **Quick Launcher**, installed for your user only.
 
+### Remote Desktop
+
+- **Choose which monitor people see** when they connect to Plasma's RDP server, by clicking it in a picture of your desk.
+- **Swap while connected:** from the page or with `Ctrl+Alt+M`, which also works from the other computer. The viewer reconnects by itself within a second or two.
+- **Each monitor separately:** give every monitor its own port and connect to all of them at once.
+- Sign-in, encryption and the rest of the server stay Plasma's own. If the switch cannot run, Plasma's normal server starts instead.
+
 ### Across the suite
 
 - **Command palette:** press `Ctrl+K` to jump to any page or run a common action.
 - **KRunner:** mount or open shares, apply desktop profiles and launch Konsole profiles.
-- **Snapshot:** save your setup to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. It covers every module, including snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites and custom categories. Restoring replaces your Kickoff favorites and active snap layouts, and merges everything else you can add to a list. Share passwords are left out, but custom commands are saved exactly as you wrote them, so keep secrets out of them and only restore snapshots you trust.
+- **Snapshot:** save your setup to one `.plasmaqol.json` file from Settings, or with `plasmaqol --export-bundle PATH` and `plasmaqol --import-bundle PATH`. It covers every module, including your overview design, the apps of your activities, snap layouts, resize presets, custom commands, app-specific shortcuts, Kickoff favorites and custom categories. Restoring replaces your Kickoff favorites and active snap layouts, and merges everything else you can add to a list. Share passwords are left out, but custom commands are saved exactly as you wrote them, so keep secrets out of them and only restore snapshots you trust.
 - **Readiness Doctor:** Settings checks that the tools and services PlasmaQoL relies on are available.
 - Follows your Plasma color scheme, and most pages can export and import their settings as JSON.
 
 ### Known limits
 
 - Custom commands restored with `--import-bundle` respond to their keys after the next login. Restoring from Settings activates them right away.
+- Restoring a snapshot does not create activities. Apps of an activity that this PC doesn't have are skipped.
+- You can't move an app's windows to another activity by hand while the app is assigned on the Activities page.
+- Older apps that run through X11 open in their activity without Plasma switching to it.
+- Touchpad gestures still open Plasma's own Overview, because KWin does not let them be reassigned.
+- Before you uninstall, click "Back to Plasma's Default" on the Desktop Overview page. The uninstaller leaves your overview in place.
+- The Activities page stores its choices as KWin window rules, which keep working after you uninstall. Remove the apps there first if you don't want that.
+- Plasma's RDP server stretches a monitor to the size that the viewer asks for, so an ultrawide looks too tall on a 16:9 screen. If parts of the picture stay black, let the viewer ask for the monitor's own size (FreeRDP: `/size:3440x1440 /smart-sizing`).
+- Swapping monitors on Remote Desktop has only been tested with FreeRDP. A viewer that does not reconnect by itself has to be connected again after a swap.
 - Shortcuts that match an app's own default (such as Dolphin's `Meta+E`) are not listed or checked for conflicts, because KDE does not save them.
 - The "Block compositing" window rule has no effect on Plasma 6.8, which removed that option.
-- Multi-monitor snap layouts and the Alt+Tab Studio have had little testing so far. Please [report problems](https://github.com/joshjarm/plasmaqol/issues).
+- SSHFS shares can only sign in with the SSH key of the root user, because systemd mounts them and nobody can type a password there.
+- Snap layouts on several monitors and the custom Alt+Tab switcher are tested with two virtual monitors. If they misbehave on your setup, please [report it](https://github.com/joshjarm/plasmaqol/issues).
 
 ## More screenshots
 
 | | |
 |---|---|
 | **Quick Tiling & Snap Zones**<br>![Snap zone designer with four zones and their hotkeys](docs/screenshots/quick-tiling.png) | **Easy Window Resize**<br>![Window size presets with hotkeys and a live preview](docs/screenshots/easy-resize.png) |
-| **Desktop Grid Hub**<br>![Four virtual desktops above the Overview settings](docs/screenshots/desktop-grid.png) | **Shortcuts**<br>![Global shortcuts with a conflict marked in red](docs/screenshots/shortcuts.png) |
+| **Desktop Overview**<br>![A preview of the overview next to its settings](docs/screenshots/desktop-grid.png) | **Shortcuts**<br>![Global shortcuts with a conflict marked in red](docs/screenshots/shortcuts.png) |
 | **Start Menu Organizer**<br>![Kickoff favorites next to the Start Menu categories](docs/screenshots/start-menu.png) | **Title Bars & Decorations**<br>![Per-app window rules below the global title bar settings](docs/screenshots/title-bars.png) |
 | **Terminal & Keys**<br>![Konsole profiles and shell key helpers](docs/screenshots/terminal-keys.png) | **Companion Plasma Widgets**<br>![Three bundled widgets that are ready to install](docs/screenshots/widgets.png) |
-| **Settings**<br>![General settings, mount options and backups](docs/screenshots/settings.png) | |
+| **Settings**<br>![General settings, mount options and backups](docs/screenshots/settings.png) | **The Meta+W screen**<br>![Windows from three desktops next to a bar with four desktops](docs/screenshots/overview.png) |
 
 ## Architecture & Security
 
@@ -153,7 +182,7 @@ PlasmaQoL links against the Qt 6 and KDE Frameworks 6 libraries that already shi
    ./packaging/uninstall.sh
    ```
 
-   The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately.
+   The installer records file checksums in `~/.local/state/plasmaqol/install/`. Uninstall preserves modified files, untracked files from older installations, and existing system policies that the installer did not write. Disable start at login in Settings before uninstalling if you enabled it. The application manages that preference separately. If you chose a monitor on the Remote Desktop page, Plasma's RDP server runs without PlasmaQoL again from its next start.
 
 ## Build on CachyOS
 
@@ -164,7 +193,7 @@ Tested in a CachyOS container with Qt 6.12: the build, the tests and the install
    ```bash
    sudo pacman -Syu --needed git base-devel cmake ninja extra-cmake-modules \
      qt6-base qt6-declarative qt6-svg qt6-tools kirigami kcoreaddons kconfig ki18n \
-     kiconthemes kdbusaddons kio knotifications kstatusnotifieritem kdnssd \
+     kiconthemes kdbusaddons kglobalaccel kio knotifications kstatusnotifieritem kdnssd \
      kdsoap-ws-discovery-client python diffutils
    ```
 
@@ -184,11 +213,13 @@ After an update to a new Qt version, such as 6.12 to 6.13, delete the `build` fo
 
 ## Test Suite
 
-The development build registers 19 Qt test suites plus `appstreamtest` when AppStream is available. CI also runs `bash tests/packaging.sh` after building both presets and validates the staged release metadata directly with `appstreamcli`.
+The development build registers 23 Qt test suites plus `appstreamtest` when AppStream is available. CI also runs `bash tests/packaging.sh` after building both presets and validates the staged release metadata directly with `appstreamcli`.
 
 | Suite | Coverage |
 |---|---|
 | `TestModuleRegistry` | Suite module registration, badge updates, in-place updates |
+| `TestFileUtils` | Writing settings through links, kept permissions, unreadable files, folder replacement |
+| `TestSettingsWatcher` | Noticing changes by other programs without reacting to its own saves |
 | `TestSettingsStore` | KConfig persistence, window clamping, `/mnt` → `/var/mnt` normalization |
 | `TestHelperSmoke` | Protocol and build-mode checks, large piped transactions and the 4 MiB boundary |
 | `TestHelperTransactions` | `0700`/`0600` perms, foreign-unit refusal, traversal & newline rejection, full rollback, fstab comment, polkit rule, backup restore |
@@ -198,14 +229,16 @@ The development build registers 19 Qt test suites plus `appstreamtest` when AppS
 | `TestMountMonitor` | Managed + fstab + live mount deduplication, safe `statvfs` gating, filter views |
 | `TestUnitGenerator` | Golden `.mount`/`.automount` generation, `nofail` on boot, allowlist validation, `systemd-analyze verify` |
 | `TestDiscoveryAndProbe` | mDNS + WS-Discovery deduplication, `smbclient` share/dialect/signing/NTSTATUS parsing |
-| `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding and ±3s kernel journal correlation |
+| `TestErrorDecoder` | `mount.cifs` + kernel NTSTATUS decoding, ±3s kernel journal correlation, and fixes that fit the protocol |
 | `TestPowerFeatures` | Export/Import JSON profile safety, 102-byte WoL magic packet builder, NetworkManager trusted-network gating |
 | `TestShortcuts` | `kglobalshortcutsrc` parsing, conflict detection, live filtering/search, offline editing, custom commands, in-app and app-specific shortcuts & JSON export/import |
 | `TestStartMenu` | XDG `.desktop` scanning (System/Flatpak/User), safe per-user overrides, hide/revert protection, Kickoff favorites, menu categories, JSON export/import |
 | `TestTitleBars` | `kwinrulesrc` rule lifecycle & foreign-key preservation, Plasma 6.8 rule format, global `kwinrc`/`breezerc` tweaks, color scheme discovery, JSON export/import |
-| `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, saved workspace profiles JSON export/import |
+| `TestDesktopGrid` | Virtual desktop grid dimensions & last-desktop protection, Plasma 6 `[Tiling]` layouts per monitor and desktop, generated KWin scripts, overview window placement, taking over from Plasma's Overview and giving it back, saved workspace profiles JSON export/import |
 | `TestTerminalKeys` | Konsole profile lifecycle & system-file protection, fenced `~/.inputrc`/`~/.bashrc` snippet upsert/removal, JSON export/import |
 | `TestWidgets` | Plasma 6 companion plasmoid install/uninstall, plugin ID validation, `metadata.json` schema verification, JSON export/import |
+| `TestActivities` | Which windows belong to an app, the window rules and the ones that must stay untouched, deleted activities, snapshots, and the page with its app picker |
+| `TestRemoteDesktop` | Monitor swaps with a connected viewer, one port per monitor, monitors that come and go, crashed servers, the service override and its fallback, and the settings page |
 | `TestSuiteBundle` | Suite export, preview and restore on another PC, snapshots from older versions, tampered snapshots, KRunner actions, readiness checks and window rules |
 | `appstreamtest` | Offline validation of the source AppStream metadata before installation |
 

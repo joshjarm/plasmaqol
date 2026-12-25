@@ -146,7 +146,8 @@ Item {
     }
 
     function setZoneShortcut(zoneIndex, sequence) {
-        var copy = zoneShortcuts.slice()
+        // Only one zone can have a key, so it moves here from another one.
+        var copy = zoneShortcuts.map(key => key === sequence ? "" : key)
         copy[zoneIndex] = sequence
         zoneShortcuts = copy
         designerDirty = true
@@ -696,6 +697,7 @@ Item {
                                             spacing: 2
                                             Controls.Label {
                                                 text: snapModeBtn.modelData.title
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.DemiBold
                                                 font.pixelSize: 13
                                                 Layout.fillWidth: true
@@ -864,6 +866,7 @@ Item {
                                     root.activeLayoutId = ""
                                     root.activeLayoutName = ""
                                     root.selectedZoneIndex = 0
+                                    root.designerDirty = true
                                     root.rebuildFlatZones()
                                 }
                             }
@@ -901,7 +904,6 @@ Item {
 
                         // Live Monitor Canvas (matches selected monitor's real aspect ratio!)
                         Rectangle {
-                            id: monitorCanvas
                             Layout.fillWidth: true
                             Layout.maximumWidth: 740
                             Layout.alignment: Qt.AlignHCenter
@@ -1205,6 +1207,7 @@ Item {
                                         Controls.Label {
                                             font.weight: Font.Medium
                                             text: modelData.name
+                                            textFormat: Text.PlainText
                                         }
                                         Controls.Label {
                                             font.pixelSize: 12
@@ -1295,6 +1298,7 @@ Item {
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                             text: modelData.actionName
+                                            textFormat: Text.PlainText
                                         }
 
                                         Controls.Button {

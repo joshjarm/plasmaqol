@@ -11,7 +11,6 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QXmlStreamReader>
@@ -19,6 +18,8 @@
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
+
+#include "FileUtils.h"
 
 namespace PlasmaQoL {
 
@@ -56,11 +57,9 @@ QString sanitizeSlug(const QString& raw) {
     QString slug = raw.trimmed();
     static const QRegularExpression kBad(QStringLiteral("[^A-Za-z0-9_-]+"));
     slug.replace(kBad, QStringLiteral("-"));
-    slug.remove(QRegularExpression(QStringLiteral("^-+|-+$")));
-    if (slug.isEmpty()) {
-        slug = QStringLiteral("custom-category");
-    }
-    return slug;
+    static const QRegularExpression kOuterDashes(QStringLiteral("^-+|-+$"));
+    slug.remove(kOuterDashes);
+    return slug.isEmpty() ? QStringLiteral("custom-category") : slug;
 }
 
 /// Different names can share a slug ("Work" and "Work!", or any two non-Latin names).
@@ -113,7 +112,6 @@ void parseMenuElement(QXmlStreamReader& xml, const QString& parentPath, QVector<
                       QVector<MoveOp>& moves) {
     ParsedMenuNode node;
     QVector<ParsedMenuNode> childNodes;
-    QString currentSection;
 
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
@@ -357,16 +355,7 @@ bool upsertCategoryInMenuXml(const QString& menuFilePath, const CustomMenuCatego
         }
     }
 
-    const QFileInfo fi(menuFilePath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        return fail(i18n("Could not create menu config directory %1.", fi.absolutePath()));
-    }
-    QSaveFile out(menuFilePath);
-    const QByteArray bytes = doc.toByteArray(1);
-    if (!out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit()) {
-        return fail(i18n("Could not write menu layout %1: %2", menuFilePath, out.errorString()));
-    }
-    return true;
+    return writeWholeFile(menuFilePath, doc.toByteArray(1), errorOut);
 }
 
 } // namespace
@@ -504,8 +493,7 @@ bool StartMenuLayoutIO::writeFavoriteDesktopIds(const QString& statsRcPath, cons
         grp.writeEntry(QStringLiteral("ordering"), merged);
     }
 
-    cfg.sync();
-    return cfg.accessMode() != KConfigBase::NoAccess;
+    return saveSettings(cfg, errorOut);
 }
 
 QVector<CustomMenuCategory> StartMenuLayoutIO::readCustomCategories(const QString& menuFilePath,
@@ -569,9 +557,6 @@ QVector<CustomMenuCategory> StartMenuLayoutIO::readCustomCategories(const QStrin
                     if (!target.includedDesktopIds.contains(inc)) {
                         target.includedDesktopIds.append(inc);
                     }
-                }
-                if (moved.deleted && !target.deleted) {
-                    target.deleted = false;
                 }
             }
         }
@@ -657,7 +642,7 @@ bool StartMenuLayoutIO::createCustomCategory(const QString& menuFilePath, const 
         grp.writeEntry(QStringLiteral("Type"), QStringLiteral("Directory"));
         grp.writeEntry(QStringLiteral("Name"), cleanName);
         grp.writeEntry(QStringLiteral("Icon"), cat.iconName);
-        dirCfg.sync();
+        return saveSettings(dirCfg, errorOut);
     }
     return true;
 }
@@ -936,8 +921,7 @@ bool StartMenuLayoutIO::updateCategoryMetadata(const QString& menuFilePath, cons
         } else {
             grp.writeEntry(QStringLiteral("Comment"), cleanComment);
         }
-        dirCfg.sync();
-        return dirCfg.accessMode() != KConfigBase::NoAccess;
+        return saveSettings(dirCfg, errorOut);
     }
 
     // 2. Built-in Start Menu category: write safe per-user override in
@@ -966,8 +950,7 @@ bool StartMenuLayoutIO::updateCategoryMetadata(const QString& menuFilePath, cons
     } else {
         grp.writeEntry(QStringLiteral("Comment"), cleanComment);
     }
-    dirCfg.sync();
-    return dirCfg.accessMode() != KConfigBase::NoAccess;
+    return saveSettings(dirCfg, errorOut);
 }
 
 QString StartMenuLayoutIO::iconForCategoryLabel(const QString& categoryLabel) {

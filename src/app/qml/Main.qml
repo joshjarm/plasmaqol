@@ -11,6 +11,8 @@ import io.github.joshjarm.plasmaqol.startmenu as StartMenu
 import io.github.joshjarm.plasmaqol.titlebars as TitleBars
 import io.github.joshjarm.plasmaqol.terminalkeys as TerminalKeys
 import io.github.joshjarm.plasmaqol.widgets as Widgets
+import io.github.joshjarm.plasmaqol.remotedesktop as RemoteDesktop
+import io.github.joshjarm.plasmaqol.activities as Activities
 
 Kirigami.ApplicationWindow {
     id: root
@@ -20,6 +22,14 @@ Kirigami.ApplicationWindow {
     minimumWidth: 680
     minimumHeight: 500
     visible: !startMinimized
+
+    /// Nothing is drawn while PlasmaQoL only waits in the tray, so the page is built when the window first opens.
+    property bool wasShown: !startMinimized
+    onVisibleChanged: {
+        if (visible) {
+            wasShown = true
+        }
+    }
 
     property string currentSection: initialSection || "shares"
 
@@ -41,8 +51,11 @@ Kirigami.ApplicationWindow {
     }
 
     onClosing: function(close) {
-        settingsStore.windowWidth = Math.round(width)
-        settingsStore.windowHeight = Math.round(height)
+        // Not the size of a maximized window, which would open that large without being maximized
+        if (visibility === Window.Windowed) {
+            settingsStore.windowWidth = Math.round(width)
+            settingsStore.windowHeight = Math.round(height)
+        }
         if (!screenshotMode && settingsStore.trayEnabled) {
             close.accepted = false
             root.hide()
@@ -81,7 +94,6 @@ Kirigami.ApplicationWindow {
             spacing: 0
 
             Sidebar {
-                id: sidebar
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.compactSidebar ? 64 : 236
                 compact: root.compactSidebar
@@ -118,6 +130,7 @@ Kirigami.ApplicationWindow {
                 readonly property int minimumPageWidth: {
                     switch (root.currentSection) {
                     case "desktop-grid":
+                    case "alt-tab":
                     case "quick-tiling":
                     case "easy-resize":
                     case "shortcuts":
@@ -137,17 +150,20 @@ Kirigami.ApplicationWindow {
                 }
 
                 Loader {
-                    id: contentLoader
+                    active: root.wasShown
                     width: pageViewport.contentWidth
                     height: pageViewport.height - (pageViewport.interactive ? horizontalBar.height : 0)
                     onLoaded: pageViewport.contentX = 0
 
                     sourceComponent: {
-                        if (root.currentSection === "shares") {
-                            return sharesPageComponent
-                        }
                         if (root.currentSection === "desktop-grid") {
-                            return desktopGridPageComponent
+                            return desktopOverviewPageComponent
+                        }
+                        if (root.currentSection === "activities") {
+                            return activitiesPageComponent
+                        }
+                        if (root.currentSection === "alt-tab") {
+                            return altTabPageComponent
                         }
                         if (root.currentSection === "quick-tiling") {
                             return quickTilingPageComponent
@@ -170,13 +186,16 @@ Kirigami.ApplicationWindow {
                         if (root.currentSection === "widgets") {
                             return widgetsPageComponent
                         }
+                        if (root.currentSection === "remote-desktop") {
+                            return remoteDesktopPageComponent
+                        }
                         if (root.currentSection === "settings") {
                             return settingsPageComponent
                         }
                         if (root.currentSection === "about") {
                             return aboutPageComponent
                         }
-                        return comingSoonPageComponent
+                        return sharesPageComponent
                     }
                 }
             }
@@ -192,10 +211,17 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: desktopGridPageComponent
-        DesktopGrid.DesktopGridPage {
+        id: desktopOverviewPageComponent
+        DesktopGrid.DesktopOverviewPage {
             controller: desktopGridModule
             shortcutsController: shortcutsModule
+        }
+    }
+
+    Component {
+        id: altTabPageComponent
+        DesktopGrid.AltTabPage {
+            controller: desktopGridModule
         }
     }
 
@@ -250,10 +276,16 @@ Kirigami.ApplicationWindow {
     }
 
     Component {
-        id: comingSoonPageComponent
-        ComingSoonPage {
-            moduleData: root.currentModuleData
-            onBackToShares: root.currentSection = "shares"
+        id: remoteDesktopPageComponent
+        RemoteDesktop.RemoteDesktopPage {
+            controller: remoteDesktopModule
+        }
+    }
+
+    Component {
+        id: activitiesPageComponent
+        Activities.ActivitiesPage {
+            controller: activitiesModule
         }
     }
 

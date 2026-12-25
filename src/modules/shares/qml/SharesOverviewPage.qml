@@ -13,6 +13,18 @@ Item {
 
     property string bannerMessage: ""
     property bool bannerIsError: false
+    readonly property AddShareWizard wizard: wizardLoader.item as AddShareWizard
+    readonly property bool wizardOpen: wizard?.visible ?? false
+
+    /// Opens the wizard for this share, or for a new one.
+    function openWizard(share) {
+        wizardLoader.active = true
+        if (share) {
+            wizard.openForEdit(share)
+        } else {
+            wizard.openForNew()
+        }
+    }
 
     Connections {
         target: root.controller
@@ -24,7 +36,7 @@ Item {
 
     Shortcut {
         sequences: [StandardKey.New]
-        onActivated: wizard.openForNew()
+        onActivated: root.openWizard(null)
     }
 
     Shortcut {
@@ -36,7 +48,7 @@ Item {
         sequences: [StandardKey.Delete]
         enabled: root.controller && root.controller.selectedShareId.length > 0
                  && root.controller.activeDetailsShareId.length === 0
-                 && !wizard.visible && !removeDialog.visible && !takeOverDialog.visible
+                 && !root.wizardOpen && !removeDialog.visible && !takeOverDialog.visible && !importExport.importing
         onActivated: {
             var info = root.controller.shareForEdit(root.controller.selectedShareId)
             if (info && info.id) {
@@ -51,7 +63,7 @@ Item {
         sequences: [Qt.Key_Return, Qt.Key_Enter]
         enabled: root.controller && root.controller.selectedShareId.length > 0
                  && root.controller.activeDetailsShareId.length === 0
-                 && !wizard.visible && !removeDialog.visible && !takeOverDialog.visible
+                 && !root.wizardOpen && !removeDialog.visible && !takeOverDialog.visible && !importExport.importing
         onActivated: root.controller.openSelectedShare()
     }
 
@@ -113,7 +125,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Refresh share status (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Refresh share status (F5)")
                 onClicked: {
                     root.controller.refreshNetworks()
                     root.controller.refresh()
@@ -125,7 +137,7 @@ Item {
                 implicitHeight: 34
                 leftPadding: 14
                 rightPadding: 14
-                onClicked: wizard.openForNew()
+                onClicked: root.openWizard(null)
 
                 background: Rectangle {
                     radius: 6
@@ -204,6 +216,7 @@ Item {
 
                         Controls.Label {
                             text: chip.modelData.label
+                            textFormat: Text.PlainText
                             font.pixelSize: 13
                             font.weight: chip.selected ? Font.Medium : Font.Normal
                             color: chip.selected ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
@@ -278,7 +291,7 @@ Item {
                             root.controller.activeDetailsShareId = id
                         }
                         onEditRequested: function(id) {
-                            wizard.openForEdit(root.controller.shareForEdit(id))
+                            root.openWizard(root.controller.shareForEdit(id))
                         }
                         onRemoveRequested: function(id) {
                             removeDialog.targetShareId = id
@@ -436,6 +449,7 @@ Item {
                     font.pixelSize: 12
                     color: Kirigami.Theme.disabledTextColor
                     text: i18n("Network: %1", root.controller.activeNetworkSummary)
+                    textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
 
@@ -459,7 +473,7 @@ Item {
             shareId: root.controller.activeDetailsShareId
             onBackRequested: root.controller.activeDetailsShareId = ""
             onEditRequested: function(id) {
-                wizard.openForEdit(root.controller.shareForEdit(id))
+                root.openWizard(root.controller.shareForEdit(id))
             }
             onRemoveRequested: function(id, name) {
                 removeDialog.targetShareId = id
@@ -469,10 +483,15 @@ Item {
         }
     }
 
-    AddShareWizard {
-        id: wizard
-        controller: root.controller
-        settings: root.settings
+    // The wizard is large, so it is only built when it is opened for the first time.
+    Loader {
+        id: wizardLoader
+        active: false
+        sourceComponent: AddShareWizard {
+            parent: root
+            controller: root.controller
+            settings: root.settings
+        }
     }
 
     TakeOverDialog {

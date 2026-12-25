@@ -9,6 +9,7 @@
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "ModuleRegistry.h"
 #include "TitleBarRule.h"
 #include "TitleBarsListModel.h"
@@ -78,7 +79,7 @@ class TestTitleBars : public QObject {
         // Showing the title bar again uses the new key and keeps unrelated ones.
         QVERIFY(mod.toggleNoBorder(QStringLiteral("terminal")));
         // Saving a rule with a policy PlasmaQoL has no option for keeps that policy.
-        QVERIFY(mod.saveRule(QVariantMap{{QStringLiteral("ruleId"), QStringLiteral("shadow")},
+        QVERIFY(mod.saveRule(QVariantMap{{QStringLiteral("id"), QStringLiteral("shadow")},
                                          {QStringLiteral("description"), QStringLiteral("Shadow, renamed")}}));
         {
             const KConfig cfg(rulesPath, KConfig::SimpleConfig);
@@ -126,7 +127,6 @@ class TestTitleBars : public QObject {
         QCOMPARE(mod.totalCount(), 1);
         QCOMPARE(mod.titleBarCount(), 0);
         QCOMPARE(mod.borderlessCount(), 0);
-        QCOMPARE(registry.moduleById(QStringLiteral("title-bars")).value(QStringLiteral("isReady")).toBool(), true);
 
         // Toggle borderless on existing rule -> preserves position/positionrule!
         QVERIFY(mod.toggleNoBorder(QStringLiteral("existing-rule-1")));
@@ -201,6 +201,44 @@ class TestTitleBars : public QObject {
         }
     }
 
+    // System Settings can make rules that have no counterpart in the edit dialog.
+    void editingKeepsTheRestOfARule() {
+        const QTemporaryDir root;
+        const QString rulesPath = root.filePath(QStringLiteral("kwinrulesrc"));
+        QVERIFY(PlasmaQoL::writeWholeFile(rulesPath,
+                                          "[General]\nOrder=player\n\n[player]\nDescription=Player\nabove=true\n"
+                                          "aboverule=6\ndecorationpolicy=none\ndecorationpolicyrule=1\n"
+                                          "fullscreen=false\nfullscreenrule=2\nmaximizevert=true\n"
+                                          "maximizevertrule=3\nposition=10,20\npositionrule=3\nwmclass=mpv\n"
+                                          "wmclasscomplete=false\nwmclassmatch=1\n",
+                                          nullptr));
+        const auto group = [&rulesPath](const QString& id) {
+            return KConfig(rulesPath, KConfig::SimpleConfig).group(id).entryMap();
+        };
+        PlasmaQoL::TitleBarsModule mod(nullptr, rulesPath, root.filePath(QStringLiteral("kwinrc")),
+                                       root.filePath(QStringLiteral("breezerc")), false);
+        const QString id = QStringLiteral("player");
+        QCOMPARE(mod.borderlessCount(), 0); // Mode 1 is "Do not affect"
+
+        QMap<QString, QString> expected = group(id);
+        QVERIFY(mod.saveRule({{QStringLiteral("id"), id}, {QStringLiteral("description"), QStringLiteral("Video")}}));
+        expected[QStringLiteral("Description")] = QStringLiteral("Video");
+        QCOMPARE(group(id), expected);
+
+        QVERIFY(mod.duplicateRule(id));
+        const QStringList ids = KConfig(rulesPath, KConfig::SimpleConfig)
+                                    .group(QStringLiteral("General"))
+                                    .readEntry(QStringLiteral("Order"), QStringList());
+        QCOMPARE(ids.size(), 2);
+        QCOMPARE(ids.first(), id);
+        expected[QStringLiteral("Description")] = QStringLiteral("Video (copy)");
+        QCOMPARE(group(ids.last()), expected);
+
+        QVERIFY(mod.toggleNoBorder(id));
+        QCOMPARE(group(id).value(QStringLiteral("decorationpolicyrule")), QStringLiteral("2"));
+        QCOMPARE(mod.borderlessCount(), 1);
+    }
+
     void persistsGlobalSettingsAndRoundTripsJsonExportImport() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -229,7 +267,7 @@ class TestTitleBars : public QObject {
                  QStringLiteral("ButtonDefault"));
 
         QVERIFY(mod.saveRule(QVariantMap{
-            {QStringLiteral("ruleId"), QStringLiteral("konsole-borderless")},
+            {QStringLiteral("id"), QStringLiteral("konsole-borderless")},
             {QStringLiteral("description"), QStringLiteral("Borderless Konsole")},
             {QStringLiteral("wmClass"), QStringLiteral("org.kde.konsole")},
             {QStringLiteral("wmClassMatch"), 1},

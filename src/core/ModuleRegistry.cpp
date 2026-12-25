@@ -28,16 +28,8 @@ QVariant ModuleRegistry::data(const QModelIndex& index, int role) const {
         return mod.id;
     case NameRole:
         return mod.name;
-    case SubtitleRole:
-        return mod.subtitle;
-    case DescriptionRole:
-        return mod.description;
     case IconNameRole:
         return mod.iconName;
-    case IsReadyRole:
-        return mod.status == ModuleInfo::Status::Ready;
-    case StatusLabelRole:
-        return mod.status == ModuleInfo::Status::Ready ? i18n("Ready") : i18n("Soon");
     case BadgeCountRole:
         return mod.badgeCount;
     default:
@@ -49,11 +41,7 @@ QHash<int, QByteArray> ModuleRegistry::roleNames() const {
     return {
         {IdRole, QByteArrayLiteral("moduleId")},
         {NameRole, QByteArrayLiteral("name")},
-        {SubtitleRole, QByteArrayLiteral("subtitle")},
-        {DescriptionRole, QByteArrayLiteral("description")},
         {IconNameRole, QByteArrayLiteral("iconName")},
-        {IsReadyRole, QByteArrayLiteral("isReady")},
-        {StatusLabelRole, QByteArrayLiteral("statusLabel")},
         {BadgeCountRole, QByteArrayLiteral("badgeCount")},
     };
 }
@@ -77,96 +65,84 @@ void ModuleRegistry::registerDefaultModules() {
     registerModule(ModuleInfo{
         .id = QStringLiteral("shares"),
         .name = i18n("Network Shares"),
-        .subtitle = i18n("SMB / Windows / NAS folders mounted on this PC"),
-        .description = i18n("Add, mount, monitor, and troubleshoot permanent SMB/CIFS shares using systemd units."),
         .iconName = QStringLiteral("network-server-symbolic"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("desktop-grid"),
-        .name = i18n("Desktop Grid"),
-        .subtitle = i18n("Virtual desktops, Overview, Alt+Tab & viewports"),
-        .description = i18n("Manage virtual desktop grids, switch hotkeys, Overview & Alt+Tab viewports, "
-                            "animations, and saveable profiles through KWin."),
+        .name = i18n("Desktop Overview"),
         .iconName = QStringLiteral("view-grid-symbolic"),
-        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("activities"),
+        .name = i18n("Activities"),
+        .iconName = QStringLiteral("preferences-desktop-activities"),
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("alt-tab"),
+        .name = i18n("Alt+Tab"),
+        .iconName = QStringLiteral("preferences-system-tabbox"),
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("quick-tiling"),
         .name = i18n("Quick Tiling & Snap Zones"),
-        .subtitle = i18n("Create custom snap zones, layouts, and tiling hotkeys"),
-        .description = i18n("Design custom Plasma 6 snap-zone layouts, adjust tile padding, and bind quick-tile "
-                            "and snap-to-zone hotkeys."),
         .iconName = QStringLiteral("view-split-left-right"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("easy-resize"),
         .name = i18n("Easy Window Resize"),
-        .subtitle = i18n("Custom window size presets bound to global hotkeys"),
-        .description = i18n("Configure custom pixel or percentage window sizes and alignments and trigger each "
-                            "one instantly with a global KWin 6 hotkey."),
         .iconName = QStringLiteral("transform-scale"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("start-menu"),
         .name = i18n("Start Menu"),
-        .subtitle = i18n("Organize application launcher entries and categories"),
-        .description = i18n("Rename, hide, and regroup Start Menu entries cleanly via per-user .desktop overrides."),
         .iconName = QStringLiteral("view-list-details-symbolic"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("shortcuts"),
         .name = i18n("Shortcuts"),
-        .subtitle = i18n("Search, inspect conflicts, and back up global shortcuts"),
-        .description = i18n("Search across Plasma global shortcuts, spot conflicts at a glance, and export or import "
-                            "your bindings."),
         .iconName = QStringLiteral("input-keyboard-symbolic"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("title-bars"),
         .name = i18n("Title Bars"),
-        .subtitle = i18n("Simple per-app title bar and decoration rules"),
-        .description = i18n("Toggle title bars and window decoration behavior per application without navigating the "
-                            "full Window Rules maze."),
         .iconName = QStringLiteral("window-symbolic"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("terminal-keys"),
         .name = i18n("Terminal & Keys"),
-        .subtitle = i18n("Konsole profiles and shell keybind helpers"),
-        .description = i18n("Manage Konsole profiles and common shell keybinding quality-of-life tweaks."),
         .iconName = QStringLiteral("utilities-terminal-symbolic"),
-        .status = ModuleInfo::Status::Ready,
         .badgeCount = 0,
     });
 
     registerModule(ModuleInfo{
         .id = QStringLiteral("widgets"),
         .name = i18n("Widgets"),
-        .subtitle = i18n("Companion Plasma widgets for PlasmaQoL modules"),
-        .description = i18n("Install and configure optional Plasma panel and system tray widgets such as a quick "
-                            "Network Shares popup."),
         .iconName = QStringLiteral("plasma-symbolic"),
-        .status = ModuleInfo::Status::Ready,
+        .badgeCount = 0,
+    });
+
+    registerModule(ModuleInfo{
+        .id = QStringLiteral("remote-desktop"),
+        .name = i18n("Remote Desktop"),
+        .iconName = QStringLiteral("krfb-symbolic"),
         .badgeCount = 0,
     });
 }
@@ -198,10 +174,7 @@ QVariantMap ModuleRegistry::moduleById(const QString& moduleId) const {
     return {
         {QStringLiteral("moduleId"), mod.id},
         {QStringLiteral("name"), mod.name},
-        {QStringLiteral("subtitle"), mod.subtitle},
-        {QStringLiteral("description"), mod.description},
         {QStringLiteral("iconName"), mod.iconName},
-        {QStringLiteral("isReady"), mod.status == ModuleInfo::Status::Ready},
         {QStringLiteral("badgeCount"), mod.badgeCount},
     };
 }

@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QStandardPaths>
 
+#include "FileUtils.h"
+
 namespace PlasmaQoL {
 
 QString AutostartManager::autostartDesktopFilePath() {
@@ -20,12 +22,6 @@ bool AutostartManager::syncStartAtLogin(bool enabled, const QString& execPath) {
             return QFile::remove(path);
         }
         return true;
-    }
-
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        return false;
     }
 
     QString escapedExec = execPath;
@@ -43,8 +39,7 @@ bool AutostartManager::syncStartAtLogin(bool enabled, const QString& execPath) {
                                            "X-KDE-autostart-condition=plasmaqolrc:General:StartAtLogin:false\n"
                                            "Terminal=false\n")
                                 .arg(escapedExec);
-    file.write(content.toUtf8());
-    return true;
+    return writeWholeFile(path, content.toUtf8(), nullptr);
 }
 
 } // namespace PlasmaQoL

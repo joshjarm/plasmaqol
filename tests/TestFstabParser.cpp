@@ -6,12 +6,28 @@
 #include <KLocalizedString>
 
 #include "FstabParser.h"
+#include "UnitGenerator.h"
 
 class TestFstabParser : public QObject {
     Q_OBJECT
 
   private Q_SLOTS:
     void initTestCase() { KLocalizedString::setApplicationDomain(QByteArrayLiteral("plasmaqol")); }
+
+    void leavesOutOptionsThatOnlyMeanSomethingInFstab() {
+        const auto entries = PlasmaQoL::FstabParser::parse(QStringLiteral(
+            "//nas/media\t/var/mnt/media\tcifs\tguest,users,x-gvfs-show,comment=nas,nosuid,nodev,noatime,"
+            "vers=3,x-systemd.requires=network.target,x-systemd.idle-timeout=2min\t0 0\n"));
+        QCOMPARE(entries.size(), 1);
+        const PlasmaQoL::Share share = entries.first().toShareModel();
+        QCOMPARE(share.options.extra,
+                 QStringList({QStringLiteral("nosuid"), QStringLiteral("nodev"), QStringLiteral("noatime")}));
+        QCOMPARE(share.options.vers, QStringLiteral("auto"));
+        QCOMPARE(share.idleTimeoutSec.value_or(0), 120);
+        // Taking over this line must pass the same checks as a new share
+        const auto checked = PlasmaQoL::UnitGenerator::validateShare(share);
+        QVERIFY2(checked.valid, qPrintable(checked.errors.join(QLatin1Char(' '))));
+    }
 
     void parsesCifsAndSmb3EntriesAndIgnoresOthers() {
         const QString fstab = QStringLiteral(R"(

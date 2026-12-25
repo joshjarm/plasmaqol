@@ -62,10 +62,11 @@ Controls.Dialog {
 
     function updateCandidate(keyStr) {
         capturedKey = keyStr
-        if (isGlobalScope && keyStr.length > 0 && controller) {
-            conflicts = controller.findConflictsForKey(keyStr, "", "")
-        } else {
+        if (!controller) {
             conflicts = []
+        } else {
+            conflicts = isGlobalScope ? controller.findConflictsForKey(keyStr, "", "")
+                                      : controller.findConflictsForAppShortcut(keyStr)
         }
     }
 
@@ -94,7 +95,6 @@ Controls.Dialog {
                     spacing: 10
 
                     Controls.CheckBox {
-                        id: globalCheck
                         checked: root.isGlobalScope
                         text: i18n("Global shortcut (works anywhere)")
                         font.weight: Font.DemiBold
@@ -176,8 +176,8 @@ Controls.Dialog {
                     }
 
                     contentItem: RowLayout {
-                        anchors.centerIn: parent
                         spacing: 8
+                        Item { Layout.fillWidth: true }
                         Kirigami.Icon {
                             Layout.preferredWidth: 16
                             Layout.preferredHeight: 16
@@ -185,8 +185,10 @@ Controls.Dialog {
                         }
                         Controls.Label {
                             text: kindBtn.modelData.label
+                            textFormat: Text.PlainText
                             font.weight: kindBtn.selected ? Font.DemiBold : Font.Normal
                         }
+                        Item { Layout.fillWidth: true }
                     }
                 }
             }
@@ -215,6 +217,7 @@ Controls.Dialog {
                     }
                     Controls.Label {
                         text: root.selectedAppName
+                        textFormat: Text.PlainText
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                         color: Kirigami.Theme.highlightColor
@@ -286,11 +289,13 @@ Controls.Dialog {
                             Controls.Label {
                                 Layout.fillWidth: true
                                 text: appRow.modelData.name
+                                textFormat: Text.PlainText
                                 font.weight: appRow.picked ? Font.DemiBold : Font.Normal
                                 elide: Text.ElideRight
                             }
                             Controls.Label {
                                 text: appRow.modelData.primaryCategory
+                                textFormat: Text.PlainText
                                 font.pixelSize: 11
                                 color: Kirigami.Theme.disabledTextColor
                             }
@@ -400,7 +405,7 @@ Controls.Dialog {
                         visible: root.capturedKey.length > 0
 
                         Repeater {
-                            model: root.capturedKey.length > 0 ? root.capturedKey.split("+") : []
+                            model: root.controller.keyParts(root.capturedKey)
                             delegate: Rectangle {
                                 required property string modelData
                                 radius: 5

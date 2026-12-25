@@ -19,6 +19,7 @@ Controls.Dialog {
     property string rcFilePath: ""
     property string scopedShortcutId: ""
     property string capturedKey: ""
+    property var otherKeys: [] // Further keys of the same action. This dialog changes only the first one.
     property bool listening: false
     property var conflicts: []
 
@@ -42,10 +43,8 @@ Controls.Dialog {
         defaultKeysLabel = defLabel || i18n("None")
         rcFilePath = ""
         scopedShortcutId = ""
-        capturedKey = (activeKeys && activeKeys.length > 0) ? activeKeys[0] : ""
-        conflicts = capturedKey.length > 0 && controller
-            ? controller.findConflictsForKey(capturedKey, componentId, actionId)
-            : []
+        updateCandidate((activeKeys && activeKeys.length > 0) ? activeKeys[0] : "")
+        otherKeys = activeKeys ? activeKeys.slice(1) : []
         listening = true
         open()
         captureBox.forceActiveFocus()
@@ -60,8 +59,7 @@ Controls.Dialog {
         defaultKeysLabel = i18n("App default")
         rcFilePath = rcPath
         scopedShortcutId = ""
-        capturedKey = currentKey || ""
-        conflicts = []
+        updateCandidate(currentKey || "")
         listening = true
         open()
         captureBox.forceActiveFocus()
@@ -76,8 +74,7 @@ Controls.Dialog {
         defaultKeysLabel = ""
         rcFilePath = ""
         scopedShortcutId = shortcutId
-        capturedKey = currentKey || ""
-        conflicts = []
+        updateCandidate(currentKey || "")
         listening = true
         open()
         captureBox.forceActiveFocus()
@@ -85,10 +82,12 @@ Controls.Dialog {
 
     function updateCandidate(keyStr) {
         capturedKey = keyStr
-        if (targetMode === "global" && keyStr.length > 0 && controller) {
-            conflicts = controller.findConflictsForKey(keyStr, componentId, actionId)
-        } else {
+        if (targetMode === "kxmlgui" || !controller) {
             conflicts = []
+        } else if (targetMode === "scoped") {
+            conflicts = controller.findConflictsForAppShortcut(keyStr)
+        } else {
+            conflicts = controller.findConflictsForKey(keyStr, componentId, actionId)
         }
     }
 
@@ -101,6 +100,7 @@ Controls.Dialog {
 
             Controls.Label {
                 text: root.actionName
+                textFormat: Text.PlainText
                 font.weight: Font.DemiBold
                 font.pixelSize: 15
                 wrapMode: Text.WordWrap
@@ -113,6 +113,7 @@ Controls.Dialog {
                     : (root.targetMode === "scoped"
                         ? i18n("%1 · App-specific command shortcut", root.componentName)
                         : i18n("%1 · Default: %2", root.componentName, root.defaultKeysLabel))
+                textFormat: Text.PlainText
                 font.pixelSize: 12
                 color: Kirigami.Theme.disabledTextColor
                 Layout.fillWidth: true
@@ -173,7 +174,7 @@ Controls.Dialog {
                     visible: root.capturedKey.length > 0
 
                     Repeater {
-                        model: root.capturedKey.length > 0 ? root.capturedKey.split("+") : []
+                        model: root.controller.keyParts(root.capturedKey)
                         delegate: Rectangle {
                             required property string modelData
                             radius: 5
@@ -214,7 +215,7 @@ Controls.Dialog {
             }
         }
 
-        // Real-time conflict warning (Global mode)
+        // Every key of a global action or app-specific command is global to KDE
         Kirigami.InlineMessage {
             Layout.fillWidth: true
             visible: root.conflicts.length > 0
@@ -268,7 +269,7 @@ Controls.Dialog {
                 enabled: root.targetMode !== "scoped" || root.capturedKey.length > 0
                 onClicked: {
                     if (root.targetMode === "global") {
-                        var keys = root.capturedKey.length > 0 ? [root.capturedKey] : []
+                        const keys = root.capturedKey.length > 0 ? [root.capturedKey].concat(root.otherKeys) : []
                         root.controller.setShortcut(root.componentId, root.actionId, keys)
                     } else if (root.targetMode === "kxmlgui") {
                         root.controller.setKXmlGuiShortcut(root.rcFilePath, root.actionId, root.capturedKey)

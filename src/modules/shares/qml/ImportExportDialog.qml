@@ -10,6 +10,7 @@ Item {
     id: root
 
     property var controller
+    readonly property bool importing: importDialog.visible
 
     function startExport() {
         exportFileDialog.open()
@@ -106,6 +107,7 @@ Item {
                 color: Kirigami.Theme.disabledTextColor
                 font.pixelSize: 12
                 text: i18n("Imported from %1. Passwords are never exported, so enter credentials for any account-protected shares you want to import. All selected shares will be applied in one polkit transaction.", importDialog.sourcePath)
+                textFormat: Text.PlainText
             }
 
             Kirigami.InlineMessage {
@@ -164,6 +166,7 @@ Item {
                                             spacing: 8
                                             Controls.Label {
                                                 text: modelData.displayName
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.DemiBold
                                             }
                                             Rectangle {
@@ -190,6 +193,7 @@ Item {
                                             color: Kirigami.Theme.disabledTextColor
                                             elide: Text.ElideMiddle
                                             text: modelData.uncPath + "  →  " + modelData.mountPoint + "  ·  " + modelData.modeLabel
+                                            textFormat: Text.PlainText
                                         }
                                     }
                                 }
@@ -202,6 +206,7 @@ Item {
                                     font.pixelSize: 12
                                     color: Kirigami.Theme.neutralTextColor
                                     text: modelData.warning || ""
+                                    textFormat: Text.PlainText
                                 }
 
                                 RowLayout {
@@ -214,6 +219,7 @@ Item {
                                         font.pixelSize: 12
                                         color: Kirigami.Theme.disabledTextColor
                                         text: i18n("Password for %1:", modelData.username || i18n("account"))
+                                        textFormat: Text.PlainText
                                     }
 
                                     Controls.TextField {

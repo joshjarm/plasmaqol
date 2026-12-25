@@ -68,6 +68,7 @@ Controls.Dialog {
                 Controls.Label {
                     Layout.fillWidth: true
                     text: i18n("Take over \"%1\" from /etc/fstab", root.preview.displayName || "")
+                    textFormat: Text.PlainText
                     font.weight: Font.DemiBold
                     font.pixelSize: 14
                 }
@@ -119,6 +120,7 @@ Controls.Dialog {
                                    root.preview.fstabLineNumber || 0,
                                    root.preview.uncPath || "",
                                    root.preview.mountPoint || "")
+                        textFormat: Text.PlainText
                     }
 
                     // Inline credentials migration prompt when fstab had username=/password=
@@ -149,6 +151,7 @@ Controls.Dialog {
                                 font.pixelSize: 12
                                 text: i18n("This fstab line stores username/password inline in a world-readable file. Enter the password for \"%1\" to migrate it into a protected root-only (0600) credentials file.",
                                            root.preview.username || "")
+                                textFormat: Text.PlainText
                             }
                             Controls.TextField {
                                 Layout.fillWidth: true
@@ -186,6 +189,7 @@ Controls.Dialog {
                             font.pixelSize: 11
                             wrapMode: Text.WrapAnywhere
                             text: root.preview.fstabDiff || ""
+                            textFormat: Text.PlainText
                         }
                     }
 

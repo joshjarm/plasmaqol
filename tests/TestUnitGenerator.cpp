@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -162,6 +164,70 @@ class TestUnitGenerator : public QObject {
             QVERIFY(proc.waitForFinished(5000));
             QCOMPARE(proc.exitCode(), 0);
         }
+    }
+
+    void savedPasswordIsOnlyKeptForTheSameAccount() {
+        using PlasmaQoL::ShareAuth;
+        using PlasmaQoL::UnitGenerator;
+        PlasmaQoL::Share before;
+        before.id = QStringLiteral("a");
+        before.auth.kind = ShareAuth::Kind::Password;
+        before.auth.username = QStringLiteral("anna");
+
+        PlasmaQoL::Share after = before;
+        after.options.readOnly = true;
+        QVERIFY(UnitGenerator::keptPasswordProblem(before, after).isEmpty());
+
+        // The file with the password also holds these, so the change would never reach the server.
+        after.auth.username = QStringLiteral("ben");
+        QVERIFY(!UnitGenerator::keptPasswordProblem(before, after).isEmpty());
+        after = before;
+        after.auth.domain = QStringLiteral("OFFICE");
+        QVERIFY(!UnitGenerator::keptPasswordProblem(before, after).isEmpty());
+        after = before;
+        after.auth.encryptCredentials = true;
+        QVERIFY(!UnitGenerator::keptPasswordProblem(before, after).isEmpty());
+
+        // There is no saved password yet
+        PlasmaQoL::Share guest = before;
+        guest.auth.kind = ShareAuth::Kind::Guest;
+        QVERIFY(!UnitGenerator::keptPasswordProblem(guest, before).isEmpty());
+        QVERIFY(UnitGenerator::keptPasswordProblem(before, guest).isEmpty());
+    }
+
+    void switchingToGuestRemovesTheSavedPassword() {
+        PlasmaQoL::Share before;
+        before.id = QStringLiteral("a");
+        before.mountPoint = QStringLiteral("/var/mnt/a");
+        before.auth.kind = PlasmaQoL::ShareAuth::Kind::Password;
+        PlasmaQoL::Share guest = before;
+        guest.auth.kind = PlasmaQoL::ShareAuth::Kind::Guest;
+
+        const auto removesPassword = [](const PlasmaQoL::Share& from, const PlasmaQoL::Share& to) {
+            const auto tx =
+                PlasmaQoL::UnitGenerator::buildCreateOrUpdateTransaction({to}, QString(), false, {from}, QString());
+            return QJsonDocument(tx.toJson()).toJson().contains("remove_credentials");
+        };
+        QVERIFY(removesPassword(before, guest));
+        QVERIFY(!removesPassword(guest, guest));
+        QVERIFY(!removesPassword(before, before));
+    }
+
+    void sshfsRefusesPasswords() {
+        PlasmaQoL::Share share;
+        share.id = QStringLiteral("a");
+        share.displayName = QStringLiteral("Data");
+        share.server = QStringLiteral("nas.local");
+        share.shareName = QStringLiteral("/srv/data");
+        share.mountPoint = QStringLiteral("/var/mnt/data");
+        share.protocol = PlasmaQoL::ShareProtocol::Sshfs;
+        QVERIFY(PlasmaQoL::UnitGenerator::validateShare(share).valid);
+
+        share.auth.kind = PlasmaQoL::ShareAuth::Kind::Password;
+        share.auth.credentialFile = QStringLiteral("/etc/plasmaqol/credentials/a.cred");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(share).valid);
+        share.auth.credentialFile = QStringLiteral("/root/.ssh/id_ed25519"); // A real key works
+        QVERIFY(PlasmaQoL::UnitGenerator::validateShare(share).valid);
     }
 };
 

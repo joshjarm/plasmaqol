@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/WindowSwitcher",
+    "KPlugin": {
+        "Description": "The Alt+Tab switcher designed in PlasmaQoL",
+        "Icon": "preferences-system-windows-switcher-thumbnail-grid",
+        "Id": "plasmaqol_custom",
+        "License": "GPL-3.0-or-later",
+        "Name": "PlasmaQoL Custom Switcher",
+        "Version": "1.1"
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

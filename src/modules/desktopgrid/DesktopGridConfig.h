@@ -24,7 +24,6 @@ struct VirtualDesktopItem {
 struct TilingPreset {
     QString id;
     QString name;
-    QString subtitle;
     QString tilesJson;
 };
 
@@ -92,6 +91,9 @@ struct DesktopViewportSettings {
     bool overviewIgnoreMinimized = false;
     int overviewScreenEdge =
         7; // -1=None, 0=Top, 1=TopRight, 2=Right, 3=BottomRight, 4=Bottom, 5=BottomLeft, 6=Left, 7=TopLeft
+
+    // Whether every monitor switches desktops on its own ([Windows])
+    bool desktopsPerMonitor = false;
 
     // Virtual desktop switch animation & OSD ([Plugins], [Effect-slide], [Script-desktopchangeosd])
     QString switchAnimation = QStringLiteral("slide"); // "slide" | "fade" | "cube" | "none"
@@ -262,7 +264,6 @@ class DesktopGridIO {
     /// Custom Alt+Tab Task Switcher theme installed safely in user space
     /// (~/.local/share/kwin/tabbox/plasmaqol_custom/).
     static constexpr const char* kCustomTabBoxThemeId = "plasmaqol_custom";
-    static QString generateCustomTabBoxQml(const DesktopViewportSettings& settings);
     static bool installCustomTabBoxTheme(const QString& kwinTabBoxDir, const DesktopViewportSettings& settings,
                                          QString* errorOut = nullptr);
 };

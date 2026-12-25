@@ -92,6 +92,7 @@ Controls.Dialog {
                     spacing: 1
                     Controls.Label {
                         text: root.nameValue.trim().length > 0 ? root.nameValue.trim() : i18n("Category Name")
+                        textFormat: Text.PlainText
                         font.weight: Font.DemiBold
                         font.pixelSize: 14
                         elide: Text.ElideRight
@@ -107,6 +108,7 @@ Controls.Dialog {
                             : (root.isCustom
                                 ? i18n("Custom folder in ~/.config/menus/applications-kmenuedit.menu")
                                 : i18n("Safe user override in ~/.local/share/desktop-directories/ (does not touch /usr)"))
+                        textFormat: Text.PlainText
                     }
                 }
             }

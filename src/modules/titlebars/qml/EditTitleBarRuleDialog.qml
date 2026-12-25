@@ -19,6 +19,14 @@ Controls.Dialog {
     property int titleMatchValue: 0
     property int windowTypesValue: 1
 
+    // KWin's numbers for how a rule applies
+    readonly property int doNotAffect: 1
+    readonly property int force: 2
+    readonly property int applyInitially: 3
+
+    // What the dialog showed when it opened
+    property var loaded: ({})
+
     // 0=unchanged, 1=hide(force), 2=show(force), 3=hide(initial), 4=show(initial)
     property int titleBarChoice: 1
     property string decoColorValue: ""
@@ -92,12 +100,13 @@ Controls.Dialog {
         } else {
             titleBarChoice = 1
         }
+        loaded = {}
         open()
     }
 
     function openForRule(data) {
         isEditing = true
-        ruleId = data.ruleId || ""
+        ruleId = data.id || ""
         descriptionValue = data.description || ""
         wmClassValue = data.wmClass || ""
         wmClassMatchValue = data.wmClassMatch !== undefined ? data.wmClassMatch : 1
@@ -106,28 +115,25 @@ Controls.Dialog {
         titleMatchValue = data.titleMatch !== undefined ? data.titleMatch : 0
         windowTypesValue = data.windowTypes !== undefined ? data.windowTypes : 1
 
-        if (data.noBorderRule === 2 && data.noBorder) {
-            titleBarChoice = 1
-        } else if (data.noBorderRule === 2 && !data.noBorder) {
-            titleBarChoice = 2
-        } else if (data.noBorderRule > 0 && data.noBorder) {
-            titleBarChoice = 3
-        } else if (data.noBorderRule > 0 && !data.noBorder) {
-            titleBarChoice = 4
-        } else {
+        if (data.noBorderRule <= doNotAffect) {
             titleBarChoice = 0
+        } else if (data.noBorderRule === force) {
+            titleBarChoice = data.noBorder ? 1 : 2
+        } else {
+            titleBarChoice = data.noBorder ? 3 : 4
         }
 
-        decoColorValue = (data.decoColorRule > 0 && data.decoColor) ? data.decoColor : ""
-        aboveChoice = data.aboveRule > 0 ? (data.above ? 1 : 2) : 0
-        skipTaskbarChoice = data.skipTaskbarRule > 0 ? (data.skipTaskbar ? 1 : 2) : 0
-        overrideActiveOpacity = data.opacityActiveRule > 0
+        decoColorValue = (data.decoColorRule > doNotAffect && data.decoColor) ? data.decoColor : ""
+        aboveChoice = data.aboveRule > doNotAffect ? (data.above ? 1 : 2) : 0
+        skipTaskbarChoice = data.skipTaskbarRule > doNotAffect ? (data.skipTaskbar ? 1 : 2) : 0
+        overrideActiveOpacity = data.opacityActiveRule > doNotAffect
         activeOpacityValue = data.opacityActive || 100
-        overrideInactiveOpacity = data.opacityInactiveRule > 0
+        overrideInactiveOpacity = data.opacityInactiveRule > doNotAffect
         inactiveOpacityValue = data.opacityInactive || 90
-        blockCompositingValue = data.blockCompositingRule > 0 && !!data.blockCompositing
-        launchFullscreenValue = data.fullscreenRule > 0 && !!data.fullscreen
-        launchMaximizedValue = data.maximizeRule > 0 && !!data.maximize
+        blockCompositingValue = data.blockCompositingRule > doNotAffect && !!data.blockCompositing
+        launchFullscreenValue = data.fullscreenRule > doNotAffect && !!data.fullscreen
+        launchMaximizedValue = data.maximizeRule > doNotAffect && !!data.maximize
+        loaded = buildPayload()
         open()
     }
 
@@ -151,17 +157,16 @@ Controls.Dialog {
         var noBorderRule = 0
         var noBorder = false
         if (titleBarChoice === 1) {
-            noBorderRule = 2; noBorder = true
+            noBorderRule = force; noBorder = true
         } else if (titleBarChoice === 2) {
-            noBorderRule = 2; noBorder = false
+            noBorderRule = force; noBorder = false
         } else if (titleBarChoice === 3) {
-            noBorderRule = 1; noBorder = true
+            noBorderRule = applyInitially; noBorder = true
         } else if (titleBarChoice === 4) {
-            noBorderRule = 1; noBorder = false
+            noBorderRule = applyInitially; noBorder = false
         }
 
         return {
-            ruleId: ruleId,
             description: descriptionValue.trim(),
             wmClass: wmClassValue.trim(),
             wmClassMatch: wmClassMatchValue,
@@ -171,23 +176,37 @@ Controls.Dialog {
             windowTypes: windowTypesValue,
             noBorderRule: noBorderRule,
             noBorder: noBorder,
-            decoColorRule: decoColorValue.length > 0 ? 2 : 0,
+            decoColorRule: decoColorValue.length > 0 ? force : 0,
             decoColor: decoColorValue,
-            aboveRule: aboveChoice > 0 ? 2 : 0,
+            aboveRule: aboveChoice > 0 ? force : 0,
             above: aboveChoice === 1,
-            skipTaskbarRule: skipTaskbarChoice > 0 ? 2 : 0,
+            skipTaskbarRule: skipTaskbarChoice > 0 ? force : 0,
             skipTaskbar: skipTaskbarChoice === 1,
-            opacityActiveRule: overrideActiveOpacity ? 2 : 0,
+            opacityActiveRule: overrideActiveOpacity ? force : 0,
             opacityActive: activeOpacityValue,
-            opacityInactiveRule: overrideInactiveOpacity ? 2 : 0,
+            opacityInactiveRule: overrideInactiveOpacity ? force : 0,
             opacityInactive: inactiveOpacityValue,
-            blockCompositingRule: blockCompositingValue ? 2 : 0,
+            blockCompositingRule: blockCompositingValue ? force : 0,
             blockCompositing: blockCompositingValue,
-            fullscreenRule: launchFullscreenValue ? 3 : 0,
+            fullscreenRule: launchFullscreenValue ? applyInitially : 0,
             fullscreen: launchFullscreenValue,
-            maximizeRule: launchMaximizedValue ? 3 : 0,
+            maximizeRule: launchMaximizedValue ? applyInitially : 0,
             maximize: launchMaximizedValue
         }
+    }
+
+    // The dialog shows some settings in a simpler form, such as "Remember" as "Force". Those stay as they are until they
+    // are changed here.
+    function changes() {
+        const shown = buildPayload()
+        const result = { id: ruleId }
+        for (const key in shown) {
+            const mode = key + "Rule"
+            if (shown[key] !== loaded[key] || (mode in shown && shown[mode] !== loaded[mode])) {
+                result[key] = shown[key]
+            }
+        }
+        return result
     }
 
     function colorSchemeIndex() {
@@ -497,7 +516,7 @@ Controls.Dialog {
                 enabled: root.descriptionValue.trim().length > 0
                          && (root.wmClassMatchValue === 0 || root.wmClassValue.trim().length > 0)
                 onClicked: {
-                    if (root.controller.saveRule(root.buildPayload())) {
+                    if (root.controller.saveRule(root.changes())) {
                         root.close()
                     }
                 }

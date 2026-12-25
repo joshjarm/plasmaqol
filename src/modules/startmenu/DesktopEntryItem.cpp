@@ -12,10 +12,13 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardPaths>
 
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
+
+#include "FileUtils.h"
 
 namespace PlasmaQoL {
 
@@ -33,11 +36,51 @@ QStringList parseSemicolonList(const QString& raw) {
     return out;
 }
 
+std::optional<DesktopAppEntry> readEntry(const QString& filePath) {
+    const KConfig cfg(filePath, KConfig::SimpleConfig);
+    const KConfigGroup grp = cfg.group(QStringLiteral("Desktop Entry"));
+    const QString name = grp.readEntry(QStringLiteral("Name"), QString()).trimmed();
+    if (name.isEmpty() || grp.readEntry(QStringLiteral("Type"), QString()) != QLatin1StringView("Application")) {
+        return std::nullopt;
+    }
+
+    DesktopAppEntry item;
+    item.name = name;
+    item.comment = grp.readEntry(QStringLiteral("Comment"), QString()).trimmed();
+    item.iconName = grp.readEntry(QStringLiteral("Icon"), QString()).trimmed();
+    item.execLine = grp.readEntry(QStringLiteral("Exec"), QString()).trimmed();
+    item.windowClass = grp.readEntry(QStringLiteral("StartupWMClass"), QString()).trimmed();
+    item.categories = parseSemicolonList(grp.readEntry(QStringLiteral("Categories"), QString()));
+    item.primaryCategory = DesktopEntryIO::primaryCategoryLabel(item.categories);
+    item.hidden = grp.readEntry(QStringLiteral("NoDisplay"), false) || grp.readEntry(QStringLiteral("Hidden"), false);
+    return item;
+}
+
 } // namespace
 
 bool DesktopEntryIO::isSafeDesktopId(const QString& id) {
     return id.endsWith(QLatin1StringView(".desktop")) && !id.contains(QLatin1Char('/')) &&
            !id.contains(QLatin1Char('\\')) && !id.contains(QLatin1StringView(".."));
+}
+
+QStringList DesktopEntryIO::systemAppDirs(const QString& userAppsDir) {
+    // The folders that KDE searches come first, in the same order. The rest is for a session without XDG_DATA_DIRS.
+    QStringList candidates = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    candidates.append({
+        QDir::home().filePath(QStringLiteral(".local/share/flatpak/exports/share")),
+        QStringLiteral("/var/lib/flatpak/exports/share"),
+        QStringLiteral("/usr/local/share"),
+        QStringLiteral("/usr/share"),
+    });
+    QStringList dirs;
+    const QString cleanUser = QDir::cleanPath(userAppsDir);
+    for (const QString& c : std::as_const(candidates)) {
+        const QString clean = QDir::cleanPath(c + QStringLiteral("/applications"));
+        if (clean != cleanUser && !dirs.contains(clean)) {
+            dirs.append(clean);
+        }
+    }
+    return dirs;
 }
 
 QStringList DesktopEntryIO::standardXdgCategories() {
@@ -109,36 +152,35 @@ QString DesktopEntryIO::primaryCategoryLabel(const QStringList& categories) {
 
 std::optional<DesktopAppEntry> DesktopEntryIO::parseDesktopFile(const QString& filePath, const QString& desktopId,
                                                                 const QString& sourceKind) {
-    if (!isSafeDesktopId(desktopId) || !QFileInfo::exists(filePath)) {
+    if (!isSafeDesktopId(desktopId)) {
+        return std::nullopt;
+    }
+    // Flatpak and Fedora Atomic give every file the same time stamp, but each update has a folder of its own.
+    const QFileInfo info(filePath);
+    const QString realPath = info.canonicalFilePath();
+    if (realPath.isEmpty()) {
         return std::nullopt;
     }
 
-    KConfig cfg(filePath, KConfig::SimpleConfig);
-    if (!cfg.hasGroup(QStringLiteral("Desktop Entry"))) {
-        return std::nullopt;
-    }
-    const KConfigGroup grp = cfg.group(QStringLiteral("Desktop Entry"));
-    const QString type = grp.readEntry(QStringLiteral("Type"), QString());
-    if (type != QLatin1StringView("Application")) {
-        return std::nullopt;
-    }
-
-    const QString name = grp.readEntry(QStringLiteral("Name"), QString()).trimmed();
-    if (name.isEmpty()) {
-        return std::nullopt;
+    // Several pages list the installed applications, so read each file only once.
+    struct ReadFile {
+        qint64 changed = 0;
+        qint64 size = 0;
+        std::optional<DesktopAppEntry> entry;
+    };
+    static QHash<QString, ReadFile> known;
+    const qint64 changed = info.lastModified().toMSecsSinceEpoch();
+    auto it = known.find(realPath);
+    if (it == known.end() || it->changed != changed || it->size != info.size()) {
+        it = known.insert(realPath, ReadFile{.changed = changed, .size = info.size(), .entry = readEntry(filePath)});
     }
 
-    DesktopAppEntry item;
-    item.desktopId = desktopId;
-    item.name = name;
-    item.comment = grp.readEntry(QStringLiteral("Comment"), QString()).trimmed();
-    item.iconName = grp.readEntry(QStringLiteral("Icon"), QString()).trimmed();
-    item.execLine = grp.readEntry(QStringLiteral("Exec"), QString()).trimmed();
-    item.categories = parseSemicolonList(grp.readEntry(QStringLiteral("Categories"), QString()));
-    item.primaryCategory = primaryCategoryLabel(item.categories);
-    item.hidden = grp.readEntry(QStringLiteral("NoDisplay"), false) || grp.readEntry(QStringLiteral("Hidden"), false);
-    item.sourceKind = sourceKind;
-    item.effectivePath = filePath;
+    std::optional<DesktopAppEntry> item = it->entry;
+    if (item.has_value()) {
+        item->desktopId = desktopId;
+        item->sourceKind = sourceKind;
+        item->effectivePath = filePath;
+    }
     return item;
 }
 
@@ -284,15 +326,7 @@ bool DesktopEntryIO::writeUserOverride(const QString& userAppsDir, const Desktop
     }
     grp.writeEntry(QStringLiteral("NoDisplay"), hidden);
     grp.deleteEntry(QStringLiteral("Hidden"));
-    cfg.sync();
-
-    if (cfg.accessMode() == KConfigBase::NoAccess) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Failed to save override file %1.", destPath);
-        }
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 bool DesktopEntryIO::revertUserOverride(const QString& userAppsDir, const DesktopAppEntry& baseEntry,

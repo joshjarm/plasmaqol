@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+    <kcfgfile name=""/>
+    <group name="">
+        <!-- top, bottom, left, right or off -->
+        <entry name="BarEdge" type="String"><default>left</default></entry>
+        <!-- Width of a desktop preview in the bar -->
+        <entry name="BarSize" type="Int"><default>180</default><min>100</min><max>320</max></entry>
+        <!-- all or current -->
+        <entry name="Scope" type="String"><default>all</default></entry>
+        <!-- Whether the main monitor also lists the windows of the others -->
+        <entry name="AllMonitors" type="Bool"><default>false</default></entry>
+        <!-- desktop or app -->
+        <entry name="GroupBy" type="String"><default>desktop</default></entry>
+        <entry name="Gap" type="Int"><default>24</default><min>4</min><max>80</max></entry>
+        <!-- blur, dim or plain -->
+        <entry name="Background" type="String"><default>blur</default></entry>
+        <entry name="ShowTitles" type="Bool"><default>true</default></entry>
+        <entry name="ShowSearch" type="Bool"><default>true</default></entry>
+        <entry name="ShowNumbers" type="Bool"><default>true</default></entry>
+        <entry name="LargeIcons" type="Bool"><default>false</default></entry>
+        <entry name="IgnoreMinimized" type="Bool"><default>false</default></entry>
+        <entry name="BorderActivate" type="IntList" />
+    </group>
+</kcfg>

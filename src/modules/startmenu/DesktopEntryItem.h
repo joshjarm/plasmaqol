@@ -17,6 +17,7 @@ struct DesktopAppEntry {
     QString comment;         // Effective Comment=
     QString iconName;        // Effective Icon=
     QString execLine;        // Effective Exec=
+    QString windowClass;     // StartupWMClass=, which few launchers have
     QStringList categories;  // Effective Categories=
     QString primaryCategory; // Normalized main XDG menu category (e.g. "Games", "Internet")
     bool hidden = false;     // NoDisplay=true or Hidden=true
@@ -55,6 +56,9 @@ class DesktopEntryIO {
     /// Parse a single .desktop file ([Desktop Entry] Type=Application).
     static std::optional<DesktopAppEntry> parseDesktopFile(const QString& filePath, const QString& desktopId,
                                                            const QString& sourceKind);
+
+    /// The folders of Flatpak and system-wide launchers.
+    static QStringList systemAppDirs(const QString& userAppsDir);
 
     /// Scan application directories in precedence order (user dir first, then Flatpak/system dirs).
     static QVector<DesktopAppEntry> scanDirectories(const QString& userAppsDir, const QStringList& systemAppsDirs);

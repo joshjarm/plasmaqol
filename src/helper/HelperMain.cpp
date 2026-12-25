@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <QCoreApplication>
@@ -50,6 +51,8 @@ ExecutionResult readAndExecute(QByteArray& input) {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    // Files that the application must read would be closed to it under a stricter umask of the user
+    ::umask(022);
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("plasmaqol-helper"));
     QCoreApplication::setApplicationVersion(QStringLiteral(PLASMAQOL_VERSION));

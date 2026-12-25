@@ -6,6 +6,7 @@
 
 #include <QFile>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextStream>
 #include <QUuid>
 
@@ -202,6 +203,19 @@ Share FstabCifsEntry::toShareModel() const {
             continue;
         }
 
+        // Hints for file managers, for systemd and for "mount" run by a user. A unit neither needs nor accepts them.
+        static const QSet<QString> kOnlyForFstab = {
+            QStringLiteral("user"),  QStringLiteral("users"), QStringLiteral("nouser"),
+            QStringLiteral("owner"), QStringLiteral("group"), QStringLiteral("exec"),
+            QStringLiteral("suid"),  QStringLiteral("dev"),   QStringLiteral("async"),
+        };
+        const bool isSystemdTimeout = opt.startsWith(QLatin1StringView("x-systemd.idle-timeout=")) ||
+                                      opt.startsWith(QLatin1StringView("x-systemd.mount-timeout="));
+        if (kOnlyForFstab.contains(opt) || opt.startsWith(QLatin1StringView("comment=")) ||
+            (opt.startsWith(QLatin1StringView("x-")) && !isSystemdTimeout)) {
+            continue;
+        }
+
         if (opt == QLatin1StringView("ro")) {
             share.options.readOnly = true;
         } else if (opt == QLatin1StringView("seal")) {
@@ -213,7 +227,10 @@ Share FstabCifsEntry::toShareModel() const {
         } else if (opt == QLatin1StringView("mfsymlinks")) {
             share.options.mfsymlinks = true;
         } else if (opt.startsWith(QLatin1StringView("vers="))) {
-            share.options.vers = opt.mid(5);
+            // "3" means 3.0 or newer, which is what the kernel picks by itself
+            const QString version = opt.mid(5);
+            const bool isAuto = version == QLatin1StringView("3") || version == QLatin1StringView("default");
+            share.options.vers = isAuto ? QStringLiteral("auto") : version;
         } else if (opt.startsWith(QLatin1StringView("cache="))) {
             share.options.cache = opt.mid(6);
         } else if (opt.startsWith(QLatin1StringView("uid="))) {

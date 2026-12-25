@@ -1,6 +1,6 @@
 [Desktop Entry]
 Name=PlasmaQoL Quick Actions
-Comment=Mount shares, switch Desktop Grid profiles, launch Konsole profiles, and toggle window rules (prefix: qol)
+Comment=Mount shares, switch desktop setups, launch Konsole profiles, and toggle window rules (prefix: qol)
 Icon=io.github.joshjarm.plasmaqol
 Type=Service
 X-Plasma-API=DBus

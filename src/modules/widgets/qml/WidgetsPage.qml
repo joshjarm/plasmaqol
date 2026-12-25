@@ -110,6 +110,7 @@ Item {
                 Item { Layout.fillWidth: true }
                 Controls.Label {
                     text: inspectDialog.widgetId
+                    textFormat: Text.PlainText
                     font.family: "monospace"
                     font.pixelSize: 11
                     color: Kirigami.Theme.disabledTextColor
@@ -203,7 +204,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Rescan user plasmoids (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Rescan user plasmoids (F5)")
                 onClicked: root.controller.refresh()
             }
         }
@@ -374,6 +375,7 @@ Item {
 
                                             Controls.Label {
                                                 text: wCard.modelData.name
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.DemiBold
                                                 elide: Text.ElideRight
                                             }
@@ -427,6 +429,7 @@ Item {
                                             color: Kirigami.Theme.disabledTextColor
                                             wrapMode: Text.WordWrap
                                             text: wCard.modelData.description
+                                            textFormat: Text.PlainText
                                         }
 
                                         Controls.Label {
@@ -436,6 +439,7 @@ Item {
                                             color: Kirigami.Theme.disabledTextColor
                                             elide: Text.ElideRight
                                             text: wCard.modelData.id
+                                            textFormat: Text.PlainText
                                         }
                                     }
 
@@ -548,6 +552,7 @@ Item {
                                             spacing: 6
                                             Controls.Label {
                                                 text: modelData.name
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.Medium
                                             }
                                             Rectangle {
@@ -573,6 +578,7 @@ Item {
                                             font.pixelSize: 11
                                             color: Kirigami.Theme.disabledTextColor
                                             text: modelData.id + " · v" + modelData.version
+                                            textFormat: Text.PlainText
                                             elide: Text.ElideRight
                                             Layout.fillWidth: true
                                         }

@@ -6,7 +6,6 @@
 
 #include <QJsonArray>
 #include <QRegularExpression>
-#include <QUuid>
 
 #include <KLocalizedString>
 
@@ -37,12 +36,36 @@ QString Share::uncPath() const {
     return QStringLiteral("//%1/%2").arg(server, shareName);
 }
 
+quint16 Share::serverPort() const {
+    switch (protocol) {
+    case ShareProtocol::Nfs:
+        return 2049;
+    case ShareProtocol::Sshfs:
+        return 22;
+    case ShareProtocol::Cifs:
+        break;
+    }
+    return 445;
+}
+
 QString Share::mountUnitName() const {
     return systemdUnitName(mountPoint, QStringLiteral("mount"));
 }
 
 QString Share::automountUnitName() const {
     return systemdUnitName(mountPoint, QStringLiteral("automount"));
+}
+
+QString Share::fileSystemType() const {
+    switch (protocol) {
+    case ShareProtocol::Nfs:
+        return QStringLiteral("nfs4");
+    case ShareProtocol::Sshfs:
+        return QStringLiteral("fuse.sshfs");
+    case ShareProtocol::Cifs:
+        break;
+    }
+    return QStringLiteral("cifs");
 }
 
 QString Share::toMountOptionsString(bool includeNofailForBoot) const {
@@ -173,8 +196,8 @@ QString Share::toFstabLine() const {
         opts.append(QStringLiteral("x-systemd.mount-timeout=%1").arg(options.mountTimeoutSec));
     }
 
-    return QStringLiteral("%1 %2 cifs %3 0 0")
-        .arg(fstabEscapeField(uncPath()), fstabEscapeField(mountPoint), opts.join(QLatin1Char(',')));
+    return QStringLiteral("%1 %2 %3 %4 0 0")
+        .arg(fstabEscapeField(uncPath()), fstabEscapeField(mountPoint), fileSystemType(), opts.join(QLatin1Char(',')));
 }
 
 QJsonObject Share::toJson() const {
@@ -334,7 +357,7 @@ QString Share::normalizeMacAddress(const QString& raw) {
     if (cleaned.isEmpty()) {
         return {};
     }
-    static const QRegularExpression kMacRe(QStringLiteral("^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$"));
+    static const QRegularExpression kMacRe(QStringLiteral("^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}\\z"));
     if (!kMacRe.match(cleaned).hasMatch()) {
         return {};
     }

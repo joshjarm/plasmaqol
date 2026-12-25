@@ -54,7 +54,7 @@ Item {
     function selectGlobalComponent(compId, title, iconName) {
         activeViewId = compId
         activeTitle = title
-        activeIcon = iconName || "preferences-desktop-keyboard-shortcuts"
+        activeIcon = iconName || "preferences-desktop-keyboard-shortcut"
         if (!controller) return
 
         controller.componentFilter = compId
@@ -127,7 +127,7 @@ Item {
             if (hasKwin) {
                 selectGlobalComponent("kwin", i18n("KWin"), "preferences-system-windows")
             } else {
-                selectGlobalSmartView("__assigned__", i18n("All Active"), "preferences-desktop-keyboard-shortcuts")
+                selectGlobalSmartView("__assigned__", i18n("All Active"), "preferences-desktop-keyboard-shortcut")
             }
             ensureLocalSelection()
         }
@@ -307,6 +307,7 @@ Item {
                                 }
                                 Controls.Label {
                                     text: segBtn.modelData.label
+                                    textFormat: Text.PlainText
                                     font.weight: segBtn.selected ? Font.DemiBold : Font.Medium
                                     font.pixelSize: 13
                                     color: segBtn.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
@@ -362,7 +363,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Reload shortcuts (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Reload shortcuts (F5)")
                 onClicked: root.controller.refresh()
             }
         }
@@ -415,7 +416,7 @@ Item {
 
                     Repeater {
                         model: [
-                            { id: "__assigned__", label: i18n("All Active"), icon: "preferences-desktop-keyboard-shortcuts", count: root.controller ? root.controller.assignedCount : 0, alert: false },
+                            { id: "__assigned__", label: i18n("All Active"), icon: "preferences-desktop-keyboard-shortcut", count: root.controller ? root.controller.assignedCount : 0, alert: false },
                             { id: "__customized__", label: i18n("Modified"), icon: "document-edit", count: root.controller ? root.controller.customCount : 0, alert: false },
                             { id: "__conflicts__", label: i18n("Conflicts"), icon: "dialog-warning", count: root.controller ? root.controller.conflictCount : 0, alert: (root.controller ? root.controller.conflictCount : 0) > 0 }
                         ]
@@ -442,6 +443,7 @@ Item {
                                 Controls.Label {
                                     Layout.fillWidth: true
                                     text: gSmartBtn.modelData.label
+                                    textFormat: Text.PlainText
                                     font.weight: gSmartBtn.selected ? Font.DemiBold : Font.Medium
                                     elide: Text.ElideRight
                                 }
@@ -485,6 +487,7 @@ Item {
                                     Controls.Label {
                                         Layout.leftMargin: 10
                                         text: modelData.title
+                                        textFormat: Text.PlainText
                                         font.pixelSize: 10
                                         font.weight: Font.Bold
                                         font.letterSpacing: 0.7
@@ -516,6 +519,7 @@ Item {
                                                 Controls.Label {
                                                     Layout.fillWidth: true
                                                     text: gCompBtn.modelData.name
+                                                    textFormat: Text.PlainText
                                                     font.weight: gCompBtn.selected ? Font.DemiBold : Font.Normal
                                                     elide: Text.ElideRight
                                                 }
@@ -566,6 +570,7 @@ Item {
                     Kirigami.Heading {
                         level: 3
                         text: root.activeTitle
+                        textFormat: Text.PlainText
                         font.weight: Font.DemiBold
                     }
 
@@ -627,6 +632,7 @@ Item {
                                 font.pixelSize: 12
                                 font.weight: subPill.selected ? Font.DemiBold : Font.Normal
                                 color: subPill.selected ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }
@@ -713,6 +719,7 @@ Item {
                                     spacing: 8
                                     Controls.Label {
                                         text: actionName
+                                        textFormat: Text.PlainText
                                         font.weight: Font.Medium
                                         font.pixelSize: 13
                                         elide: Text.ElideRight
@@ -721,6 +728,7 @@ Item {
                                     Controls.Label {
                                         visible: gRow.showComponentContext
                                         text: componentName
+                                        textFormat: Text.PlainText
                                         font.pixelSize: 11
                                         color: Kirigami.Theme.disabledTextColor
                                     }
@@ -789,6 +797,7 @@ Item {
                                 id: gKeyBtn
                                 implicitHeight: 30
                                 implicitWidth: Math.max(96, gKeyRow.implicitWidth + 14)
+                                rightPadding: 6
                                 onClicked: captureDialog.openForAction(
                                     componentId, componentName, actionId, actionName, activeKeys, defaultKeysLabel)
                                 Controls.ToolTip.visible: hovered
@@ -803,10 +812,9 @@ Item {
 
                                 contentItem: RowLayout {
                                     id: gKeyRow
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 6
                                     spacing: 6
+
+                                    Item { Layout.fillWidth: true }
 
                                     Controls.Label {
                                         visible: activeKeys.length === 0
@@ -821,7 +829,7 @@ Item {
                                             required property string modelData
                                             spacing: 3
                                             Repeater {
-                                                model: modelData.split("+")
+                                                model: root.controller.keyParts(modelData)
                                                 delegate: Rectangle {
                                                     required property string modelData
                                                     radius: 5
@@ -935,6 +943,7 @@ Item {
                                     Controls.Label {
                                         Layout.fillWidth: true
                                         text: lAppBtn.modelData.name
+                                        textFormat: Text.PlainText
                                         font.weight: lAppBtn.selected ? Font.DemiBold : Font.Medium
                                         elide: Text.ElideRight
                                     }
@@ -991,6 +1000,7 @@ Item {
                     Kirigami.Heading {
                         level: 3
                         text: root.activeLocalName
+                        textFormat: Text.PlainText
                         font.weight: Font.DemiBold
                     }
 
@@ -1032,6 +1042,7 @@ Item {
 
                             Controls.Label {
                                 text: i18n("APP-SCOPED COMMANDS (ACTIVE ONLY INSIDE %1)", root.activeLocalName.toUpperCase())
+                                textFormat: Text.PlainText
                                 font.pixelSize: 10
                                 font.weight: Font.Bold
                                 font.letterSpacing: 0.7
@@ -1043,6 +1054,7 @@ Item {
                                 font.pixelSize: 12
                                 color: Kirigami.Theme.disabledTextColor
                                 text: i18n("No app-scoped commands yet for %1. Click \"Add Command\" above to run a command or script only while %1 is focused.", root.activeLocalName)
+                                textFormat: Text.PlainText
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
@@ -1079,11 +1091,13 @@ Item {
                                             spacing: 2
                                             Controls.Label {
                                                 text: modelData.name
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.Medium
                                                 font.pixelSize: 13
                                             }
                                             Controls.Label {
                                                 text: "$ " + modelData.command
+                                                textFormat: Text.PlainText
                                                 font.family: "monospace"
                                                 font.pixelSize: 11
                                                 color: Kirigami.Theme.disabledTextColor
@@ -1105,6 +1119,7 @@ Item {
                                             id: scKeyButton
                                             implicitHeight: 30
                                             implicitWidth: Math.max(88, scKeyRow.implicitWidth + 14)
+                                            rightPadding: 6
                                             onClicked: captureDialog.openForScoped(
                                                 modelData.id, root.activeLocalName, modelData.name, modelData.keySequence)
                                             background: Rectangle {
@@ -1115,10 +1130,11 @@ Item {
                                             }
                                             contentItem: RowLayout {
                                                 id: scKeyRow
-                                                anchors.centerIn: parent
                                                 spacing: 3
+
+                                                Item { Layout.fillWidth: true }
                                                 Repeater {
-                                                    model: (modelData.keySequence || "").split("+")
+                                                    model: root.controller.keyParts(modelData.keySequence || "")
                                                     delegate: Rectangle {
                                                         required property string modelData
                                                         radius: 5
@@ -1154,6 +1170,7 @@ Item {
                                 Layout.fillWidth: true
                                 Controls.Label {
                                     text: i18n("NATIVE IN-APP SHORTCUTS (ONLY INSIDE %1)", root.activeLocalName.toUpperCase())
+                                    textFormat: Text.PlainText
                                     font.pixelSize: 10
                                     font.weight: Font.Bold
                                     font.letterSpacing: 0.7
@@ -1200,6 +1217,7 @@ Item {
                                         Controls.Label {
                                             Layout.fillWidth: true
                                             text: modelData.actionName
+                                            textFormat: Text.PlainText
                                             font.weight: modelData.hasOverride ? Font.DemiBold : Font.Normal
                                             font.pixelSize: 13
                                             elide: Text.ElideRight
@@ -1222,6 +1240,7 @@ Item {
                                             id: natKeyButton
                                             implicitHeight: 30
                                             implicitWidth: Math.max(100, natKeyRow.implicitWidth + 14)
+                                            rightPadding: 6
                                             onClicked: captureDialog.openForKXmlGui(
                                                 root.activeLocalName, modelData.rcFilePath,
                                                 modelData.actionId, modelData.actionName, modelData.shortcut)
@@ -1233,10 +1252,9 @@ Item {
                                             }
                                             contentItem: RowLayout {
                                                 id: natKeyRow
-                                                anchors.verticalCenter: parent.verticalCenter
-                                                anchors.right: parent.right
-                                                anchors.rightMargin: 6
                                                 spacing: 3
+
+                                                Item { Layout.fillWidth: true }
 
                                                 Controls.Label {
                                                     visible: !modelData.hasOverride
@@ -1246,7 +1264,7 @@ Item {
                                                 }
 
                                                 Repeater {
-                                                    model: modelData.hasOverride ? (modelData.shortcut || "").split("+") : []
+                                                    model: modelData.hasOverride ? root.controller.keyParts(modelData.shortcut || "") : []
                                                     delegate: Rectangle {
                                                         required property string modelData
                                                         radius: 5

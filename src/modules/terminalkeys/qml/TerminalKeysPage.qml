@@ -137,7 +137,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Rescan Konsole profiles & shell rc files (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Rescan Konsole profiles & shell rc files (F5)")
                 onClicked: root.controller.refresh()
             }
         }
@@ -208,6 +208,7 @@ Item {
                                 font.pixelSize: 12
                                 color: Kirigami.Theme.disabledTextColor
                                 text: i18n("Default: %1", root.controller.defaultProfileName)
+                                textFormat: Text.PlainText
                             }
                         }
 
@@ -255,6 +256,7 @@ Item {
 
                                             Controls.Label {
                                                 text: pCard.modelData.name
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.DemiBold
                                                 elide: Text.ElideRight
                                             }
@@ -328,6 +330,7 @@ Item {
                                                 }
                                                 return base
                                             }
+                                            textFormat: Text.PlainText
                                         }
                                     }
 
@@ -543,6 +546,7 @@ Item {
                                             spacing: 1
                                             Controls.Label {
                                                 text: modelData.title
+                                                textFormat: Text.PlainText
                                                 font.weight: Font.Medium
                                             }
                                             Controls.Label {
@@ -596,6 +600,7 @@ Item {
                                     text: root.controller.inputRcPreview.length > 0
                                         ? "# ~/.inputrc\n" + root.controller.inputRcPreview
                                         : i18n("# ~/.inputrc — no managed directives enabled")
+                                    textFormat: Text.PlainText
                                     wrapMode: Text.WrapAnywhere
                                     Layout.fillWidth: true
                                 }
@@ -606,6 +611,7 @@ Item {
                                     font.pixelSize: 11
                                     color: Kirigami.Theme.disabledTextColor
                                     text: "# ~/.bashrc\n" + root.controller.bashRcPreview
+                                    textFormat: Text.PlainText
                                     wrapMode: Text.WrapAnywhere
                                     Layout.fillWidth: true
                                 }

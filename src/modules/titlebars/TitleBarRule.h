@@ -3,11 +3,17 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
+#include "KWinRules.h"
+
 namespace PlasmaQoL {
+
+/// KWin does not store the types of a rule that applies to every type.
+inline constexpr int kAllWindowTypes = -1;
 
 struct TitleBarRule {
     QString id;           // KWin rule group ID (UUID without braces or legacy numeric ID)
@@ -17,9 +23,9 @@ struct TitleBarRule {
     bool wmClassComplete = false;
     QString title;       // Optional window title matcher
     int titleMatch = 0;  // 0=Unimportant, 1=Exact, 2=Substring, 3=RegExp
-    int windowTypes = 1; // Bitmask (1 = Normal windows)
+    int windowTypes = 1; // Bitmask (1 = Normal windows, kAllWindowTypes = every type)
 
-    // Title bar & decoration rules (0=Unused, 1=ApplyInitially, 2=Force)
+    // Title bar & decoration rules. Each ...Rule is a RuleMode.
     int noBorderRule = 0;
     bool noBorder = false;
 
@@ -49,8 +55,8 @@ struct TitleBarRule {
     bool maximize = false;
 
     bool isTitleBarRelated() const;
-    bool isBorderless() const { return noBorderRule > 0 && noBorder; }
-    bool forcesTitleBar() const { return noBorderRule > 0 && !noBorder; }
+    bool isBorderless() const { return noBorderRule > DoNotAffect && noBorder; }
+    bool forcesTitleBar() const { return noBorderRule > DoNotAffect && !noBorder; }
     QString matchLabel() const;
     QString summaryLine() const;
 };
@@ -63,6 +69,8 @@ struct GlobalTitleBarSettings {
     QString buttonSize = QStringLiteral("ButtonDefault");
     bool drawBorderOnMaximized = false;
     bool drawBackgroundGradient = false;
+
+    bool operator==(const GlobalTitleBarSettings&) const = default;
 };
 
 struct TitleBarImportResult {
@@ -84,6 +92,10 @@ class TitleBarConfigIO {
     /// Insert or update a single rule in kwinrulesrc, preserving unrelated keys in existing rule groups.
     static bool upsertRule(const QString& kwinRulesPath, const TitleBarRule& rule, QString* errorOut = nullptr);
 
+    /// Add a copy of a rule, including the settings that PlasmaQoL has no option for.
+    static bool copyRule(const QString& kwinRulesPath, const QString& fromId, const QString& newId,
+                         const QString& description, QString* errorOut = nullptr);
+
     /// Remove a rule from the [General] list and delete its group from kwinrulesrc.
     static bool deleteRule(const QString& kwinRulesPath, const QString& ruleId, QString* errorOut = nullptr);
 
@@ -101,6 +113,10 @@ class TitleBarConfigIO {
     static QString sanitizeBorderSize(const QString& value);
     static QString sanitizeTitleAlignment(const QString& value);
     static QString sanitizeButtonSize(const QString& value);
+
+    /// A rule as exported, and as the edit dialog gets it.
+    static QJsonObject toJson(const TitleBarRule& rule);
+    static TitleBarRule fromJson(const QJsonObject& obj);
 
     /// Portable JSON export/import for global settings + rules.
     static QByteArray exportToJson(const GlobalTitleBarSettings& globalSettings, const QVector<TitleBarRule>& rules);

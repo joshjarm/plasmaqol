@@ -113,12 +113,12 @@ class TestMountMonitor : public QObject {
                         .toUtf8());
         }
 
-        const QString polkitRule = temp.filePath(QStringLiteral("50-plasmaqol.rules"));
+        const QString passwordlessMarker = temp.filePath(QStringLiteral("passwordless"));
         PlasmaQoL::MountMonitorConfig cfg{
             .sharesDir = sharesDir,
             .fstabPath = fstabPath,
             .mountInfoPath = mountInfoPath,
-            .polkitRulePath = polkitRule,
+            .passwordlessMarkerPath = passwordlessMarker,
             .useSystemdDbus = false,
             .watchMountInfo = false,
             .probeReachability = false,
@@ -164,6 +164,13 @@ class TestMountMonitor : public QObject {
         externalModel.setEntries(monitor.entries(), QStringLiteral("mounted"));
         QCOMPARE(managedModel.count(), 1);
         QCOMPARE(externalModel.count(), 1);
+
+        // The rule itself is unreadable for a user, so the helper leaves a file that says it is there
+        QFile marker(passwordlessMarker);
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        marker.close();
+        monitor.refresh();
+        QCOMPARE(monitor.passwordlessRulePresent(), true);
     }
 };
 

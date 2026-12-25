@@ -22,7 +22,6 @@ class WidgetsModule : public QObject {
     Q_PROPERTY(int companionCount READ companionCount NOTIFY stateChanged)
     Q_PROPERTY(int installedCompanionCount READ installedCompanionCount NOTIFY stateChanged)
     Q_PROPERTY(int totalUserPlasmoidCount READ totalUserPlasmoidCount NOTIFY stateChanged)
-    Q_PROPERTY(QString plasmoidsDir READ plasmoidsDir CONSTANT)
 
   public:
     explicit WidgetsModule(ModuleRegistry* registry = nullptr, QString userPlasmoidsDir = QString(),
@@ -33,7 +32,6 @@ class WidgetsModule : public QObject {
     int companionCount() const { return static_cast<int>(m_catalog.size()); }
     int installedCompanionCount() const { return m_installedCompanionCount; }
     int totalUserPlasmoidCount() const { return static_cast<int>(m_installed.size()); }
-    QString plasmoidsDir() const { return m_userPlasmoidsDir; }
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool installWidget(const QString& pluginId);
@@ -41,6 +39,9 @@ class WidgetsModule : public QObject {
     Q_INVOKABLE bool installAllCompanions();
     Q_INVOKABLE bool uninstallAllCompanions();
     Q_INVOKABLE void openPlasmoidsFolder() const;
+
+    /// Open or close the panel from which Plasma widgets are added.
+    Q_INVOKABLE void openWidgetExplorer() const;
     Q_INVOKABLE QVariantMap exportToFile(const QString& filePathOrUrl) const;
     Q_INVOKABLE QVariantMap importFromFile(const QString& filePathOrUrl);
 

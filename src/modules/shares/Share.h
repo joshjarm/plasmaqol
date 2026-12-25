@@ -90,6 +90,11 @@ struct Share {
     static std::optional<Share> fromJson(const QJsonObject& obj);
     static QString normalizeMacAddress(const QString& raw);
 
+    /// File system type for mount units and /etc/fstab.
+    QString fileSystemType() const;
+    /// TCP port that the server of this share answers on.
+    quint16 serverPort() const;
+
     static QString protocolToString(ShareProtocol protocol);
     static ShareProtocol protocolFromString(const QString& value);
 

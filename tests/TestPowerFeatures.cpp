@@ -50,6 +50,40 @@ class TestPowerFeatures : public QObject {
         QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(s).valid);
     }
 
+    void eachProtocolHasItsOwnPortAndFileSystem() {
+        PlasmaQoL::Share s;
+        s.server = QStringLiteral("nas.local");
+        s.shareName = QStringLiteral("/srv/data");
+        s.mountPoint = QStringLiteral("/var/mnt/data");
+        const auto lineStartsWith = [&s](const char* text) {
+            return s.toFstabLine().startsWith(QLatin1StringView(text));
+        };
+
+        s.protocol = PlasmaQoL::ShareProtocol::Nfs;
+        QCOMPARE(s.serverPort(), 2049);
+        QVERIFY(lineStartsWith("nas.local:/srv/data /var/mnt/data nfs4 "));
+        s.protocol = PlasmaQoL::ShareProtocol::Sshfs;
+        QCOMPARE(s.serverPort(), 22);
+        QVERIFY(lineStartsWith("nas.local:/srv/data /var/mnt/data fuse.sshfs "));
+        s.protocol = PlasmaQoL::ShareProtocol::Cifs;
+        s.shareName = QStringLiteral("data");
+        QCOMPARE(s.serverPort(), 445);
+        QVERIFY(lineStartsWith("//nas.local/data /var/mnt/data cifs "));
+
+        // The helper refuses these, so the wizard must say so before it asks for a password
+        s.id = QStringLiteral("a");
+        s.displayName = QStringLiteral("Data");
+        QVERIFY(PlasmaQoL::UnitGenerator::validateShare(s).valid);
+        s.server = QStringLiteral("-oProxyCommand=x");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(s).valid);
+        s.server = QStringLiteral("nas.local");
+        s.protocol = PlasmaQoL::ShareProtocol::Sshfs;
+        s.auth.username = QStringLiteral("me@home");
+        QVERIFY(!PlasmaQoL::UnitGenerator::validateShare(s).valid);
+        s.auth.username = QStringLiteral("backup-user");
+        QVERIFY(PlasmaQoL::UnitGenerator::validateShare(s).valid);
+    }
+
     void buildsExact102ByteWolMagicPacket() {
         const QByteArray pkt = PlasmaQoL::WakeOnLan::buildMagicPacket(QStringLiteral("00:11:22:33:44:55"));
         QCOMPARE(pkt.size(), 102);

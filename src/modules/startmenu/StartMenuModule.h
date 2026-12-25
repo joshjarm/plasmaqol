@@ -30,7 +30,6 @@ class StartMenuModule : public QObject {
     Q_PROPERTY(QVariantList favorites READ favorites NOTIFY favoritesChanged)
     Q_PROPERTY(QVariantList menuLocations READ menuLocations NOTIFY countsChanged)
     Q_PROPERTY(QVariantList moveCategoryTargets READ moveCategoryTargets NOTIFY countsChanged)
-    Q_PROPERTY(QVariantList categoryChoices READ categoryChoices NOTIFY countsChanged)
     Q_PROPERTY(QVariantList editableCategories READ editableCategories CONSTANT)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged)
     Q_PROPERTY(QString categoryFilter READ categoryFilter WRITE setCategoryFilter NOTIFY filterChanged)
@@ -52,7 +51,6 @@ class StartMenuModule : public QObject {
     QVariantList favorites() const { return m_favoritesVariant; }
     QVariantList menuLocations() const { return m_menuLocations; }
     QVariantList moveCategoryTargets() const { return m_moveCategoryTargets; }
-    QVariantList categoryChoices() const { return m_categoryChoices; }
     QVariantList editableCategories() const;
 
     QString filterMode() const { return m_filterMode; }
@@ -128,7 +126,6 @@ class StartMenuModule : public QObject {
     QVariantList m_menuLocations;
     QVariantList m_moveCategoryTargets;
     StartMenuListModel m_model;
-    QVariantList m_categoryChoices;
     int m_visibleCount = 0;
     int m_hiddenCount = 0;
     int m_customizedCount = 0;

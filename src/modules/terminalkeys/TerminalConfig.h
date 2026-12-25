@@ -10,6 +10,7 @@
 namespace PlasmaQoL {
 
 struct KonsoleProfile {
+    QString filePath;  // Where it was read from, empty for a new or imported profile
     QString fileName;  // e.g. "Profile 1.profile"
     QString name;      // [General] Name=
     QString command;   // [General] Command= (empty = default login shell)

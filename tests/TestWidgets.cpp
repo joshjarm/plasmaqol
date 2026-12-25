@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -32,7 +34,6 @@ class TestWidgets : public QObject {
         QCOMPARE(mod.companionCount(), 3);
         QCOMPARE(mod.installedCompanionCount(), 0);
         QCOMPARE(mod.totalUserPlasmoidCount(), 0);
-        QCOMPARE(registry.moduleById(QStringLiteral("widgets")).value(QStringLiteral("isReady")).toBool(), true);
 
         // Plugin ID validation rejects path traversal and invalid chars
         QVERIFY(
@@ -97,6 +98,27 @@ class TestWidgets : public QObject {
         const PlasmaQoL::WidgetsImportResult bad =
             PlasmaQoL::WidgetsCatalog::parseImportJson(QByteArrayLiteral(R"({"format":"wrong","version":1})"));
         QVERIFY(!bad.ok);
+        QVERIFY(!PlasmaQoL::WidgetsCatalog::isValidPluginId(QStringLiteral("."))); // The folder of all widgets
+    }
+
+    void launcherWidgetListsEveryPage() {
+        PlasmaQoL::ModuleRegistry registry;
+        registry.registerDefaultModules();
+        QString expected;
+        for (int row = 0; row < registry.rowCount(); ++row) {
+            const auto field = [&registry, row](PlasmaQoL::ModuleRegistry::Roles role) {
+                return registry.data(registry.index(row), role).toString();
+            };
+            expected += QStringLiteral("{ id: \"%1\", label: i18n(\"%2\"), icon: \"%3\" }")
+                            .arg(field(PlasmaQoL::ModuleRegistry::IdRole), field(PlasmaQoL::ModuleRegistry::NameRole),
+                                 field(PlasmaQoL::ModuleRegistry::IconNameRole));
+            expected += row + 1 < registry.rowCount() ? QStringLiteral(",\n        ") : QStringLiteral("\n    ]");
+        }
+        const auto catalog = PlasmaQoL::WidgetsCatalog::loadCompanionCatalog({});
+        const auto hub = std::ranges::find(catalog, QStringLiteral("io.github.joshjarm.plasmaqol.hub.widget"),
+                                           &PlasmaQoL::CompanionWidgetSpec::id);
+        QVERIFY(hub != catalog.end());
+        QVERIFY2(hub->mainQml.contains(expected), qPrintable(expected));
     }
 };
 

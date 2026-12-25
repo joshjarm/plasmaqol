@@ -81,8 +81,6 @@ QVariant SharesListModel::data(const QModelIndex& index, int role) const {
         return entry.statusDetail;
     case ErrorSummaryRole:
         return entry.errorSummary;
-    case FstabLineNumberRole:
-        return entry.fstabLineNumber;
     case ExternalSourceTagRole:
         if (entry.fstabLineNumber > 0) {
             return i18n("/etc/fstab line %1", entry.fstabLineNumber);
@@ -90,20 +88,10 @@ QVariant SharesListModel::data(const QModelIndex& index, int role) const {
         return i18n("mounted outside PlasmaQoL");
     case FstabLineRole:
         return !entry.fstabRawLine.isEmpty() ? entry.fstabRawLine.trimmed() : entry.share.toFstabLine();
-    case MountUnitNameRole:
-        return entry.share.mountUnitName();
-    case AutomountUnitNameRole:
-        return entry.share.automountUnitName();
-    case NegotiatedDialectRole:
-        return entry.negotiatedDialect;
-    case ExternalInlineCredsRole:
-        return entry.externalInlineCreds;
     case WolMacRole:
         return entry.share.wolMac;
     case HasWolRole:
         return !entry.share.wolMac.isEmpty();
-    case AllowedNetworksRole:
-        return entry.share.allowedNetworks;
     case NetworkAllowedRole:
         return entry.networkAllowed;
     case NetworkStatusNoteRole:
@@ -135,16 +123,10 @@ QHash<int, QByteArray> SharesListModel::roleNames() const {
         {UsageTextRole, QByteArrayLiteral("usageText")},
         {StatusDetailRole, QByteArrayLiteral("statusDetail")},
         {ErrorSummaryRole, QByteArrayLiteral("errorSummary")},
-        {FstabLineNumberRole, QByteArrayLiteral("fstabLineNumber")},
         {ExternalSourceTagRole, QByteArrayLiteral("externalSourceTag")},
         {FstabLineRole, QByteArrayLiteral("fstabLine")},
-        {MountUnitNameRole, QByteArrayLiteral("mountUnitName")},
-        {AutomountUnitNameRole, QByteArrayLiteral("automountUnitName")},
-        {NegotiatedDialectRole, QByteArrayLiteral("negotiatedDialect")},
-        {ExternalInlineCredsRole, QByteArrayLiteral("externalInlineCreds")},
         {WolMacRole, QByteArrayLiteral("wolMac")},
         {HasWolRole, QByteArrayLiteral("hasWol")},
-        {AllowedNetworksRole, QByteArrayLiteral("allowedNetworks")},
         {NetworkAllowedRole, QByteArrayLiteral("networkAllowed")},
         {NetworkStatusNoteRole, QByteArrayLiteral("networkStatusNote")},
         {ReadOnlyRole, QByteArrayLiteral("readOnly")},

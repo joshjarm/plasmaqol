@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QXmlStreamReader>
@@ -380,6 +381,29 @@ class TestStartMenu : public QObject {
         QCOMPARE(ordering(second),
                  (QStringList{QStringLiteral("applications:c.desktop"), QStringLiteral("applications:d.desktop")}));
         QCOMPARE(IO::readFavoriteDesktopIds(path), (QStringList{c, b, d}));
+    }
+
+    void changedLaunchersAreReadAgain() {
+        QTemporaryDir dir;
+        const QString id = QStringLiteral("app.desktop");
+        const auto save = [&](const QByteArray& name) {
+            QSaveFile file(dir.filePath(id));
+            return file.open(QIODevice::WriteOnly) &&
+                   file.write("[Desktop Entry]\nType=Application\nName=" + name + "\n") > 0 && file.commit();
+        };
+        const auto nameNow = [&] {
+            const auto entry =
+                PlasmaQoL::DesktopEntryIO::parseDesktopFile(dir.filePath(id), id, QStringLiteral("User"));
+            return entry.has_value() ? entry->name : QString();
+        };
+        QVERIFY(nameNow().isEmpty());
+        QVERIFY(save("One"));
+        QCOMPARE(nameNow(), QStringLiteral("One"));
+        QTest::qWait(5); // Same size, so only the time differs
+        QVERIFY(save("Two"));
+        QCOMPARE(nameNow(), QStringLiteral("Two"));
+        QVERIFY(QFile::remove(dir.filePath(id)));
+        QVERIFY(nameNow().isEmpty());
     }
 };
 

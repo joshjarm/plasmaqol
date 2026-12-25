@@ -14,9 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QHostAddress>
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QMetaObject>
 #include <QPointer>
 #include <QTcpSocket>
@@ -33,13 +31,24 @@ namespace PlasmaQoL {
 namespace {
 constexpr int kDebounceMs = 150;
 constexpr int kProbeTimeoutMs = 2000;
-constexpr quint16 kSmbPort = 445;
 
 QDateTime fromMicrosSinceEpoch(quint64 usec) {
     if (usec == 0) {
         return {};
     }
     return QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(usec / 1000ULL));
+}
+
+// The same machine can offer SMB and NFS, and only one of them may be running.
+QString serverKey(const Share& share) {
+    return QStringLiteral("%1:%2").arg(share.server).arg(share.serverPort());
+}
+
+// Asking a mount whose server is gone can block for minutes. Qt waits for its own thread pool when the application
+// quits, so these questions get a pool that nothing waits for.
+QThreadPool* diskUsagePool() {
+    static auto* const pool = new QThreadPool;
+    return pool;
 }
 
 QString extractDialectFromOptions(const QStringList& opts) {
@@ -232,7 +241,7 @@ void MountMonitor::requestDiskUsageAsync(const QString& mountPoint) {
     }
     m_pendingUsagePaths.insert(mountPoint);
     QPointer<MountMonitor> self(this);
-    QThreadPool::globalInstance()->start([self, mountPoint] {
+    diskUsagePool()->start([self, mountPoint] {
         quint64 total = 0;
         quint64 used = 0;
         const bool ok = queryDiskUsage(mountPoint, total, used);
@@ -261,8 +270,9 @@ void MountMonitor::requestDiskUsageAsync(const QString& mountPoint) {
     });
 }
 
-void MountMonitor::probeServerPort445(const QString& server) {
-    if (!m_config.probeReachability || server.isEmpty() || m_activeProbes.contains(server)) {
+void MountMonitor::probeServer(const Share& share) {
+    const QString server = serverKey(share);
+    if (!m_config.probeReachability || share.server.isEmpty() || m_activeProbes.contains(server)) {
         return;
     }
 
@@ -298,7 +308,7 @@ void MountMonitor::probeServerPort445(const QString& server) {
     connect(timer, &QTimer::timeout, this, [finishProbe] { finishProbe(false, QString()); });
 
     timer->start();
-    socket->connectToHost(server, kSmbPort);
+    socket->connectToHost(share.server, share.serverPort());
 }
 
 void MountMonitor::refresh() {
@@ -325,6 +335,7 @@ void MountMonitor::refresh() {
         ShareEntry entry;
         entry.share = share;
         entry.managed = true;
+        const QString server = serverKey(share);
 
         const QString normPath = SettingsStore::normalizeMountBase(share.mountPoint);
         managedMountPoints.insert(normPath);
@@ -359,15 +370,16 @@ void MountMonitor::refresh() {
                    (!mountState.result.isEmpty() && mountState.result != QLatin1StringView("success"))) {
             entry.lastAttempt = mountState.stateChangeTime;
             entry.rawError = mountState.result;
-            if (m_reachabilityCache.contains(share.server) && !m_reachabilityCache.value(share.server)) {
+            if (!m_reachabilityCache.value(server, true)) {
                 entry.status = ShareStatus::Unreachable;
-                entry.errorSummary = i18n("Server is offline or port 445 is unreachable");
+                entry.errorSummary =
+                    i18n("Server is offline or port %1 is unreachable", QString::number(share.serverPort()));
             } else {
                 entry.status = ShareStatus::Failed;
                 entry.errorSummary = i18n("Mount unit failed (%1)",
                                           mountState.result.isEmpty() ? QStringLiteral("failed") : mountState.result);
             }
-            probeServerPort445(share.server);
+            probeServer(share);
         } else if (automountState.activeState == QLatin1StringView("active") || isAutofsArmed) {
             entry.status = ShareStatus::Ready;
             entry.statusDetail = i18n("Mounts when you open it — NAS can sleep");
@@ -376,12 +388,14 @@ void MountMonitor::refresh() {
             entry.statusDetail = i18n("Not mounted");
         }
 
-        if (m_reachabilityCache.contains(share.server)) {
-            entry.reachable = m_reachabilityCache.value(share.server);
+        if (isLiveCifs) {
+            // It answers, whatever the last test said
+            m_reachabilityCache.insert(server, true);
         }
-        if (m_resolvedAddressCache.contains(share.server)) {
-            entry.resolvedAddress = m_resolvedAddressCache.value(share.server);
+        if (m_reachabilityCache.contains(server)) {
+            entry.reachable = m_reachabilityCache.value(server);
         }
+        entry.resolvedAddress = m_resolvedAddressCache.value(server);
 
         entries.push_back(entry);
     }
@@ -478,7 +492,7 @@ void MountMonitor::refresh() {
 
     m_entries = entries;
 
-    const bool hasPolkitRule = QFileInfo::exists(m_config.polkitRulePath);
+    const bool hasPolkitRule = QFileInfo::exists(m_config.passwordlessMarkerPath);
     if (m_passwordlessRulePresent != hasPolkitRule) {
         m_passwordlessRulePresent = hasPolkitRule;
         Q_EMIT passwordlessRuleChanged(m_passwordlessRulePresent);

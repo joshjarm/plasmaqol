@@ -16,99 +16,23 @@
 #include <KConfigGroup>
 #include <KLocalizedString>
 
+#include "FileUtils.h"
+#include "KWinRules.h"
+
 namespace PlasmaQoL {
 
 namespace {
-
-bool isValidRuleId(const QString& ruleId) {
-    // KConfig keeps its own data in groups such as [$Version].
-    if (ruleId.isEmpty() || ruleId == QLatin1StringView("General") || ruleId.startsWith(QLatin1Char('$'))) {
-        return false;
-    }
-    return std::ranges::all_of(ruleId, [](const QChar ch) {
-        return ch != QLatin1Char('[') && ch != QLatin1Char(']') && ch != QLatin1Char('\n') && ch != QLatin1Char('\r') &&
-               ch != QLatin1Char(',');
-    });
-}
 
 int clampMatchType(int value) {
     return std::clamp(value, 0, 3);
 }
 
 int clampRuleMode(int value) {
-    return std::clamp(value, 0, 5);
+    return std::clamp(value, static_cast<int>(Unused), static_cast<int>(ForceTemporarily));
 }
 
 int clampOpacity(int value) {
     return std::clamp(value, 10, 100);
-}
-
-QStringList validUniqueIds(const QStringList& ids) {
-    QStringList unique;
-    unique.reserve(ids.size());
-    for (const QString& raw : ids) {
-        const QString trimmed = raw.trimmed();
-        if (isValidRuleId(trimmed) && !unique.contains(trimmed)) {
-            unique.append(trimmed);
-        }
-    }
-    return unique;
-}
-
-// Plasma 6.8 replaced the rules= list with Order=, and noborder with decorationpolicy. It still migrates files that
-// have a rules= list, and deletes every rule missing from that list while doing so.
-bool usesOrderList(const KConfig& cfg) {
-    const KConfigGroup general = cfg.group(QStringLiteral("General"));
-    if (!validUniqueIds(general.readEntry(QStringLiteral("rules"), QStringList{})).isEmpty()) {
-        return false;
-    }
-    if (general.hasKey(QStringLiteral("Order"))) {
-        return true;
-    }
-    return std::ranges::any_of(cfg.groupList(), [&cfg](const QString& id) {
-        return isValidRuleId(id) && cfg.group(id).hasKey(QStringLiteral("decorationpolicyrule"));
-    });
-}
-
-QStringList readActiveRuleIds(const KConfig& cfg) {
-    const KConfigGroup general = cfg.group(QStringLiteral("General"));
-    if (usesOrderList(cfg)) {
-        // Entries without a group here are rules from the system-wide file, so they stay in the list.
-        QStringList ids = validUniqueIds(general.readEntry(QStringLiteral("Order"), QStringList{}));
-        // KWin also applies rules missing from the list, and puts them first.
-        const QStringList groups = cfg.groupList();
-        for (const QString& id : groups) {
-            if (isValidRuleId(id) && !ids.contains(id)) {
-                ids.prepend(id);
-            }
-        }
-        return ids;
-    }
-
-    QStringList ids = validUniqueIds(general.readEntry(QStringLiteral("rules"), QStringList{}));
-
-    // Fallback for legacy Plasma 5 numeric kwinrulesrc files where only count= is set.
-    if (ids.isEmpty()) {
-        const int count = general.readEntry(QStringLiteral("count"), 0);
-        for (int i = 1; i <= count; ++i) {
-            const QString numId = QString::number(i);
-            if (cfg.hasGroup(numId)) {
-                ids.append(numId);
-            }
-        }
-    }
-    return ids;
-}
-
-void writeActiveRuleIds(KConfig& cfg, const QStringList& ids, bool orderList) {
-    KConfigGroup general = cfg.group(QStringLiteral("General"));
-    if (orderList) {
-        // Leave rules= and count= alone: empty values there hide the ones in the system-wide file.
-        general.writeEntry(QStringLiteral("Order"), ids);
-        return;
-    }
-    general.writeEntry(QStringLiteral("rules"), ids);
-    general.writeEntry(QStringLiteral("count"), static_cast<int>(ids.size()));
 }
 
 bool isPolicy(const QString& policy, QLatin1StringView name) {
@@ -129,14 +53,21 @@ void readBorderRule(const KConfigGroup& grp, TitleBarRule& rule) {
     }
 }
 
-QString applyModeTag(int mode) {
-    if (mode == 1) {
-        return i18n("Initially");
-    }
-    if (mode == 2) {
+QString modeName(int mode) {
+    switch (mode) {
+    case DoNotAffect:
+        return i18n("Do not affect");
+    case Force:
         return i18n("Force");
+    case ApplyInitially:
+        return i18n("Initially");
+    case Remember:
+        return i18n("Remember");
+    case ApplyNow:
+        return i18n("Apply now");
+    default:
+        return i18n("Force temporarily");
     }
-    return i18n("Custom");
 }
 
 void writeOptionalBoolRule(KConfigGroup& grp, const char* valueKey, const char* ruleKey, int ruleMode, bool value) {
@@ -198,7 +129,7 @@ bool TitleBarRule::isTitleBarRelated() const {
 }
 
 QString TitleBarRule::matchLabel() const {
-    auto modeName = [](int mode) -> QString {
+    auto matchName = [](int mode) -> QString {
         switch (mode) {
         case 1:
             return i18n("Exact");
@@ -213,10 +144,10 @@ QString TitleBarRule::matchLabel() const {
 
     QStringList parts;
     if (wmClassMatch > 0 && !wmClass.isEmpty()) {
-        parts.append(i18n("Class (%1): %2", modeName(wmClassMatch), wmClass));
+        parts.append(i18n("Class (%1): %2", matchName(wmClassMatch), wmClass));
     }
     if (titleMatch > 0 && !title.isEmpty()) {
-        parts.append(i18n("Title (%1): %2", modeName(titleMatch), title));
+        parts.append(i18n("Title (%1): %2", matchName(titleMatch), title));
     }
     if (parts.isEmpty()) {
         return i18n("Matches all windows");
@@ -227,31 +158,31 @@ QString TitleBarRule::matchLabel() const {
 QString TitleBarRule::summaryLine() const {
     QStringList effects;
     if (noBorderRule > 0) {
-        effects.append(noBorder ? i18n("Hide title bar (%1)", applyModeTag(noBorderRule))
-                                : i18n("Force title bar (%1)", applyModeTag(noBorderRule)));
+        effects.append(noBorder ? i18n("Hide title bar (%1)", modeName(noBorderRule))
+                                : i18n("Force title bar (%1)", modeName(noBorderRule)));
     }
-    if (decoColorRule > 0 && !decoColor.isEmpty()) {
+    if (decoColorRule > DoNotAffect && !decoColor.isEmpty()) {
         effects.append(i18n("Theme: %1", decoColor));
     }
-    if (aboveRule > 0) {
+    if (aboveRule > DoNotAffect) {
         effects.append(above ? i18n("Keep above") : i18n("Normal stacking"));
     }
-    if (skipTaskbarRule > 0) {
+    if (skipTaskbarRule > DoNotAffect) {
         effects.append(skipTaskbar ? i18n("Skip taskbar") : i18n("Show in taskbar"));
     }
-    if (opacityActiveRule > 0) {
+    if (opacityActiveRule > DoNotAffect) {
         effects.append(i18n("Active %1%", opacityActive));
     }
-    if (opacityInactiveRule > 0) {
+    if (opacityInactiveRule > DoNotAffect) {
         effects.append(i18n("Inactive %1%", opacityInactive));
     }
-    if (blockCompositingRule > 0) {
+    if (blockCompositingRule > DoNotAffect) {
         effects.append(blockCompositing ? i18n("Block compositing (low-latency)") : i18n("Keep compositing"));
     }
-    if (fullscreenRule > 0) {
+    if (fullscreenRule > DoNotAffect) {
         effects.append(fullscreen ? i18n("Launch fullscreen") : i18n("Prevent fullscreen"));
     }
-    if (maximizeRule > 0) {
+    if (maximizeRule > DoNotAffect) {
         effects.append(maximize ? i18n("Launch maximized") : i18n("Prevent maximize"));
     }
     if (effects.isEmpty()) {
@@ -298,7 +229,7 @@ QVector<TitleBarRule> TitleBarConfigIO::readRules(const QString& kwinRulesPath) 
     out.reserve(ids.size());
 
     for (const QString& id : ids) {
-        if (!cfg.hasGroup(id)) {
+        if (!cfg.hasGroup(id) || id.startsWith(kActivityRulePrefix)) {
             continue;
         }
         const KConfigGroup grp = cfg.group(id);
@@ -310,7 +241,8 @@ QVector<TitleBarRule> TitleBarConfigIO::readRules(const QString& kwinRulesPath) 
         rule.wmClassComplete = grp.readEntry(QStringLiteral("wmclasscomplete"), false);
         rule.title = grp.readEntry(QStringLiteral("title"), QString()).trimmed();
         rule.titleMatch = clampMatchType(grp.readEntry(QStringLiteral("titlematch"), 0));
-        rule.windowTypes = grp.readEntry(QStringLiteral("types"), 1);
+        // NET::AllTypesMask, as unsigned number
+        rule.windowTypes = static_cast<int>(grp.readEntry(QStringLiteral("types"), static_cast<uint>(kAllWindowTypes)));
 
         readBorderRule(grp, rule);
 
@@ -405,7 +337,11 @@ bool TitleBarConfigIO::upsertRule(const QString& kwinRulesPath, const TitleBarRu
         grp.deleteEntry(QStringLiteral("titlematch"));
     }
 
-    grp.writeEntry(QStringLiteral("types"), rule.windowTypes > 0 ? rule.windowTypes : 1);
+    if (rule.windowTypes > 0) {
+        grp.writeEntry(QStringLiteral("types"), rule.windowTypes);
+    } else {
+        grp.deleteEntry(QStringLiteral("types"));
+    }
 
     writeBorderRule(grp, rule, orderList);
     writeOptionalStringRule(grp, "decocolor", "decocolorrule", rule.decoColorRule, rule.decoColor);
@@ -418,16 +354,34 @@ bool TitleBarConfigIO::upsertRule(const QString& kwinRulesPath, const TitleBarRu
     writeOptionalBoolRule(grp, "blockcompositing", "blockcompositingrule", rule.blockCompositingRule,
                           rule.blockCompositing);
     writeOptionalBoolRule(grp, "fullscreen", "fullscreenrule", rule.fullscreenRule, rule.fullscreen);
-    writeOptionalBoolRule(grp, "maximizehoriz", "maximizehorizrule", rule.maximizeRule, rule.maximize);
-    writeOptionalBoolRule(grp, "maximizevert", "maximizevertrule", rule.maximizeRule, rule.maximize);
+    // A rule made in System Settings can treat the two directions differently.
+    if (rule.maximizeRule != grp.readEntry("maximizehorizrule", 0) ||
+        rule.maximize != grp.readEntry("maximizehoriz", false)) {
+        writeOptionalBoolRule(grp, "maximizehoriz", "maximizehorizrule", rule.maximizeRule, rule.maximize);
+        writeOptionalBoolRule(grp, "maximizevert", "maximizevertrule", rule.maximizeRule, rule.maximize);
+    }
 
-    if (!cfg.sync()) {
+    return saveSettings(cfg, errorOut);
+}
+
+bool TitleBarConfigIO::copyRule(const QString& kwinRulesPath, const QString& fromId, const QString& newId,
+                                const QString& description, QString* errorOut) {
+    KConfig cfg(kwinRulesPath, KConfig::SimpleConfig);
+    if (!isValidRuleId(fromId) || !isValidRuleId(newId) || !cfg.hasGroup(fromId)) {
         if (errorOut != nullptr) {
-            *errorOut = i18n("Could not save %1.", kwinRulesPath);
+            *errorOut = i18n("Window rule not found.");
         }
         return false;
     }
-    return true;
+    const bool orderList = usesOrderList(cfg);
+    QStringList ids = readActiveRuleIds(cfg);
+    ids.append(newId);
+    writeActiveRuleIds(cfg, ids, orderList);
+
+    KConfigGroup copy = cfg.group(newId);
+    cfg.group(fromId).copyTo(&copy);
+    copy.writeEntry(QStringLiteral("Description"), description);
+    return saveSettings(cfg, errorOut);
 }
 
 bool TitleBarConfigIO::deleteRule(const QString& kwinRulesPath, const QString& ruleId, QString* errorOut) {
@@ -456,13 +410,7 @@ bool TitleBarConfigIO::deleteRule(const QString& kwinRulesPath, const QString& r
 
     writeActiveRuleIds(cfg, ids, orderList);
 
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not update %1.", kwinRulesPath);
-        }
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 GlobalTitleBarSettings TitleBarConfigIO::readGlobalSettings(const QString& kwinRcPath, const QString& breezeRcPath) {
@@ -518,10 +466,7 @@ bool TitleBarConfigIO::writeGlobalSettings(const QString& kwinRcPath, const QStr
     decoGrp.writeEntry(QStringLiteral("BorderSize"), sanitizeBorderSize(settings.borderSize));
     decoGrp.writeEntry(QStringLiteral("BorderSizeAuto"), settings.borderSizeAuto);
 
-    if (!kwinCfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not save %1.", kwinRcPath);
-        }
+    if (!saveSettings(kwinCfg, errorOut)) {
         return false;
     }
 
@@ -532,14 +477,7 @@ bool TitleBarConfigIO::writeGlobalSettings(const QString& kwinRcPath, const QStr
     windecoGrp.writeEntry(QStringLiteral("DrawBorderOnMaximizedWindows"), settings.drawBorderOnMaximized);
     windecoGrp.writeEntry(QStringLiteral("DrawBackgroundGradient"), settings.drawBackgroundGradient);
 
-    if (!breezeCfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not save %1.", breezeRcPath);
-        }
-        return false;
-    }
-
-    return true;
+    return saveSettings(breezeCfg, errorOut);
 }
 
 QStringList TitleBarConfigIO::discoverColorSchemes(const QStringList& searchDirs) {
@@ -574,6 +512,69 @@ QStringList TitleBarConfigIO::discoverColorSchemes(const QStringList& searchDirs
     return sorted;
 }
 
+QJsonObject TitleBarConfigIO::toJson(const TitleBarRule& rule) {
+    QJsonObject obj;
+    obj.insert(QStringLiteral("id"), rule.id);
+    obj.insert(QStringLiteral("description"), rule.description);
+    obj.insert(QStringLiteral("wmClass"), rule.wmClass);
+    obj.insert(QStringLiteral("wmClassMatch"), clampMatchType(rule.wmClassMatch));
+    obj.insert(QStringLiteral("wmClassComplete"), rule.wmClassComplete);
+    obj.insert(QStringLiteral("title"), rule.title);
+    obj.insert(QStringLiteral("titleMatch"), clampMatchType(rule.titleMatch));
+    obj.insert(QStringLiteral("windowTypes"), rule.windowTypes);
+    obj.insert(QStringLiteral("noBorderRule"), clampRuleMode(rule.noBorderRule));
+    obj.insert(QStringLiteral("noBorder"), rule.noBorder);
+    obj.insert(QStringLiteral("decoColorRule"), clampRuleMode(rule.decoColorRule));
+    obj.insert(QStringLiteral("decoColor"), rule.decoColor);
+    obj.insert(QStringLiteral("aboveRule"), clampRuleMode(rule.aboveRule));
+    obj.insert(QStringLiteral("above"), rule.above);
+    obj.insert(QStringLiteral("skipTaskbarRule"), clampRuleMode(rule.skipTaskbarRule));
+    obj.insert(QStringLiteral("skipTaskbar"), rule.skipTaskbar);
+    obj.insert(QStringLiteral("opacityActiveRule"), clampRuleMode(rule.opacityActiveRule));
+    obj.insert(QStringLiteral("opacityActive"), clampOpacity(rule.opacityActive));
+    obj.insert(QStringLiteral("opacityInactiveRule"), clampRuleMode(rule.opacityInactiveRule));
+    obj.insert(QStringLiteral("opacityInactive"), clampOpacity(rule.opacityInactive));
+    obj.insert(QStringLiteral("blockCompositingRule"), clampRuleMode(rule.blockCompositingRule));
+    obj.insert(QStringLiteral("blockCompositing"), rule.blockCompositing);
+    obj.insert(QStringLiteral("fullscreenRule"), clampRuleMode(rule.fullscreenRule));
+    obj.insert(QStringLiteral("fullscreen"), rule.fullscreen);
+    obj.insert(QStringLiteral("maximizeRule"), clampRuleMode(rule.maximizeRule));
+    obj.insert(QStringLiteral("maximize"), rule.maximize);
+    return obj;
+}
+
+TitleBarRule TitleBarConfigIO::fromJson(const QJsonObject& obj) {
+    TitleBarRule rule;
+    rule.id = obj.value(QStringLiteral("id")).toString().trimmed();
+    rule.description = obj.value(QStringLiteral("description")).toString().trimmed();
+    rule.wmClass = obj.value(QStringLiteral("wmClass")).toString().trimmed();
+    rule.wmClassMatch = clampMatchType(obj.value(QStringLiteral("wmClassMatch")).toInt(1));
+    rule.wmClassComplete = obj.value(QStringLiteral("wmClassComplete")).toBool(false);
+    rule.title = obj.value(QStringLiteral("title")).toString().trimmed();
+    rule.titleMatch = clampMatchType(obj.value(QStringLiteral("titleMatch")).toInt(0));
+    rule.windowTypes = obj.value(QStringLiteral("windowTypes")).toInt(1);
+
+    rule.noBorderRule = clampRuleMode(obj.value(QStringLiteral("noBorderRule")).toInt(0));
+    rule.noBorder = obj.value(QStringLiteral("noBorder")).toBool(false);
+    rule.decoColorRule = clampRuleMode(obj.value(QStringLiteral("decoColorRule")).toInt(0));
+    rule.decoColor = obj.value(QStringLiteral("decoColor")).toString().trimmed();
+    rule.aboveRule = clampRuleMode(obj.value(QStringLiteral("aboveRule")).toInt(0));
+    rule.above = obj.value(QStringLiteral("above")).toBool(false);
+    rule.skipTaskbarRule = clampRuleMode(obj.value(QStringLiteral("skipTaskbarRule")).toInt(0));
+    rule.skipTaskbar = obj.value(QStringLiteral("skipTaskbar")).toBool(false);
+    rule.opacityActiveRule = clampRuleMode(obj.value(QStringLiteral("opacityActiveRule")).toInt(0));
+    rule.opacityActive = clampOpacity(obj.value(QStringLiteral("opacityActive")).toInt(100));
+    rule.opacityInactiveRule = clampRuleMode(obj.value(QStringLiteral("opacityInactiveRule")).toInt(0));
+    rule.opacityInactive = clampOpacity(obj.value(QStringLiteral("opacityInactive")).toInt(100));
+    rule.blockCompositingRule = clampRuleMode(obj.value(QStringLiteral("blockCompositingRule")).toInt(0));
+    rule.blockCompositing = obj.value(QStringLiteral("blockCompositing")).toBool(false);
+    rule.fullscreenRule = clampRuleMode(obj.value(QStringLiteral("fullscreenRule")).toInt(0));
+    rule.fullscreen = obj.value(QStringLiteral("fullscreen")).toBool(false);
+    rule.maximizeRule = clampRuleMode(obj.value(QStringLiteral("maximizeRule")).toInt(0));
+    rule.maximize = obj.value(QStringLiteral("maximize")).toBool(false);
+    return rule;
+}
+
 QByteArray TitleBarConfigIO::exportToJson(const GlobalTitleBarSettings& globalSettings,
                                           const QVector<TitleBarRule>& rules) {
     QJsonObject globalObj;
@@ -587,34 +588,7 @@ QByteArray TitleBarConfigIO::exportToJson(const GlobalTitleBarSettings& globalSe
 
     QJsonArray rulesArr;
     for (const TitleBarRule& rule : rules) {
-        QJsonObject obj;
-        obj.insert(QStringLiteral("id"), rule.id);
-        obj.insert(QStringLiteral("description"), rule.description);
-        obj.insert(QStringLiteral("wmClass"), rule.wmClass);
-        obj.insert(QStringLiteral("wmClassMatch"), clampMatchType(rule.wmClassMatch));
-        obj.insert(QStringLiteral("wmClassComplete"), rule.wmClassComplete);
-        obj.insert(QStringLiteral("title"), rule.title);
-        obj.insert(QStringLiteral("titleMatch"), clampMatchType(rule.titleMatch));
-        obj.insert(QStringLiteral("windowTypes"), rule.windowTypes);
-        obj.insert(QStringLiteral("noBorderRule"), clampRuleMode(rule.noBorderRule));
-        obj.insert(QStringLiteral("noBorder"), rule.noBorder);
-        obj.insert(QStringLiteral("decoColorRule"), clampRuleMode(rule.decoColorRule));
-        obj.insert(QStringLiteral("decoColor"), rule.decoColor);
-        obj.insert(QStringLiteral("aboveRule"), clampRuleMode(rule.aboveRule));
-        obj.insert(QStringLiteral("above"), rule.above);
-        obj.insert(QStringLiteral("skipTaskbarRule"), clampRuleMode(rule.skipTaskbarRule));
-        obj.insert(QStringLiteral("skipTaskbar"), rule.skipTaskbar);
-        obj.insert(QStringLiteral("opacityActiveRule"), clampRuleMode(rule.opacityActiveRule));
-        obj.insert(QStringLiteral("opacityActive"), clampOpacity(rule.opacityActive));
-        obj.insert(QStringLiteral("opacityInactiveRule"), clampRuleMode(rule.opacityInactiveRule));
-        obj.insert(QStringLiteral("opacityInactive"), clampOpacity(rule.opacityInactive));
-        obj.insert(QStringLiteral("blockCompositingRule"), clampRuleMode(rule.blockCompositingRule));
-        obj.insert(QStringLiteral("blockCompositing"), rule.blockCompositing);
-        obj.insert(QStringLiteral("fullscreenRule"), clampRuleMode(rule.fullscreenRule));
-        obj.insert(QStringLiteral("fullscreen"), rule.fullscreen);
-        obj.insert(QStringLiteral("maximizeRule"), clampRuleMode(rule.maximizeRule));
-        obj.insert(QStringLiteral("maximize"), rule.maximize);
-        rulesArr.append(obj);
+        rulesArr.append(toJson(rule));
     }
 
     QJsonObject root;
@@ -663,35 +637,7 @@ TitleBarImportResult TitleBarConfigIO::parseImportJson(const QByteArray& jsonByt
             continue;
         }
         const QJsonObject obj = val.toObject();
-        TitleBarRule rule;
-        rule.id = obj.value(QStringLiteral("id")).toString().trimmed();
-        rule.description = obj.value(QStringLiteral("description")).toString().trimmed();
-        rule.wmClass = obj.value(QStringLiteral("wmClass")).toString().trimmed();
-        rule.wmClassMatch = clampMatchType(obj.value(QStringLiteral("wmClassMatch")).toInt(1));
-        rule.wmClassComplete = obj.value(QStringLiteral("wmClassComplete")).toBool(false);
-        rule.title = obj.value(QStringLiteral("title")).toString().trimmed();
-        rule.titleMatch = clampMatchType(obj.value(QStringLiteral("titleMatch")).toInt(0));
-        rule.windowTypes = obj.value(QStringLiteral("windowTypes")).toInt(1);
-
-        rule.noBorderRule = clampRuleMode(obj.value(QStringLiteral("noBorderRule")).toInt(0));
-        rule.noBorder = obj.value(QStringLiteral("noBorder")).toBool(false);
-        rule.decoColorRule = clampRuleMode(obj.value(QStringLiteral("decoColorRule")).toInt(0));
-        rule.decoColor = obj.value(QStringLiteral("decoColor")).toString().trimmed();
-        rule.aboveRule = clampRuleMode(obj.value(QStringLiteral("aboveRule")).toInt(0));
-        rule.above = obj.value(QStringLiteral("above")).toBool(false);
-        rule.skipTaskbarRule = clampRuleMode(obj.value(QStringLiteral("skipTaskbarRule")).toInt(0));
-        rule.skipTaskbar = obj.value(QStringLiteral("skipTaskbar")).toBool(false);
-        rule.opacityActiveRule = clampRuleMode(obj.value(QStringLiteral("opacityActiveRule")).toInt(0));
-        rule.opacityActive = clampOpacity(obj.value(QStringLiteral("opacityActive")).toInt(100));
-        rule.opacityInactiveRule = clampRuleMode(obj.value(QStringLiteral("opacityInactiveRule")).toInt(0));
-        rule.opacityInactive = clampOpacity(obj.value(QStringLiteral("opacityInactive")).toInt(100));
-        rule.blockCompositingRule = clampRuleMode(obj.value(QStringLiteral("blockCompositingRule")).toInt(0));
-        rule.blockCompositing = obj.value(QStringLiteral("blockCompositing")).toBool(false);
-        rule.fullscreenRule = clampRuleMode(obj.value(QStringLiteral("fullscreenRule")).toInt(0));
-        rule.fullscreen = obj.value(QStringLiteral("fullscreen")).toBool(false);
-        rule.maximizeRule = clampRuleMode(obj.value(QStringLiteral("maximizeRule")).toInt(0));
-        rule.maximize = obj.value(QStringLiteral("maximize")).toBool(false);
-
+        TitleBarRule rule = fromJson(obj);
         if (!isValidRuleId(rule.id) || rule.description.isEmpty()) {
             continue;
         }

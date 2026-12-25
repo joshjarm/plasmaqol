@@ -21,7 +21,6 @@ namespace PlasmaQoL {
 
 namespace {
 constexpr quint16 kWolPort = 9;
-constexpr quint16 kSmbPort = 445;
 constexpr int kPollIntervalMs = 2000;
 constexpr int kConnectAttemptTimeoutMs = 1500;
 } // namespace
@@ -103,7 +102,7 @@ WolSendResult WakeOnLan::sendMagicPacket(const QString& macAddress) {
     return res;
 }
 
-void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, const QString& macAddress,
+void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, quint16 port, const QString& macAddress,
                                  int timeoutSec) {
     const WolSendResult sendRes = sendMagicPacket(macAddress);
     if (!sendRes.ok) {
@@ -119,7 +118,7 @@ void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, 
     auto* pollTimer = new QTimer(this);
     pollTimer->setInterval(kPollIntervalMs);
 
-    auto probeOnce = [this, shareId, server, mac = sendRes.normalizedMac, clampedTimeoutMs, elapsed, finished,
+    auto probeOnce = [this, shareId, server, port, mac = sendRes.normalizedMac, clampedTimeoutMs, elapsed, finished,
                       pollTimer] {
         if (*finished) {
             return;
@@ -129,7 +128,7 @@ void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, 
         attemptTimer->setSingleShot(true);
         attemptTimer->setInterval(kConnectAttemptTimeoutMs);
 
-        auto onAttemptDone = [this, shareId, server, mac, clampedTimeoutMs, elapsed, finished, pollTimer, sock,
+        auto onAttemptDone = [this, shareId, server, port, mac, clampedTimeoutMs, elapsed, finished, pollTimer, sock,
                               attemptTimer](bool connected) {
             attemptTimer->stop();
             sock->abort();
@@ -141,17 +140,16 @@ void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, 
                 *finished = true;
                 pollTimer->stop();
                 pollTimer->deleteLater();
-                Q_EMIT wakeFinished(shareId, true, i18n("%1 is awake and accepting SMB connections.", server));
+                Q_EMIT wakeFinished(shareId, true, i18n("%1 is awake and accepting connections.", server));
                 return;
             }
             if (elapsed->elapsed() >= clampedTimeoutMs) {
                 *finished = true;
                 pollTimer->stop();
                 pollTimer->deleteLater();
-                Q_EMIT wakeFinished(
-                    shareId, false,
-                    i18n("Sent Wake-on-LAN to %1, but %2 did not respond on port 445 within %3 seconds.", mac, server,
-                         clampedTimeoutMs / 1000));
+                Q_EMIT wakeFinished(shareId, false,
+                                    i18n("Sent Wake-on-LAN to %1, but %2 did not respond on port %3 within %4 seconds.",
+                                         mac, server, QString::number(port), clampedTimeoutMs / 1000));
             }
         };
 
@@ -161,7 +159,7 @@ void WakeOnLan::wakeAndWaitAsync(const QString& shareId, const QString& server, 
         connect(attemptTimer, &QTimer::timeout, pollTimer, [onAttemptDone] { onAttemptDone(false); });
 
         attemptTimer->start();
-        sock->connectToHost(server, kSmbPort);
+        sock->connectToHost(server, port);
     };
 
     connect(pollTimer, &QTimer::timeout, this, probeOnce);

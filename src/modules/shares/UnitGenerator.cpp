@@ -23,21 +23,22 @@ bool containsControlChars(const QString& value) {
 
 const QSet<QString>& allowedExtraOptionKeys() {
     static const QSet<QString> kAllowed = {
-        QStringLiteral("actimeo"),      QStringLiteral("acdirmax"),      QStringLiteral("acregmax"),
-        QStringLiteral("bsize"),        QStringLiteral("closetimeo"),    QStringLiteral("cifsacl"),
-        QStringLiteral("dynperm"),      QStringLiteral("echo_interval"), QStringLiteral("forcegid"),
-        QStringLiteral("forceuid"),     QStringLiteral("fsc"),           QStringLiteral("handlecache"),
-        QStringLiteral("hard"),         QStringLiteral("idsfromsid"),    QStringLiteral("mapchars"),
-        QStringLiteral("mfsymlinks"),   QStringLiteral("multichannel"),  QStringLiteral("max_channels"),
-        QStringLiteral("netbiosname"),  QStringLiteral("noautotune"),    QStringLiteral("nobrl"),
-        QStringLiteral("nocase"),       QStringLiteral("nohandlecache"), QStringLiteral("nolease"),
-        QStringLiteral("nolock"),       QStringLiteral("nomapchars"),    QStringLiteral("noperm"),
-        QStringLiteral("noposix"),      QStringLiteral("noserverino"),   QStringLiteral("nosharesock"),
-        QStringLiteral("nostrictsync"), QStringLiteral("nouser_xattr"),  QStringLiteral("port"),
-        QStringLiteral("posix"),        QStringLiteral("rsize"),         QStringLiteral("sec"),
-        QStringLiteral("serverino"),    QStringLiteral("sfu"),           QStringLiteral("sign"),
-        QStringLiteral("soft"),         QStringLiteral("strictsync"),    QStringLiteral("unix"),
-        QStringLiteral("wsize"),
+        QStringLiteral("actimeo"),       QStringLiteral("acdirmax"),      QStringLiteral("acregmax"),
+        QStringLiteral("bsize"),         QStringLiteral("closetimeo"),    QStringLiteral("cifsacl"),
+        QStringLiteral("dynperm"),       QStringLiteral("echo_interval"), QStringLiteral("forcegid"),
+        QStringLiteral("forceuid"),      QStringLiteral("fsc"),           QStringLiteral("handlecache"),
+        QStringLiteral("hard"),          QStringLiteral("idsfromsid"),    QStringLiteral("mapchars"),
+        QStringLiteral("mfsymlinks"),    QStringLiteral("multichannel"),  QStringLiteral("max_channels"),
+        QStringLiteral("netbiosname"),   QStringLiteral("noautotune"),    QStringLiteral("nobrl"),
+        QStringLiteral("noatime"),       QStringLiteral("nodev"),         QStringLiteral("noexec"),
+        QStringLiteral("nosuid"),        QStringLiteral("relatime"),      QStringLiteral("nocase"),
+        QStringLiteral("nohandlecache"), QStringLiteral("nolease"),       QStringLiteral("nolock"),
+        QStringLiteral("nomapchars"),    QStringLiteral("noperm"),        QStringLiteral("noposix"),
+        QStringLiteral("noserverino"),   QStringLiteral("nosharesock"),   QStringLiteral("nostrictsync"),
+        QStringLiteral("nouser_xattr"),  QStringLiteral("port"),          QStringLiteral("posix"),
+        QStringLiteral("rsize"),         QStringLiteral("sec"),           QStringLiteral("serverino"),
+        QStringLiteral("sfu"),           QStringLiteral("sign"),          QStringLiteral("soft"),
+        QStringLiteral("strictsync"),    QStringLiteral("unix"),          QStringLiteral("wsize"),
     };
     return kAllowed;
 }
@@ -59,7 +60,7 @@ bool UnitGenerator::isValidExtraOption(const QString& option) {
         return false;
     }
     if (eqIdx >= 0) {
-        static const QRegularExpression kValPattern(QStringLiteral("^[A-Za-z0-9_.:+-]{1,64}$"));
+        static const QRegularExpression kValPattern(QStringLiteral("^[A-Za-z0-9_.:+-]{1,64}\\z"));
         return kValPattern.match(val).hasMatch();
     }
     return true;
@@ -68,7 +69,7 @@ bool UnitGenerator::isValidExtraOption(const QString& option) {
 ShareValidationResult UnitGenerator::validateShare(const Share& share) {
     ShareValidationResult res;
 
-    static const QRegularExpression kIdPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"));
+    static const QRegularExpression kIdPattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\z"));
     if (!kIdPattern.match(share.id).hasMatch()) {
         res.errors.append(i18n("Share ID is invalid."));
     }
@@ -78,19 +79,31 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
         res.errors.append(i18n("Display name cannot be empty or contain control characters."));
     }
 
-    if (share.server.trimmed().isEmpty() || containsControlChars(share.server) ||
-        share.server.contains(QLatin1Char('/')) || share.server.contains(QLatin1Char('\\')) ||
-        share.server.contains(QLatin1Char(' '))) {
+    // A leading "-" would let mount tools read the address as an option.
+    if (share.server.trimmed().isEmpty() || share.server.size() > 255 || share.server.startsWith(QLatin1Char('-')) ||
+        containsControlChars(share.server) || share.server.contains(QLatin1Char('/')) ||
+        share.server.contains(QLatin1Char('\\')) || share.server.contains(QLatin1Char(' '))) {
         res.errors.append(i18n("Server address must be a valid hostname or IP address."));
     }
 
-    if (share.shareName.trimmed().isEmpty() || containsControlChars(share.shareName) ||
+    if (share.shareName.trimmed().isEmpty() || share.shareName.size() > 255 || containsControlChars(share.shareName) ||
         share.shareName.contains(QLatin1StringView("..")) || share.shareName.contains(QLatin1Char('\\'))) {
         res.errors.append(i18n("Share name cannot be empty or contain '..'."));
     }
 
     if (containsControlChars(share.auth.username) || containsControlChars(share.auth.domain)) {
         res.errors.append(i18n("Username and domain cannot contain control characters."));
+    }
+    static const QRegularExpression kSshUser(QStringLiteral(R"(^(?!-)[^\s@:]*\z)"));
+    if (share.protocol == ShareProtocol::Sshfs && !kSshUser.match(share.auth.username.trimmed()).hasMatch()) {
+        res.errors.append(i18n(R"(SSH username cannot start with "-" or contain spaces, "@" or ":".)"));
+    }
+    // ssh would read our file with the password as a private key, and it has no terminal to ask for a password.
+    if (share.protocol == ShareProtocol::Sshfs && share.auth.kind == ShareAuth::Kind::Password &&
+        (share.auth.credentialFile.isEmpty() ||
+         share.auth.credentialFile.startsWith(QLatin1StringView("/etc/plasmaqol/credentials/")))) {
+        res.errors.append(i18n("SSHFS shares cannot sign in with a password. Choose \"Guest\" to sign in with the SSH "
+                               "key of this PC's root user."));
     }
     if (!share.auth.credentialFile.isEmpty() &&
         (!share.auth.credentialFile.startsWith(QLatin1Char('/')) || containsControlChars(share.auth.credentialFile) ||
@@ -126,7 +139,7 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
         res.errors.append(i18n("Unsupported cache mode: %1", share.options.cache));
     }
 
-    static const QRegularExpression kOctal(QStringLiteral("^0?[0-7]{3,4}$"));
+    static const QRegularExpression kOctal(QStringLiteral("^0?[0-7]{3,4}\\z"));
     if (!share.options.fileMode.isEmpty() && !kOctal.match(share.options.fileMode).hasMatch()) {
         res.errors.append(i18n("File mode must be an octal permission such as 0644."));
     }
@@ -162,6 +175,23 @@ ShareValidationResult UnitGenerator::validateShare(const Share& share) {
     return res;
 }
 
+QString UnitGenerator::keptPasswordProblem(const Share& before, const Share& after) {
+    if (after.auth.kind != ShareAuth::Kind::Password) {
+        return {};
+    }
+    if (before.auth.kind != ShareAuth::Kind::Password) {
+        return i18n("Enter the password for %1.", after.auth.username);
+    }
+    // The user name and domain are saved in the same root-only file as the password.
+    if (before.auth.username != after.auth.username || before.auth.domain != after.auth.domain) {
+        return i18n("Enter the password again when you change the username or domain.");
+    }
+    if (before.auth.encryptCredentials != after.auth.encryptCredentials) {
+        return i18n("Enter the password again when you change how it is encrypted.");
+    }
+    return {};
+}
+
 QString UnitGenerator::generateMountUnit(const Share& share) {
     QString out;
     out += QStringLiteral("# /etc/systemd/system/%1\n").arg(share.mountUnitName());
@@ -176,13 +206,7 @@ QString UnitGenerator::generateMountUnit(const Share& share) {
     out += QStringLiteral("[Mount]\n");
     out += QStringLiteral("What=%1\n").arg(systemdEscapeSpecifiers(share.uncPath()));
     out += QStringLiteral("Where=%1\n").arg(systemdEscapeSpecifiers(share.mountPoint));
-    if (share.protocol == ShareProtocol::Nfs) {
-        out += QStringLiteral("Type=nfs4\n");
-    } else if (share.protocol == ShareProtocol::Sshfs) {
-        out += QStringLiteral("Type=fuse.sshfs\n");
-    } else {
-        out += QStringLiteral("Type=cifs\n");
-    }
+    out += QStringLiteral("Type=%1\n").arg(share.fileSystemType());
     if (share.protocol == ShareProtocol::Cifs && share.auth.kind == ShareAuth::Kind::Password &&
         share.auth.encryptCredentials) {
         const QString encPath = share.auth.credentialFile.isEmpty()
@@ -309,7 +333,10 @@ Transaction UnitGenerator::buildCreateOrUpdateTransaction(const QVector<Share>& 
             }
         } else {
             share.auth.credentialFile.clear();
-            if (updateCredentials) {
+            const bool hadPassword = std::ranges::any_of(replacedShares, [&share](const Share& old) {
+                return old.id == share.id && old.auth.kind == ShareAuth::Kind::Password;
+            });
+            if (updateCredentials || hadPassword) {
                 tx.addRemoveCredentials(share.id);
             }
         }

@@ -117,6 +117,7 @@ Controls.Dialog {
     function openForNew() {
         editMode = false
         editingShareId = ""
+        protocol = "cifs"
         step = 0
         serverInput = ""
         serverHost = ""
@@ -152,7 +153,7 @@ Controls.Dialog {
         protocol = shareMap.protocol || "cifs"
         serverHost = shareMap.server || ""
         serverInput = serverHost
-        authKind = shareMap.authKind || "guest"
+        authKind = protocol === "nfs" ? "guest" : (shareMap.authKind || "guest")
         username = shareMap.username || ""
         password = ""
         domain = shareMap.domain || ""
@@ -302,6 +303,11 @@ Controls.Dialog {
                 manualShareName = parsed.shareName
                 selectedShareNames = [parsed.shareName]
             }
+            if (protocol === "nfs") {
+                authKind = "guest" // NFS goes by this PC's address, not by an account
+                step = editMode ? 3 : 2
+                return
+            }
             step = 1
             return
         }
@@ -315,7 +321,7 @@ Controls.Dialog {
             }
             step = 2
             // Auto-enumerate shares if not already fetched by Test connection
-            if (discoveredShares.length === 0 && !controller.probeBusy) {
+            if (protocol === "cifs" && discoveredShares.length === 0 && !controller.probeBusy) {
                 runConnectionTest()
             }
             return
@@ -369,7 +375,12 @@ Controls.Dialog {
     function goBack() {
         errorText = ""
         if (editMode && step === 3) {
-            step = 1
+            step = protocol === "nfs" ? 0 : 1
+            return
+        }
+        if (protocol === "nfs" && step === 2) {
+            step = 0
+            controller.startDiscovery()
             return
         }
         if (step > 0) {
@@ -443,6 +454,7 @@ Controls.Dialog {
                         text: root.editMode
                             ? i18n("Edit Share — %1", root.activeDraft().displayName)
                             : i18n("Add Network Share")
+                        textFormat: Text.PlainText
                         font.weight: Font.DemiBold
                         font.pixelSize: 14
                     }
@@ -775,6 +787,7 @@ Controls.Dialog {
 
                                                 Controls.Label {
                                                     text: displayName
+                                                    textFormat: Text.PlainText
                                                     font.weight: Font.DemiBold
                                                 }
 
@@ -788,6 +801,7 @@ Controls.Dialog {
                                                         if (hint.length > 0 && hint !== "NAS") parts.push(hint)
                                                         return parts.join(" · ")
                                                     }
+                                                    textFormat: Text.PlainText
                                                 }
                                             }
 
@@ -903,6 +917,7 @@ Controls.Dialog {
                             spacing: 2
                             Kirigami.Heading {
                                 text: i18n("Sign in to %1", root.serverHost)
+                                textFormat: Text.PlainText
                                 level: 2
                                 font.weight: Font.DemiBold
                             }
@@ -1032,7 +1047,8 @@ Controls.Dialog {
                                         text: root.password
                                         onTextChanged: {
                                             root.password = text
-                                            root.updateCredentials = true
+                                            // Nothing typed while editing means: keep the saved password
+                                            root.updateCredentials = !root.editMode || text.length > 0
                                         }
                                     }
                                     Controls.ToolButton {
@@ -1110,6 +1126,7 @@ Controls.Dialog {
 
                         // Test connection button + live result banner (matching Mockup 3)
                         RowLayout {
+                            visible: root.protocol === "cifs" // The test asks the server for its SMB shares
                             Layout.fillWidth: true
                             spacing: 12
 
@@ -1184,6 +1201,7 @@ Controls.Dialog {
                                 spacing: 2
                                 Kirigami.Heading {
                                     text: i18n("Choose shares on %1", root.serverHost)
+                                    textFormat: Text.PlainText
                                     level: 2
                                     font.weight: Font.DemiBold
                                 }
@@ -1211,6 +1229,7 @@ Controls.Dialog {
                             Controls.BusyIndicator { running: true; implicitWidth: 20; implicitHeight: 20 }
                             Controls.Label {
                                 text: i18n("Listing shares on %1…", root.serverHost)
+                                textFormat: Text.PlainText
                                 color: Kirigami.Theme.disabledTextColor
                             }
                         }
@@ -1279,6 +1298,7 @@ Controls.Dialog {
 
                                                 Controls.Label {
                                                     text: modelData.name
+                                                    textFormat: Text.PlainText
                                                     font.weight: Font.DemiBold
                                                 }
 
@@ -1292,6 +1312,7 @@ Controls.Dialog {
                                                         : (modelData.comment && modelData.comment.length > 0
                                                             ? "\"" + modelData.comment + "\""
                                                             : "//" + root.serverHost + "/" + modelData.name)
+                                                    textFormat: Text.PlainText
                                                 }
                                             }
 
@@ -1883,7 +1904,7 @@ Controls.Dialog {
                                         label: i18n("Wake-on-LAN MAC address")
                                         summary: i18n("Optional server MAC address (AA:BB:CC:DD:EE:FF). Lets PlasmaQoL wake a sleeping NAS before mounting.")
                                         technicalName: "WoL UDP :9"
-                                        detailedHelp: i18n("When set, clicking Mount on an offline server sends a Wake-on-LAN magic packet to this MAC address, waits for port 445 to come online, and then mounts automatically.")
+                                        detailedHelp: i18n("When set, clicking Mount on an offline server sends a Wake-on-LAN magic packet to this MAC address, waits for its file sharing to come online, and then mounts automatically.")
                                         Controls.TextField {
                                             Layout.preferredWidth: 210
                                             placeholderText: "AA:BB:CC:DD:EE:FF"
@@ -1896,7 +1917,7 @@ Controls.Dialog {
                                         visible: (root.activeDraft().wolMac || "").trim().length > 0
                                         Layout.fillWidth: true
                                         label: i18n("Wake wait timeout")
-                                        summary: i18n("How long to wait for the server to boot and answer on port 445 after sending the Wake-on-LAN packet.")
+                                        summary: i18n("How long to wait for the server to boot and answer after sending the Wake-on-LAN packet.")
                                         Controls.SpinBox {
                                             from: 5
                                             to: 120
@@ -1986,6 +2007,7 @@ Controls.Dialog {
                                 text: root.editMode
                                     ? i18n("Ready to update %1", root.activeDraft().displayName)
                                     : i18np("Ready to add 1 share", "Ready to add %1 shares", root.optionDrafts.length)
+                                textFormat: Text.PlainText
                                 level: 2
                                 font.weight: Font.DemiBold
                             }
@@ -2025,6 +2047,7 @@ Controls.Dialog {
                                     : (root.updateCredentials
                                         ? i18n("Signed in as %1 · password saved root-only (0600)", root.username)
                                         : i18n("Keeping existing root-only credentials for %1", root.username))
+                                textFormat: Text.PlainText
                             }
                         }
 
@@ -2098,6 +2121,7 @@ Controls.Dialog {
                                                 Controls.Label {
                                                     Layout.fillWidth: true
                                                     text: modelData.displayPath
+                                                    textFormat: Text.PlainText
                                                     font.family: "monospace"
                                                     font.pixelSize: 12
                                                     elide: Text.ElideMiddle

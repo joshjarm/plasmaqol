@@ -23,11 +23,11 @@
 #include <QJsonObject>
 #include <QScreen>
 #include <QStandardPaths>
-#include <QUrl>
 #include <QUuid>
 
 #include <KLocalizedString>
 
+#include "FileUtils.h"
 #include "KWinSession.h"
 #include "KeyCapture.h"
 #include "ModuleRegistry.h"
@@ -63,14 +63,6 @@ constexpr const char* kKWinService = "org.kde.KWin";
 constexpr const char* kVdmPath = "/VirtualDesktopManager";
 constexpr const char* kVdmIface = "org.kde.KWin.VirtualDesktopManager";
 constexpr const char* kPropsIface = "org.freedesktop.DBus.Properties";
-
-QString normalizeLocalPath(const QString& pathOrUrl) {
-    QString trimmed = pathOrUrl.trimmed();
-    if (trimmed.startsWith(QLatin1StringView("file://"))) {
-        return QUrl(trimmed).toLocalFile();
-    }
-    return trimmed;
-}
 
 QVariant readDbusProp(const QString& propName) {
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -118,19 +110,8 @@ DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPat
         m_profilesPath = QDir(cfgDir).filePath(QStringLiteral("plasmaqol/desktop-grid-profiles.json"));
     }
 
-    m_reloadTimer.setSingleShot(true);
-    m_reloadTimer.setInterval(200);
-    connect(&m_reloadTimer, &QTimer::timeout, this, &DesktopGridModule::refresh);
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] {
-        watchConfigFile();
-        m_reloadTimer.start();
-    });
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
-        watchConfigFile();
-        m_reloadTimer.start();
-    });
-
-    watchConfigFile();
+    connect(&m_watcher, &SettingsWatcher::changed, this, &DesktopGridModule::refresh);
+    m_watcher.setPaths({m_kwinRcPath});
     connectDbusSignals();
     m_profiles = DesktopGridIO::loadProfiles(m_profilesPath);
     rebuildProfilesVariantList();
@@ -147,12 +128,23 @@ DesktopGridModule::DesktopGridModule(ModuleRegistry* registry, QString kwinRcPat
                                                        : profFi.dir().filePath(QStringLiteral("kwin-scripts"));
     m_kwinTabBoxDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/tabbox"))
                                                       : profFi.dir().filePath(QStringLiteral("kwin-tabbox"));
+    m_kwinEffectsDir = m_useDbus && !dataLoc.isEmpty() ? QDir(dataLoc).filePath(QStringLiteral("kwin/effects"))
+                                                       : profFi.dir().filePath(QStringLiteral("kwin-effects"));
+    m_overviewTriggersPath = profFi.dir().filePath(QStringLiteral("plasma-overview.json"));
     m_resizePresets = DesktopGridIO::loadResizePresets(m_resizePresetsPath);
     rebuildResizePresetsVariantList();
     m_customSnapLayouts = DesktopGridIO::loadCustomSnapLayouts(m_snapLayoutsPath);
     rebuildCustomSnapLayoutsVariantList();
     m_snapAssignments = DesktopGridIO::loadSnapAssignments(m_snapAssignmentsPath);
     m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    readOverview();
+    // Bring copies from an older PlasmaQoL up to date. KWin loads them at the next login.
+    if (m_overviewEnabled) {
+        OverviewEffect::install(m_kwinEffectsDir);
+    }
+    if (QDir(m_kwinTabBoxDir).exists(QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId))) {
+        DesktopGridIO::installCustomTabBoxTheme(m_kwinTabBoxDir, m_viewport, nullptr);
+    }
 
     if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(guiApp, &QGuiApplication::screenAdded, this, &DesktopGridModule::rebuildMonitorsVariantList);
@@ -175,21 +167,9 @@ QVariantList DesktopGridModule::tilingPresets() const {
         out.append(QVariantMap{
             {QStringLiteral("id"), preset.id},
             {QStringLiteral("name"), preset.name},
-            {QStringLiteral("subtitle"), preset.subtitle},
         });
     }
     return out;
-}
-
-void DesktopGridModule::watchConfigFile() {
-    const QFileInfo info(m_kwinRcPath);
-    const QString parentDir = info.absolutePath();
-    if (!parentDir.isEmpty() && QDir(parentDir).exists() && !m_watcher.directories().contains(parentDir)) {
-        m_watcher.addPath(parentDir);
-    }
-    if (info.exists() && !m_watcher.files().contains(m_kwinRcPath)) {
-        m_watcher.addPath(m_kwinRcPath);
-    }
 }
 
 void DesktopGridModule::connectDbusSignals() {
@@ -295,17 +275,7 @@ bool DesktopGridModule::setDbusProperty(const QString& propName, const QVariant&
 }
 
 bool DesktopGridModule::reconfigureKWin() const {
-    if (!m_useDbus) {
-        return true;
-    }
-    QDBusConnection bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected()) {
-        return false;
-    }
-    const QDBusMessage msg =
-        QDBusMessage::createMethodCall(QString::fromLatin1(kKWinService), QStringLiteral("/KWin"),
-                                       QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure"));
-    return bus.send(msg);
+    return !m_useDbus || KWinSession::reconfigure();
 }
 
 void DesktopGridModule::rebuildDesktopVariantList() {
@@ -316,7 +286,6 @@ void DesktopGridModule::rebuildDesktopVariantList() {
             {QStringLiteral("number"), d.position + 1},
             {QStringLiteral("id"), d.id},
             {QStringLiteral("name"), d.name},
-            {QStringLiteral("isCurrent"), d.isCurrent},
             {QStringLiteral("tilingPresetId"), d.tilingPresetId},
             {QStringLiteral("tilePadding"), d.tilePadding},
         });
@@ -344,6 +313,7 @@ void DesktopGridModule::rebuildProfilesVariantList() {
 }
 
 void DesktopGridModule::refresh() {
+    m_watcher.markRead();
     DesktopGridState loaded = DesktopGridIO::readKWinConfig(m_kwinRcPath);
     readLiveDbusState(loaded);
 
@@ -356,8 +326,16 @@ void DesktopGridModule::refresh() {
         m_registry->setBadgeCount(QStringLiteral("easy-resize"), resizePresetCount());
     }
 
+    // The effect can also be switched off in System Settings.
+    const OverviewSettings oldOverview = m_overview;
+    const bool wasEnabled = m_overviewEnabled;
+    readOverview();
+
     Q_EMIT stateChanged();
     Q_EMIT viewportSettingsChanged();
+    if (wasEnabled != m_overviewEnabled || oldOverview != m_overview) {
+        Q_EMIT overviewChanged();
+    }
 }
 
 bool DesktopGridModule::setRows(int rows) {
@@ -408,37 +386,6 @@ bool DesktopGridModule::setWrapAround(bool enabled) {
     Q_EMIT statusBannerRequested(enabled ? i18n("Enabled wrap-around desktop navigation.")
                                          : i18n("Disabled wrap-around desktop navigation."),
                                  false);
-    refresh();
-    return true;
-}
-
-bool DesktopGridModule::switchToDesktop(const QString& desktopId) {
-    if (desktopId.isEmpty()) {
-        return false;
-    }
-
-    if (m_useDbus) {
-        if (!setDbusProperty(QStringLiteral("current"), desktopId)) {
-            Q_EMIT statusBannerRequested(i18n("Could not switch to desktop via KWin."), true);
-            return false;
-        }
-    } else {
-        bool found = false;
-        for (VirtualDesktopItem& d : m_state.desktops) {
-            d.isCurrent = (d.id == desktopId);
-            if (d.isCurrent) {
-                found = true;
-                m_state.currentDesktopId = d.id;
-            }
-        }
-        if (!found) {
-            return false;
-        }
-        rebuildDesktopVariantList();
-        Q_EMIT stateChanged();
-        return true;
-    }
-
     refresh();
     return true;
 }
@@ -558,54 +505,6 @@ bool DesktopGridModule::renameDesktop(const QString& desktopId, const QString& n
 
     Q_EMIT statusBannerRequested(i18n("Renamed desktop to \"%1\".", trimmed), false);
     refresh();
-    return true;
-}
-
-bool DesktopGridModule::applyGridDimensions(int rows, int cols) {
-    const int targetRows = std::clamp(rows, 1, DesktopGridIO::kMaxRows);
-    const int targetCount = std::clamp(targetRows * std::max(1, cols), 1, DesktopGridIO::kMaxDesktops);
-
-    while (desktopCount() < targetCount) {
-        if (!addDesktop()) {
-            return false;
-        }
-    }
-    while (desktopCount() > targetCount) {
-        const QString lastId = m_state.desktops.constLast().id;
-        if (!removeDesktop(lastId)) {
-            return false;
-        }
-    }
-
-    if (!setRows(targetRows)) {
-        return false;
-    }
-
-    Q_EMIT statusBannerRequested(i18n("Applied %1×%2 virtual desktop grid.", targetRows, cols), false);
-    return true;
-}
-
-bool DesktopGridModule::applyTilingPreset(const QString& presetId, const QString& targetDesktopId) {
-    const QString tilesJson = DesktopGridIO::tilesJsonForPreset(presetId);
-    if (tilesJson.isEmpty()) {
-        Q_EMIT statusBannerRequested(i18n("Unknown tiling layout preset."), true);
-        return false;
-    }
-
-    // Keep the zone hotkeys: they carry over to the preset's zones by number.
-    const QString target = targetDesktopId.trimmed();
-    const SnapAssignment current = effectiveSnapLayout(QString(), target.isEmpty() ? currentDesktopId() : target);
-    if (!applySnapAssignments({SnapAssignment{
-            .output = QString(),
-            .desktopId = target,
-            .tilesJson = tilesJson,
-            .zoneShortcuts = current.zoneShortcuts,
-        }})) {
-        return false;
-    }
-    Q_EMIT statusBannerRequested(target.isEmpty() ? i18n("Applied tiling preset to all virtual desktops.")
-                                                  : i18n("Applied tiling preset to desktop."),
-                                 false);
     return true;
 }
 
@@ -833,7 +732,7 @@ bool DesktopGridModule::saveCurrentAsProfile(const QString& profileName) {
 
     rebuildProfilesVariantList();
     Q_EMIT profilesChanged();
-    Q_EMIT statusBannerRequested(i18n("Saved Desktop Grid profile \"%1\".", clean), false);
+    Q_EMIT statusBannerRequested(i18n("Saved the desktop setup \"%1\".", clean), false);
     return true;
 }
 
@@ -889,7 +788,7 @@ bool DesktopGridModule::applyProfile(const QString& profileId) {
     }
 
     refresh();
-    Q_EMIT statusBannerRequested(i18n("Applied Desktop Grid profile \"%1\".", prof.name), false);
+    Q_EMIT statusBannerRequested(i18n("Switched to the desktop setup \"%1\".", prof.name), false);
     return true;
 }
 
@@ -907,21 +806,20 @@ bool DesktopGridModule::deleteProfile(const QString& profileId) {
 
     rebuildProfilesVariantList();
     Q_EMIT profilesChanged();
-    Q_EMIT statusBannerRequested(i18n("Deleted Desktop Grid profile."), false);
+    Q_EMIT statusBannerRequested(i18n("Deleted the desktop setup."), false);
     return true;
 }
 
 QVariantMap DesktopGridModule::exportProfilesToFile(const QString& filePathOrUrl) const {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No export file selected.")}};
     }
 
     const QByteArray payload = DesktopGridIO::exportProfilesToJson(m_profiles);
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        return {{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), i18n("Could not write export file: %1", f.errorString())}};
+    QString err;
+    if (!writeWholeFile(path, payload, &err)) {
+        return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), err}};
     }
 
     return {
@@ -932,7 +830,7 @@ QVariantMap DesktopGridModule::exportProfilesToFile(const QString& filePathOrUrl
 }
 
 QVariantMap DesktopGridModule::importProfilesFromFile(const QString& filePathOrUrl) {
-    const QString path = normalizeLocalPath(filePathOrUrl);
+    const QString path = localPath(filePathOrUrl);
     if (path.isEmpty()) {
         return {{QStringLiteral("ok"), false}, {QStringLiteral("error"), i18n("No import file selected.")}};
     }
@@ -981,7 +879,14 @@ QJsonObject DesktopGridModule::snapshot() const {
     if (hasOwnResizePresets()) {
         out.insert(QStringLiteral("resizePresets"), DesktopGridIO::resizePresetsToJson(m_resizePresets));
     }
-    out.insert(QStringLiteral("viewport"), QJsonObject::fromVariantMap(viewportSettings()));
+    QJsonObject viewport = QJsonObject::fromVariantMap(viewportSettings());
+    if (m_overviewEnabled) {
+        // Plasma's Overview has no screen edge right now, but it gets this one back.
+        const PlasmaOverviewTriggers plasma = OverviewEffect::loadTriggers(m_overviewTriggersPath);
+        viewport.insert(QStringLiteral("overviewScreenEdge"), OverviewEffect::screenEdgeFromPlasma(plasma.screenEdge));
+        out.insert(QStringLiteral("overview"), QJsonObject::fromVariantMap(overviewSettings()));
+    }
+    out.insert(QStringLiteral("viewport"), viewport);
     return out;
 }
 
@@ -1026,7 +931,10 @@ QVariantMap DesktopGridModule::restoreSnapshot(const QJsonObject& snapshot) {
     }
 
     // Easy Snap comes last, because its KWin script is generated from the applied layouts.
-    const QJsonObject viewport = snapshot.value(QStringLiteral("viewport")).toObject();
+    QJsonObject viewport = snapshot.value(QStringLiteral("viewport")).toObject();
+    if (m_overviewEnabled) {
+        viewport.remove(QStringLiteral("overviewScreenEdge")); // It belongs to our overview at the moment
+    }
     const QJsonObject current = QJsonObject::fromVariantMap(viewportSettings());
     QVariantMap changes;
     for (auto it = viewport.begin(); it != viewport.end(); ++it) {
@@ -1038,6 +946,10 @@ QVariantMap DesktopGridModule::restoreSnapshot(const QJsonObject& snapshot) {
     }
     if (!changes.isEmpty()) {
         updateViewportSettings(changes);
+    }
+    const QJsonObject overview = snapshot.value(QStringLiteral("overview")).toObject();
+    if (!overview.isEmpty()) {
+        applyOverview(overview.toVariantMap());
     }
 
     if (snapshot.value(QStringLiteral("tilePadding")).isDouble()) {
@@ -1221,6 +1133,7 @@ QVariantMap DesktopGridModule::viewportSettings() const {
         {QStringLiteral("overviewLayoutMode"), m_viewport.overviewLayoutMode},
         {QStringLiteral("overviewIgnoreMinimized"), m_viewport.overviewIgnoreMinimized},
         {QStringLiteral("overviewScreenEdge"), m_viewport.overviewScreenEdge},
+        {QStringLiteral("desktopsPerMonitor"), m_viewport.desktopsPerMonitor},
         {QStringLiteral("switchAnimation"), m_viewport.switchAnimation},
         {QStringLiteral("slideHorizontalGap"), m_viewport.slideHorizontalGap},
         {QStringLiteral("slideVerticalGap"), m_viewport.slideVerticalGap},
@@ -1263,6 +1176,9 @@ bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
     }
     if (updates.contains(QStringLiteral("overviewScreenEdge"))) {
         next.overviewScreenEdge = updates.value(QStringLiteral("overviewScreenEdge")).toInt();
+    }
+    if (updates.contains(QStringLiteral("desktopsPerMonitor"))) {
+        next.desktopsPerMonitor = updates.value(QStringLiteral("desktopsPerMonitor")).toBool();
     }
     if (updates.contains(QStringLiteral("switchAnimation"))) {
         next.switchAnimation = updates.value(QStringLiteral("switchAnimation")).toString().trimmed();
@@ -1372,14 +1288,10 @@ bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
     }
 
     QString err;
-    const bool usesCustomTabBox = next.tabBoxLayout == QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId) ||
-                                  next.tabBoxAltLayout == QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomStyle")) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomPosition")) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomThumbWidth")) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomShowNumbers")) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomShowClose")) ||
-                                  updates.contains(QStringLiteral("tabBoxCustomDimMinimized"));
+    const auto isCustom = [](const QString& layout) {
+        return layout == QLatin1StringView(DesktopGridIO::kCustomTabBoxThemeId);
+    };
+    const bool usesCustomTabBox = isCustom(next.tabBoxLayout) || isCustom(next.tabBoxAltLayout);
     if (usesCustomTabBox && !DesktopGridIO::installCustomTabBoxTheme(m_kwinTabBoxDir, next, &err)) {
         Q_EMIT statusBannerRequested(err, true);
         return false;
@@ -1392,7 +1304,114 @@ bool DesktopGridModule::updateViewportSettings(const QVariantMap& updates) {
     m_viewport = std::move(next);
     reconfigureKWin();
     Q_EMIT viewportSettingsChanged();
-    Q_EMIT statusBannerRequested(i18n("Updated Plasma viewport & switcher settings and reloaded KWin."), false);
+    Q_EMIT statusBannerRequested(i18n("Your settings are applied."), false);
+    return true;
+}
+
+void DesktopGridModule::readOverview() {
+    m_overviewEnabled = OverviewEffect::isEnabled(m_kwinRcPath) && OverviewEffect::isInstalled(m_kwinEffectsDir);
+    m_overview = OverviewEffect::readSettings(m_kwinRcPath);
+    if (!m_overviewEnabled) {
+        m_overview.screenEdge =
+            OverviewEffect::screenEdgeFromPlasma(OverviewEffect::readPlasmaScreenEdge(m_kwinRcPath));
+    }
+}
+
+bool DesktopGridModule::applyOverview(const QVariantMap& settings) {
+    const QString pluginId = QString::fromLatin1(OverviewEffect::kPluginId);
+    const OverviewSettings next = m_overview.with(settings);
+    QString err;
+    const auto fail = [this](const QString& message) {
+        Q_EMIT statusBannerRequested(message, true);
+        return false;
+    };
+
+    if (!OverviewEffect::writeSettings(m_kwinRcPath, next, &err)) {
+        return fail(err);
+    }
+    if (m_overviewEnabled) {
+        m_overview = next;
+        if (m_useDbus) {
+            KWinSession::reconfigureEffect(pluginId);
+        }
+        Q_EMIT overviewChanged();
+        Q_EMIT statusBannerRequested(i18n("Your overview is updated."), false);
+        return true;
+    }
+
+    const QString plasmaAction = QString::fromLatin1(OverviewEffect::kPlasmaActionId);
+    const QString action = QString::fromLatin1(OverviewEffect::kActionId);
+    PlasmaOverviewTriggers plasma;
+    plasma.screenEdge = OverviewEffect::readPlasmaScreenEdge(m_kwinRcPath);
+    if (m_useDbus) {
+        const std::optional<QStringList> keys = KWinSession::shortcutKeys(plasmaAction);
+        if (!keys) {
+            return fail(i18n("Could not read the shortcut of Plasma's Overview."));
+        }
+        plasma.keys = *keys;
+    }
+    plasma = OverviewEffect::withHeldTriggers(plasma, m_overviewTriggersPath);
+    if (!OverviewEffect::install(m_kwinEffectsDir, &err) ||
+        !OverviewEffect::saveTriggers(m_overviewTriggersPath, plasma, &err) ||
+        !OverviewEffect::writeEnabled(m_kwinRcPath, true, plasma, &err)) {
+        releaseOverview(plasma, nullptr);
+        return fail(err);
+    }
+
+    if (m_useDbus) {
+        // KDE refuses a key that is still in use, so Plasma's Overview has to let go of it first.
+        KWinSession::setShortcutKeys(plasmaAction, {});
+        KWinSession::reconfigureEffect(QStringLiteral("overview"));
+        KWinSession::forgetShortcuts(action);
+        if (!KWinSession::loadEffect(pluginId) || !KWinSession::setShortcutKeys(action, plasma.keys)) {
+            releaseOverview(plasma, nullptr);
+            // During its first 20 seconds KWin does not notice newly installed effects.
+            return fail(i18n("KWin could not load the new overview, so Plasma's Overview stays in place. If you have "
+                             "only just logged in, try again in half a minute."));
+        }
+    }
+
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    m_overviewEnabled = true;
+    m_overview = next;
+    Q_EMIT viewportSettingsChanged();
+    Q_EMIT overviewChanged();
+    Q_EMIT statusBannerRequested(plasma.keys.isEmpty()
+                                     ? i18n("Your overview is ready. Give it a key on the Shortcuts page.")
+                                     : i18n("Your overview is ready. Press %1 to open it.", plasma.keys.first()),
+                                 false);
+    return true;
+}
+
+bool DesktopGridModule::releaseOverview(const PlasmaOverviewTriggers& plasma, QString* errorOut) {
+    const bool ok = OverviewEffect::writeEnabled(m_kwinRcPath, false, plasma, errorOut);
+    bool keysReturned = true;
+    if (m_useDbus) {
+        KWinSession::unloadEffect(QString::fromLatin1(OverviewEffect::kPluginId));
+        KWinSession::forgetShortcuts(QString::fromLatin1(OverviewEffect::kActionId));
+        keysReturned = KWinSession::setShortcutKeys(QString::fromLatin1(OverviewEffect::kPlasmaActionId), plasma.keys);
+        KWinSession::reconfigureEffect(QStringLiteral("overview"));
+    }
+    if (ok && keysReturned) {
+        QFile::remove(m_overviewTriggersPath);
+    }
+    return ok;
+}
+
+bool DesktopGridModule::restorePlasmaOverview() {
+    if (!m_overviewEnabled) {
+        return true;
+    }
+    QString err;
+    if (!releaseOverview(OverviewEffect::loadTriggers(m_overviewTriggersPath), &err)) {
+        Q_EMIT statusBannerRequested(err, true);
+        return false;
+    }
+    m_viewport = DesktopGridIO::readViewportSettings(m_kwinRcPath, m_desktopBarConfigPath);
+    readOverview();
+    Q_EMIT viewportSettingsChanged();
+    Q_EMIT overviewChanged();
+    Q_EMIT statusBannerRequested(i18n("Plasma's own Overview is back. Your design is kept for next time."), false);
     return true;
 }
 
@@ -1414,27 +1433,6 @@ void DesktopGridModule::rebuildCustomSnapLayoutsVariantList() {
 
 QString DesktopGridModule::tilesJsonForPreset(const QString& presetId) const {
     return DesktopGridIO::tilesJsonForPreset(presetId);
-}
-
-QVariantList DesktopGridModule::previewSnapZones(const QString& tilesJson) const {
-    const QVector<SnapZoneRect> zones = DesktopGridIO::flattenSnapZones(tilesJson);
-    QVariantList out;
-    out.reserve(zones.size());
-    for (const SnapZoneRect& z : zones) {
-        out.append(QVariantMap{
-            {QStringLiteral("index"), z.index},
-            {QStringLiteral("x"), z.x},
-            {QStringLiteral("y"), z.y},
-            {QStringLiteral("width"), z.width},
-            {QStringLiteral("height"), z.height},
-        });
-    }
-    return out;
-}
-
-bool DesktopGridModule::applyCustomSnapLayout(const QString& tilesJson, const QStringList& zoneShortcuts,
-                                              const QString& targetDesktopId) {
-    return applyMonitorSnapLayout(QString(), tilesJson, zoneShortcuts, targetDesktopId);
 }
 
 bool DesktopGridModule::saveCustomSnapLayout(const QString& id, const QString& name, const QString& tilesJson,
@@ -1561,7 +1559,6 @@ QString DesktopGridModule::formatKeyEvent(int key, int modifiers) const {
 }
 
 void DesktopGridModule::rebuildMonitorsVariantList() {
-    const QHash<QString, QString> uuids = DesktopGridIO::readKWinOutputUuids(m_kwinOutputConfigPath);
     const QList<QScreen*> screens = QGuiApplication::screens();
     const QScreen* primary = QGuiApplication::primaryScreen();
 
@@ -1583,7 +1580,6 @@ void DesktopGridModule::rebuildMonitorsVariantList() {
             {QStringLiteral("height"), geo.height()},
             {QStringLiteral("resolution"), QStringLiteral("%1×%2").arg(geo.width()).arg(geo.height())},
             {QStringLiteral("isPrimary"), scr == primary},
-            {QStringLiteral("outputUuid"), uuids.value(name)},
             {QStringLiteral("hasCustomLayout"),
              std::ranges::any_of(m_snapAssignments, [&name](const SnapAssignment& a) { return a.output == name; })},
         });

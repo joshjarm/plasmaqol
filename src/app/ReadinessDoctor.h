@@ -3,7 +3,6 @@
 #pragma once
 
 #include <QObject>
-#include <QString>
 #include <QVariantList>
 
 namespace PlasmaQoL {

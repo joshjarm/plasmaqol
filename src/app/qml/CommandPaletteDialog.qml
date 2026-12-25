@@ -35,8 +35,12 @@ Controls.Dialog {
         var list = [
             { title: i18n("Go to Network Shares"), category: i18n("Navigate"), icon: "network-server-symbolic",
               run: function() { root.navigateRequested("shares") } },
-            { title: i18n("Go to Desktop Grid & Viewports"), category: i18n("Navigate"), icon: "preferences-desktop-virtualdesktops",
+            { title: i18n("Go to Desktop Overview"), category: i18n("Navigate"), icon: "preferences-desktop-virtual",
               run: function() { root.navigateRequested("desktop-grid") } },
+            { title: i18n("Go to Activities"), category: i18n("Navigate"), icon: "preferences-desktop-activities",
+              run: function() { root.navigateRequested("activities") } },
+            { title: i18n("Go to Alt+Tab"), category: i18n("Navigate"), icon: "preferences-system-tabbox",
+              run: function() { root.navigateRequested("alt-tab") } },
             { title: i18n("Go to Quick Tiling & Snap Zones"), category: i18n("Navigate"), icon: "view-split-left-right",
               run: function() { root.navigateRequested("quick-tiling") } },
             { title: i18n("Go to Easy Window Resize"), category: i18n("Navigate"), icon: "transform-scale",
@@ -51,6 +55,8 @@ Controls.Dialog {
               run: function() { root.navigateRequested("terminal-keys") } },
             { title: i18n("Go to Companion Plasma Widgets"), category: i18n("Navigate"), icon: "plasma",
               run: function() { root.navigateRequested("widgets") } },
+            { title: i18n("Go to Remote Desktop"), category: i18n("Navigate"), icon: "krfb",
+              run: function() { root.navigateRequested("remote-desktop") } },
             { title: i18n("Go to Settings & Full PC Snapshot"), category: i18n("Navigate"), icon: "configure",
               run: function() { root.navigateRequested("settings") } },
             { title: i18n("Go to About PlasmaQoL"), category: i18n("Navigate"), icon: "help-about",
@@ -92,15 +98,15 @@ Controls.Dialog {
             }
         }
 
-        // Desktop Grid profiles
+        // Saved desktop setups
         if (typeof desktopGridModule !== "undefined" && desktopGridModule && desktopGridModule.profiles) {
             var profiles = desktopGridModule.profiles
             for (var j = 0; j < profiles.length; ++j) {
                 (function(p) {
                     list.push({
-                        title: i18n("Apply Desktop Grid Profile: %1", p.name),
-                        category: i18n("Desktop Grid"),
-                        icon: "preferences-desktop-virtualdesktops",
+                        title: i18n("Switch to Desktop Setup: %1", p.name),
+                        category: i18n("Desktop Overview"),
+                        icon: "preferences-desktop-virtual",
                         run: function() { desktopGridModule.applyProfile(p.id) }
                     })
                 })(profiles[j])
@@ -115,7 +121,7 @@ Controls.Dialog {
                     : i18n("Enable Borderless Maximized Windows"),
                 category: i18n("Title Bars"),
                 icon: "preferences-system-windows",
-                run: function() { titleBarsModule.setBorderlessMaximized(!titleBarsModule.borderlessMaximized) }
+                run: function() { titleBarsModule.borderlessMaximized = !titleBarsModule.borderlessMaximized }
             })
         }
 

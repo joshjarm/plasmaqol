@@ -21,6 +21,8 @@ target_link_libraries(plasmaqol_suite_bundle
         plasmaqol_titlebars
         plasmaqol_terminalkeys
         plasmaqol_widgets
+        plasmaqol_remotedesktop
+        plasmaqol_activities
         Qt6::Core
         Qt6::DBus
         Qt6::Network
@@ -35,20 +37,9 @@ qt_add_executable(plasmaqol
     main.cpp
 )
 
-set_source_files_properties(
-    qml/Main.qml
-    qml/Sidebar.qml
-    qml/CommandPaletteDialog.qml
-    qml/ComingSoonPage.qml
-    qml/SettingsPage.qml
-    qml/AboutPage.qml
-    PROPERTIES QT_RESOURCE_ALIAS ""
-)
-
 set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(qml/Sidebar.qml PROPERTIES QT_RESOURCE_ALIAS Sidebar.qml)
 set_source_files_properties(qml/CommandPaletteDialog.qml PROPERTIES QT_RESOURCE_ALIAS CommandPaletteDialog.qml)
-set_source_files_properties(qml/ComingSoonPage.qml PROPERTIES QT_RESOURCE_ALIAS ComingSoonPage.qml)
 set_source_files_properties(qml/SettingsPage.qml PROPERTIES QT_RESOURCE_ALIAS SettingsPage.qml)
 set_source_files_properties(qml/AboutPage.qml PROPERTIES QT_RESOURCE_ALIAS AboutPage.qml)
 set_source_files_properties(${CMAKE_SOURCE_DIR}/data/icons/io.github.joshjarm.plasmaqol.svg
@@ -64,7 +55,6 @@ qt_add_qml_module(plasmaqol
         qml/Main.qml
         qml/Sidebar.qml
         qml/CommandPaletteDialog.qml
-        qml/ComingSoonPage.qml
         qml/SettingsPage.qml
         qml/AboutPage.qml
     RESOURCES
@@ -89,6 +79,10 @@ target_link_libraries(plasmaqol
         plasmaqol_terminalkeysplugin
         plasmaqol_widgets
         plasmaqol_widgetsplugin
+        plasmaqol_remotedesktop
+        plasmaqol_remotedesktopplugin
+        plasmaqol_activities
+        plasmaqol_activitiesplugin
         Qt6::Core
         Qt6::Gui
         Qt6::Qml

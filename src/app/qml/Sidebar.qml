@@ -87,8 +87,6 @@ Rectangle {
                 required property string moduleId
                 required property string name
                 required property string iconName
-                required property bool isReady
-                required property string statusLabel
                 required property int badgeCount
 
                 readonly property bool selected: root.currentSection === moduleId
@@ -98,7 +96,7 @@ Rectangle {
                 onClicked: root.sectionSelected(moduleId)
 
                 Controls.ToolTip.visible: hovered && root.compact
-                Controls.ToolTip.text: isReady ? name : i18n("%1 (Soon)", name)
+                Controls.ToolTip.text: name
 
                 background: Rectangle {
                     radius: 6
@@ -141,7 +139,7 @@ Rectangle {
                         Layout.fillWidth: root.compact
                         color: navBtn.selected
                             ? Kirigami.Theme.highlightColor
-                            : (navBtn.isReady ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
+                            : Kirigami.Theme.textColor
                     }
 
                     Controls.Label {
@@ -150,15 +148,13 @@ Rectangle {
                         text: navBtn.name
                         font.pixelSize: 13
                         font.weight: navBtn.selected ? Font.Medium : Font.Normal
-                        color: navBtn.selected
-                            ? Kirigami.Theme.textColor
-                            : (navBtn.isReady ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
+                        color: Kirigami.Theme.textColor
                         elide: Text.ElideRight
                     }
 
-                    // Active count badge (shown when module is ready and has items)
+                    // Active count badge (shown when the page has items)
                     Rectangle {
-                        visible: !root.compact && navBtn.isReady && navBtn.badgeCount > 0
+                        visible: !root.compact && navBtn.badgeCount > 0
                         radius: height / 2
                         implicitHeight: 19
                         implicitWidth: Math.max(22, badgeLbl.implicitWidth + 12)
@@ -171,27 +167,6 @@ Rectangle {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                             color: navBtn.selected ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
-                        }
-                    }
-
-                    // "Soon" pill for upcoming suite modules
-                    Rectangle {
-                        visible: !root.compact && !navBtn.isReady
-                        radius: 4
-                        implicitHeight: 18
-                        implicitWidth: soonLbl.implicitWidth + 10
-                        color: "transparent"
-                        border.width: 1
-                        border.color: Qt.rgba(Kirigami.Theme.textColor.r,
-                                              Kirigami.Theme.textColor.g,
-                                              Kirigami.Theme.textColor.b, 0.16)
-
-                        Controls.Label {
-                            id: soonLbl
-                            anchors.centerIn: parent
-                            text: navBtn.statusLabel
-                            font.pixelSize: 11
-                            color: Kirigami.Theme.disabledTextColor
                         }
                     }
                 }

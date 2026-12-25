@@ -149,7 +149,7 @@ Item {
             Controls.ToolButton {
                 icon.name: "view-refresh"
                 Controls.ToolTip.visible: hovered
-                Controls.ToolTip.text: i18n("Reload KWin rules & settings (Ctrl+R)")
+                Controls.ToolTip.text: i18n("Reload KWin rules & settings (F5)")
                 onClicked: root.controller.refresh()
             }
         }
@@ -378,6 +378,7 @@ Item {
                         spacing: 6
                         Controls.Label {
                             text: chip.modelData.label
+                            textFormat: Text.PlainText
                             font.pixelSize: 12
                             font.weight: chip.selected ? Font.DemiBold : Font.Normal
                             color: chip.selected ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
@@ -433,24 +434,8 @@ Item {
                 id: card
                 required property string ruleId
                 required property string description
-                required property string wmClass
-                required property int wmClassMatch
-                required property bool wmClassComplete
-                required property string title
-                required property int titleMatch
-                required property int windowTypes
-                required property int noBorderRule
-                required property bool noBorder
                 required property int decoColorRule
                 required property string decoColor
-                required property int aboveRule
-                required property bool above
-                required property int skipTaskbarRule
-                required property bool skipTaskbar
-                required property int opacityActiveRule
-                required property int opacityActive
-                required property int opacityInactiveRule
-                required property int opacityInactive
                 required property bool isBorderless
                 required property bool forcesTitleBar
                 required property string matchLabel
@@ -504,6 +489,7 @@ Item {
 
                             Controls.Label {
                                 text: card.description
+                                textFormat: Text.PlainText
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                                 Layout.maximumWidth: 280
@@ -572,6 +558,7 @@ Item {
                             color: Kirigami.Theme.disabledTextColor
                             elide: Text.ElideRight
                             text: card.matchLabel
+                            textFormat: Text.PlainText
                         }
 
                         Controls.Label {
@@ -580,6 +567,7 @@ Item {
                             color: Kirigami.Theme.disabledTextColor
                             elide: Text.ElideRight
                             text: card.summaryLine
+                            textFormat: Text.PlainText
                         }
                     }
 
@@ -595,28 +583,7 @@ Item {
                         Controls.Button {
                             text: i18n("Edit")
                             icon.name: "document-edit"
-                            onClicked: editDialog.openForRule({
-                                ruleId: card.ruleId,
-                                description: card.description,
-                                wmClass: card.wmClass,
-                                wmClassMatch: card.wmClassMatch,
-                                wmClassComplete: card.wmClassComplete,
-                                title: card.title,
-                                titleMatch: card.titleMatch,
-                                windowTypes: card.windowTypes,
-                                noBorderRule: card.noBorderRule,
-                                noBorder: card.noBorder,
-                                decoColorRule: card.decoColorRule,
-                                decoColor: card.decoColor,
-                                aboveRule: card.aboveRule,
-                                above: card.above,
-                                skipTaskbarRule: card.skipTaskbarRule,
-                                skipTaskbar: card.skipTaskbar,
-                                opacityActiveRule: card.opacityActiveRule,
-                                opacityActive: card.opacityActive,
-                                opacityInactiveRule: card.opacityInactiveRule,
-                                opacityInactive: card.opacityInactive
-                            })
+                            onClicked: editDialog.openForRule(root.controller.ruleData(card.ruleId))
                         }
 
                         Controls.ToolButton {

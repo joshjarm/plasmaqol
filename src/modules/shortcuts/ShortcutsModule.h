@@ -3,17 +3,16 @@
 #pragma once
 
 #include <QDateTime>
-#include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
-#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
 
 #include "DesktopEntryItem.h"
 #include "LocalShortcutsIO.h"
+#include "SettingsWatcher.h"
 #include "ShortcutEntry.h"
 #include "ShortcutsListModel.h"
 
@@ -29,11 +28,9 @@ class ShortcutsModule : public QObject {
     Q_PROPERTY(int assignedCount READ assignedCount NOTIFY countsChanged)
     Q_PROPERTY(int customCount READ customCount NOTIFY countsChanged)
     Q_PROPERTY(int conflictCount READ conflictCount NOTIFY countsChanged)
-    Q_PROPERTY(int customCommandsCount READ customCommandsCount NOTIFY countsChanged)
     Q_PROPERTY(QVariantList components READ components NOTIFY countsChanged)
     Q_PROPERTY(QVariantList sidebarGroups READ sidebarGroups NOTIFY countsChanged)
     Q_PROPERTY(QVariantList localApps READ localApps NOTIFY localShortcutsChanged)
-    Q_PROPERTY(int totalAppSpecificCount READ totalAppSpecificCount NOTIFY localShortcutsChanged)
     Q_PROPERTY(QString filterMode READ filterMode WRITE setFilterMode NOTIFY filterChanged)
     Q_PROPERTY(QString componentFilter READ componentFilter WRITE setComponentFilter NOTIFY filterChanged)
     Q_PROPERTY(QString subCategoryFilter READ subCategoryFilter WRITE setSubCategoryFilter NOTIFY filterChanged)
@@ -55,7 +52,6 @@ class ShortcutsModule : public QObject {
     QVariantList components() const { return m_components; }
     QVariantList sidebarGroups() const { return m_sidebarGroups; }
     QVariantList localApps() const { return m_localApps; }
-    int totalAppSpecificCount() const { return m_totalAppSpecificCount; }
 
     QString filterMode() const { return m_filterMode; }
     void setFilterMode(const QString& mode);
@@ -77,6 +73,8 @@ class ShortcutsModule : public QObject {
     /// Check if assigning keySequence to componentId/actionId would collide with any existing shortcut.
     Q_INVOKABLE QStringList findConflictsForKey(const QString& keySequence, const QString& ignoreComponentId,
                                                 const QString& ignoreActionId) const;
+    /// The same for a shortcut that works in one application only: KDE treats its key as a global one.
+    Q_INVOKABLE QStringList findConflictsForAppShortcut(const QString& keySequence) const;
 
     /// Update a shortcut live via org.kde.KGlobalAccel D-Bus (and persist to kglobalshortcutsrc).
     Q_INVOKABLE bool setShortcut(const QString& componentId, const QString& actionId, const QStringList& newKeys);
@@ -102,6 +100,9 @@ class ShortcutsModule : public QObject {
     Q_INVOKABLE bool deleteAppScopedShortcut(const QString& shortcutId);
     Q_INVOKABLE bool isPlainEditingKey(const QString& keySequence) const;
 
+    /// The single keys of "Ctrl+Alt+T", to draw them as separate caps.
+    Q_INVOKABLE static QStringList keyParts(const QString& sequence);
+
     /// Look up KWin actions by exact action IDs (or prefix match when ending with '*').
     Q_INVOKABLE QVariantList kwinActionsMatching(const QStringList& actionPatterns) const;
 
@@ -124,12 +125,12 @@ class ShortcutsModule : public QObject {
 
   private:
     void applyFilters();
-    void watchConfigFile();
     void enrichServiceActions();
     void rebuildSidebarGroups();
     void refreshLocalShortcuts();
+    /// Tell the user that a key was saved, and which other actions use it.
+    void reportSaved(const QString& message, const QStringList& conflicts);
     void reloadAppScopedKWinScript() const;
-    void onConfigDirChanged();
     void addUnboundCommands();
     /// Read the application folders again on the next refresh. Their timestamps are too coarse to notice a change
     /// that directly follows another one.
@@ -181,9 +182,7 @@ class ShortcutsModule : public QObject {
     QString m_kwinScriptsDir;
     QString m_kwinRcPath;
     QStringList m_systemAppsDirs;
-    QFileSystemWatcher m_watcher;
-    QTimer m_reloadTimer;
-    QDateTime m_configStamp;
+    SettingsWatcher m_watcher;
     QList<QDateTime> m_appDirStamps;
 
     QVector<DesktopAppEntry> m_installedApps;
@@ -191,7 +190,6 @@ class ShortcutsModule : public QObject {
     QVector<KXmlGuiShortcutAction> m_kxmlguiActions;
     QVector<AppScopedShortcut> m_appScopedShortcuts;
     QVariantList m_localApps;
-    int m_totalAppSpecificCount = 0;
     ShortcutsListModel m_model;
     QVariantList m_components;
     QVariantList m_sidebarGroups;

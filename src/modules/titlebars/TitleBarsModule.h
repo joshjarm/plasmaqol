@@ -2,14 +2,13 @@
 
 #pragma once
 
-#include <QFileSystemWatcher>
 #include <QObject>
 #include <QString>
-#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
 
+#include "SettingsWatcher.h"
 #include "TitleBarRule.h"
 #include "TitleBarsListModel.h"
 
@@ -88,6 +87,10 @@ class TitleBarsModule : public QObject {
     bool pickingWindow() const { return m_pickingWindow; }
 
     Q_INVOKABLE void refresh();
+    /// Every setting of a rule, for the edit dialog.
+    Q_INVOKABLE QVariantMap ruleData(const QString& ruleId) const;
+
+    /// Add a rule, or change the given settings of the rule with this id and keep the others.
     Q_INVOKABLE bool saveRule(const QVariantMap& ruleData);
     Q_INVOKABLE bool toggleNoBorder(const QString& ruleId);
     Q_INVOKABLE bool duplicateRule(const QString& ruleId);
@@ -105,7 +108,6 @@ class TitleBarsModule : public QObject {
     void statusBannerRequested(const QString& message, bool isError);
 
   private:
-    void watchConfigFiles();
     void applyFilters();
     bool saveGlobalSettingsAndReload(const QString& confirmationMessage);
     bool reconfigureKWin(QString* errorOut = nullptr) const;
@@ -117,8 +119,7 @@ class TitleBarsModule : public QObject {
     QString m_breezeRcPath;
     bool m_useDbus = true;
 
-    QFileSystemWatcher m_watcher;
-    QTimer m_reloadTimer;
+    SettingsWatcher m_watcher;
 
     GlobalTitleBarSettings m_globalSettings;
     QVector<TitleBarRule> m_allRules;

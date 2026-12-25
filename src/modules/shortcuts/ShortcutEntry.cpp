@@ -145,9 +145,6 @@ QString ShortcutConfigIO::classifyGroup(const ShortcutAction& action) {
         id == QLatin1StringView("KDE Keyboard Layout Switcher")) {
         return QStringLiteral("media");
     }
-    if (action.isServiceShortcut || id.endsWith(QLatin1StringView(".desktop")) || id.contains(QLatin1Char('.'))) {
-        return QStringLiteral("apps");
-    }
     return QStringLiteral("apps");
 }
 
@@ -205,7 +202,7 @@ QString ShortcutConfigIO::iconForComponent(const QString& componentId, bool isCo
     if (isServiceShortcut) {
         return QStringLiteral("application-x-executable");
     }
-    return QStringLiteral("preferences-desktop-keyboard-shortcuts");
+    return QStringLiteral("preferences-desktop-keyboard-shortcut");
 }
 
 void ShortcutConfigIO::computeConflicts(QVector<ShortcutAction>& actions) {

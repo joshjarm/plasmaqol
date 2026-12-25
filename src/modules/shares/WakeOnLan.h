@@ -29,9 +29,10 @@ class WakeOnLan : public QObject {
     /// every active IPv4 interface broadcast address.
     static WolSendResult sendMagicPacket(const QString& macAddress);
 
-    /// Send a magic packet and asynchronously poll TCP port 445 until the
-    /// server responds or timeoutSec elapses.
-    void wakeAndWaitAsync(const QString& shareId, const QString& server, const QString& macAddress, int timeoutSec);
+    /// Send a magic packet and asynchronously poll a TCP port of the server until
+    /// it responds or timeoutSec elapses.
+    void wakeAndWaitAsync(const QString& shareId, const QString& server, quint16 port, const QString& macAddress,
+                          int timeoutSec);
 
   Q_SIGNALS:
     void wakeFinished(const QString& shareId, bool online, const QString& message);

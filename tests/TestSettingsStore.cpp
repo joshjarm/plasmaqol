@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -70,6 +71,19 @@ class TestSettingsStore : public QObject {
 
         store.setActiveFilter(QStringLiteral("bogus"));
         QCOMPARE(store.activeFilter(), QStringLiteral("all"));
+    }
+
+    void correctedMountFolderIsShownAgain() {
+        QTemporaryDir dir;
+        PlasmaQoL::SettingsStore store(dir.filePath(QStringLiteral("plasmaqolrc")));
+        QSignalSpy changed(&store, &PlasmaQoL::SettingsStore::defaultMountBaseChanged);
+
+        // The value in use stays the same, but the text field has to replace what was typed.
+        store.setDefaultMountBase(QStringLiteral("not a path"));
+        QCOMPARE(store.defaultMountBase(), QStringLiteral("/var/mnt"));
+        QCOMPARE(changed.count(), 1);
+        store.setDefaultMountBase(QStringLiteral("/var/mnt"));
+        QCOMPARE(changed.count(), 1);
     }
 };
 

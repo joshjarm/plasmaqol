@@ -8,7 +8,6 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QThreadPool>
 #include <QVector>

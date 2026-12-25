@@ -11,13 +11,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 #include <QSet>
 #include <QUuid>
 
 #include <KConfig>
 #include <KConfigGroup>
 #include <KLocalizedString>
+
+#include "FileUtils.h"
+#include "KWinPackage.h"
 
 namespace PlasmaQoL {
 
@@ -176,31 +178,66 @@ QString assignmentsToScript(const QVector<SnapAssignment>& assignments) {
     return QString::fromUtf8(QJsonDocument(layouts).toJson(QJsonDocument::Compact));
 }
 
-/// `%1` is the scripting API's workspace object: "workspace" in JavaScript, "Workspace" in QML.
-QString matchingLayoutsFunction(const QString& workspaceName) {
-    return QStringLiteral(R"JS(function matchingLayouts(win) {
+/// JavaScript for all generated scripts that give windows a new size.
+constexpr const char* kMakeResizable =
+    R"JS(// KWin refuses to resize a window while it is full screen, so that state has to end first.
+function makeResizable(win) {
+    if (!win || win.specialWindow) {
+        return false;
+    }
+    const wasFullScreen = win.fullScreen;
+    win.fullScreen = false;
+    if (!win.resizeable) {
+        win.fullScreen = wasFullScreen;
+        return false;
+    }
+    win.setMaximize(false, false);
+    return true;
+})JS";
+
+/// JavaScript that finds the zones of a monitor and puts windows into them. `workspaceName` is the scripting API's
+/// workspace object: "workspace" in JavaScript, "Workspace" in QML.
+QString zoneFunctions(const QString& workspaceName) {
+    return QLatin1StringView(kMakeResizable) + QStringLiteral(R"JS(
+
+function desktopOn(screen) {
+    return screen && %1.currentDesktopForScreen ? %1.currentDesktopForScreen(screen) : %1.currentDesktop;
+}
+
+function matchingLayouts(screen) {
     // Newest first: the layout applied last wins, exactly like KWin's own tile settings.
-    const output = win && win.output ? String(win.output.name) : '';
-    const current = win && win.output && %1.currentDesktopForScreen
-        ? %1.currentDesktopForScreen(win.output) : %1.currentDesktop;
+    const output = screen ? String(screen.name) : '';
+    const current = desktopOn(screen);
     const desktop = current ? String(current.id) : '';
     return layouts.filter(function(l) {
         return (l.output === '' || l.output === output) && (l.desktop === '' || l.desktop === desktop);
     }).reverse();
-})JS")
-        .arg(workspaceName);
 }
 
-bool writeScriptFile(const QString& path, const QByteArray& bytes, QString* errorOut) {
-    QSaveFile f(path);
-    if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !f.open(QIODevice::WriteOnly) ||
-        f.write(bytes) != bytes.size() || !f.commit()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write %1: %2", path, f.errorString());
-        }
-        return false;
+function zoneRect(area, zone) {
+    // Like KWin's own tiles: the whole gap at the edges of the screen, half of it on each side of a border.
+    function start(from, length, at) {
+        return Math.round(from + length * at + (at < 0.001 ? pad : pad / 2));
     }
-    return true;
+    function end(from, length, at) {
+        return Math.round(from + length * at - (at > 0.999 ? pad : pad / 2));
+    }
+    const x = start(area.x, area.width, zone.x);
+    const y = start(area.y, area.height, zone.y);
+    return {
+        x: x,
+        y: y,
+        width: Math.max(120, end(area.x, area.width, zone.x + zone.w) - x),
+        height: Math.max(120, end(area.y, area.height, zone.y + zone.h) - y),
+    };
+}
+
+function placeInZone(win, zone, screen) {
+    if (makeResizable(win)) {
+        win.frameGeometry = zoneRect(%1.clientArea(KWin.MaximizeArea, screen, desktopOn(screen)), zone);
+    }
+})JS")
+                                                   .arg(workspaceName);
 }
 
 QPair<QString, int> readDesktopTiling(const KConfig& cfg, const QString& desktopId) {
@@ -243,41 +280,35 @@ QVector<TilingPreset> DesktopGridIO::builtInTilingPresets() {
         TilingPreset{
             .id = QStringLiteral("split-50-50"),
             .name = i18n("50 / 50 Split"),
-            .subtitle = i18n("Two equal side-by-side columns"),
             .tilesJson = QStringLiteral(R"({"layoutDirection":"horizontal","tiles":[{"width":0.5},{"width":0.5}]})"),
         },
         TilingPreset{
             .id = QStringLiteral("ultrawide-focus"),
             .name = i18n("Ultrawide Focus (25 / 50 / 25)"),
-            .subtitle = i18n("Wide centered main column with two side wings"),
             .tilesJson = QStringLiteral(
                 R"({"layoutDirection":"horizontal","tiles":[{"width":0.25},{"width":0.5},{"width":0.25}]})"),
         },
         TilingPreset{
             .id = QStringLiteral("main-and-stack"),
             .name = i18n("Coding Main + Stack"),
-            .subtitle = i18n("65% primary pane left, two stacked panes right"),
             .tilesJson = QStringLiteral(
                 R"({"layoutDirection":"horizontal","tiles":[{"width":0.65},{"layoutDirection":"vertical","tiles":[{"height":0.5},{"height":0.5}],"width":0.35}]})"),
         },
         TilingPreset{
             .id = QStringLiteral("three-columns"),
             .name = i18n("Three Equal Columns"),
-            .subtitle = i18n("Balanced thirds across wide displays"),
             .tilesJson = QStringLiteral(
                 R"({"layoutDirection":"horizontal","tiles":[{"width":0.3333},{"width":0.3334},{"width":0.3333}]})"),
         },
         TilingPreset{
             .id = QStringLiteral("quad-2x2"),
             .name = i18n("2×2 Quadrant Grid"),
-            .subtitle = i18n("Four equal corner snap zones"),
             .tilesJson = QStringLiteral(
                 R"({"layoutDirection":"horizontal","tiles":[{"layoutDirection":"vertical","tiles":[{"height":0.5},{"height":0.5}],"width":0.5},{"layoutDirection":"vertical","tiles":[{"height":0.5},{"height":0.5}],"width":0.5}]})"),
         },
         TilingPreset{
             .id = QStringLiteral("wide-70-30"),
             .name = i18n("Wide Primary + Sidebar (70 / 30)"),
-            .subtitle = i18n("Large workspace pane with a compact companion sidebar"),
             .tilesJson = QStringLiteral(R"({"layoutDirection":"horizontal","tiles":[{"width":0.7},{"width":0.3}]})"),
         },
     };
@@ -418,13 +449,7 @@ bool DesktopGridIO::writeDesktopsToKWinConfig(const QString& kwinRcPath, const D
     KConfigGroup windowsGrp = cfg.group(QStringLiteral("Windows"));
     windowsGrp.writeEntry(QStringLiteral("RollOverDesktops"), state.wrapAround);
 
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write %1.", kwinRcPath);
-        }
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 bool DesktopGridIO::applyTilingLayout(const QString& kwinRcPath, const QStringList& desktopIds,
@@ -479,13 +504,7 @@ bool DesktopGridIO::applyTilingLayout(const QString& kwinRcPath, const QStringLi
         }
     }
 
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not save tiling configuration to %1.", kwinRcPath);
-        }
-        return false;
-    }
-    return true;
+    return saveSettings(cfg, errorOut);
 }
 
 bool DesktopGridIO::applyTilePadding(const QString& kwinRcPath, const QStringList& desktopIds, int padding,
@@ -502,7 +521,7 @@ bool DesktopGridIO::applyTilePadding(const QString& kwinRcPath, const QStringLis
             desktopGrp.group(outputId).writeEntry(QStringLiteral("padding"), std::clamp(padding, 0, kMaxPadding));
         }
     }
-    if (kwinRcPath.isEmpty() || !cfg.sync()) {
+    if (kwinRcPath.isEmpty() || !saveSettings(cfg, nullptr)) {
         if (errorOut != nullptr) {
             *errorOut = i18n("Could not save tiling configuration to %1.", kwinRcPath);
         }
@@ -685,30 +704,7 @@ QVector<DesktopGridProfile> DesktopGridIO::loadProfiles(const QString& profilesP
 
 bool DesktopGridIO::saveProfiles(const QString& profilesPath, const QVector<DesktopGridProfile>& profiles,
                                  QString* errorOut) {
-    if (profilesPath.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No profiles path configured.");
-        }
-        return false;
-    }
-
-    const QFileInfo fi(profilesPath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create profiles directory %1.", fi.absolutePath());
-        }
-        return false;
-    }
-
-    const QByteArray payload = exportProfilesToJson(profiles);
-    QFile f(profilesPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write profiles file: %1", f.errorString());
-        }
-        return false;
-    }
-    return true;
+    return writeWholeFile(profilesPath, exportProfilesToJson(profiles), errorOut);
 }
 
 QByteArray DesktopGridIO::exportProfilesToJson(const QVector<DesktopGridProfile>& profiles) {
@@ -744,11 +740,11 @@ DesktopGridImportResult DesktopGridIO::parseProfilesJson(const QByteArray& jsonB
 
     const QJsonObject root = doc.object();
     if (root.value(QStringLiteral("format")).toString() != QLatin1StringView(kFormatId)) {
-        result.errorMessage = i18n("This file is not a PlasmaQoL Desktop Grid profile export.");
+        result.errorMessage = i18n("This file does not contain PlasmaQoL desktop setups.");
         return result;
     }
     if (root.value(QStringLiteral("version")).toInt() != kSchemaVersion) {
-        result.errorMessage = i18n("Unsupported Desktop Grid export version.");
+        result.errorMessage = i18n("These desktop setups were exported by an unsupported version.");
         return result;
     }
 
@@ -909,159 +905,65 @@ QVector<WindowResizePreset> DesktopGridIO::loadResizePresets(const QString& pres
 
 bool DesktopGridIO::saveResizePresets(const QString& presetsPath, const QVector<WindowResizePreset>& presets,
                                       QString* errorOut) {
-    if (presetsPath.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No resize presets path configured.");
-        }
-        return false;
-    }
-
-    const QFileInfo fi(presetsPath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create directory %1.", fi.absolutePath());
-        }
-        return false;
-    }
-
-    const QByteArray payload = QJsonDocument(QJsonObject{
-                                                 {QStringLiteral("schemaVersion"), 1},
-                                                 {QStringLiteral("presets"), resizePresetsToJson(presets)},
-                                             })
-                                   .toJson(QJsonDocument::Indented);
-    QFile f(presetsPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(payload) != payload.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write resize presets: %1", f.errorString());
-        }
-        return false;
-    }
-    return true;
+    const QJsonDocument doc(QJsonObject{
+        {QStringLiteral("schemaVersion"), 1},
+        {QStringLiteral("presets"), resizePresetsToJson(presets)},
+    });
+    return writeWholeFile(presetsPath, doc.toJson(), errorOut);
 }
 
 QString DesktopGridIO::generateResizeKWinScript(const QVector<WindowResizePreset>& presets) {
-    const QString presetsJson =
-        QString::fromUtf8(QJsonDocument(resizePresetsToJson(presets)).toJson(QJsonDocument::Compact));
+    return QStringLiteral(R"JS(// Managed by PlasmaQoL Easy Window Resize. Do not edit manually.
+const presets = %1;
 
-    return QStringLiteral("// Managed by PlasmaQoL Easy Window Resize. Do not edit manually.\n"
-                          "const presets = %1;\n"
-                          "\n"
-                          "function applyResizePreset(p) {\n"
-                          "    const win = workspace.activeWindow;\n"
-                          "    if (!win || !win.resizeable || win.specialWindow) {\n"
-                          "        return;\n"
-                          "    }\n"
-                          "    if (win.fullScreen) {\n"
-                          "        win.fullScreen = false;\n"
-                          "    }\n"
-                          "    win.setMaximize(false, false);\n"
-                          "    const area = workspace.clientArea(KWin.MaximizeArea, win);\n"
-                          "    const targetW = Math.min(area.width, p.percentage ? Math.round(area.width * p.width / "
-                          "100) : p.width);\n"
-                          "    const targetH = Math.min(area.height, p.percentage ? Math.round(area.height * p.height "
-                          "/ 100) : p.height);\n"
-                          "    let x = win.frameGeometry.x;\n"
-                          "    let y = win.frameGeometry.y;\n"
-                          "    if (p.position === 'center') {\n"
-                          "        x = area.x + Math.round((area.width - targetW) / 2);\n"
-                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
-                          "    } else if (p.position === 'left') {\n"
-                          "        x = area.x;\n"
-                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
-                          "    } else if (p.position === 'right') {\n"
-                          "        x = area.x + area.width - targetW;\n"
-                          "        y = area.y + Math.round((area.height - targetH) / 2);\n"
-                          "    } else if (p.position === 'top-left') {\n"
-                          "        x = area.x;\n"
-                          "        y = area.y;\n"
-                          "    } else if (p.position === 'top-right') {\n"
-                          "        x = area.x + area.width - targetW;\n"
-                          "        y = area.y;\n"
-                          "    } else if (p.position === 'bottom-left') {\n"
-                          "        x = area.x;\n"
-                          "        y = area.y + area.height - targetH;\n"
-                          "    } else if (p.position === 'bottom-right') {\n"
-                          "        x = area.x + area.width - targetW;\n"
-                          "        y = area.y + area.height - targetH;\n"
-                          "    }\n"
-                          "    x = Math.max(area.x, Math.min(x, area.x + area.width - targetW));\n"
-                          "    y = Math.max(area.y, Math.min(y, area.y + area.height - targetH));\n"
-                          "    win.frameGeometry = { x: x, y: y, width: targetW, height: targetH };\n"
-                          "}\n"
-                          "\n"
-                          "for (let i = 0; i < presets.length; ++i) {\n"
-                          "    const p = presets[i];\n"
-                          "    registerShortcut('PlasmaQoL_Resize_' + p.id, 'PlasmaQoL Resize: ' + p.name, p.shortcut "
-                          "|| '', function() {\n"
-                          "        applyResizePreset(p);\n"
-                          "    });\n"
-                          "}\n")
-        .arg(presetsJson);
+%2
+
+function applyResizePreset(preset) {
+    const win = workspace.activeWindow;
+    if (!makeResizable(win)) {
+        return;
+    }
+    const area = workspace.clientArea(KWin.MaximizeArea, win);
+    const wanted = function(size, whole) { return preset.percentage ? Math.round(whole * size / 100) : size; };
+    const width = Math.min(area.width, wanted(preset.width, area.width));
+    const height = Math.min(area.height, wanted(preset.height, area.height));
+
+    const roomX = area.width - width;
+    const roomY = area.height - height;
+    const old = win.frameGeometry;
+    // How far along the free room the window goes; "keep" only moves it back onto the screen
+    const spot = {
+        'center': [0.5, 0.5], 'left': [0, 0.5], 'right': [1, 0.5],
+        'top-left': [0, 0], 'top-right': [1, 0], 'bottom-left': [0, 1], 'bottom-right': [1, 1],
+    }[preset.position];
+    win.frameGeometry = {
+        x: spot ? area.x + Math.round(roomX * spot[0]) : Math.max(area.x, Math.min(old.x, area.x + roomX)),
+        y: spot ? area.y + Math.round(roomY * spot[1]) : Math.max(area.y, Math.min(old.y, area.y + roomY)),
+        width: width,
+        height: height,
+    };
+}
+
+for (const preset of presets) {
+    registerShortcut('PlasmaQoL_Resize_' + preset.id, 'PlasmaQoL Resize: ' + preset.name, preset.shortcut, function() {
+        applyResizePreset(preset);
+    });
+}
+)JS")
+        .arg(QString::fromUtf8(QJsonDocument(resizePresetsToJson(presets)).toJson(QJsonDocument::Compact)),
+             QLatin1StringView(kMakeResizable));
 }
 
 bool DesktopGridIO::installResizeKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
                                             const QVector<WindowResizePreset>& presets, QString* errorOut) {
-    if (kwinScriptsDir.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No KWin scripts directory configured.");
-        }
-        return false;
-    }
-
-    const QString scriptRoot = QDir(kwinScriptsDir).filePath(QString::fromLatin1(kResizeScriptPluginId));
-    const QString codeDir = QDir(scriptRoot).filePath(QStringLiteral("contents/code"));
-    if (!QDir().mkpath(codeDir)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create KWin script directory %1.", codeDir);
-        }
-        return false;
-    }
-
-    const QJsonObject metadata{
-        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/Script")},
-        {QStringLiteral("X-Plasma-API"), QStringLiteral("javascript")},
-        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("code/main.js")},
-        {QStringLiteral("KPlugin"),
-         QJsonObject{
-             {QStringLiteral("Id"), QString::fromLatin1(kResizeScriptPluginId)},
-             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL Easy Window Resize")},
-             {QStringLiteral("Description"),
-              QStringLiteral("Resize and position the active window using custom PlasmaQoL hotkey presets")},
-             {QStringLiteral("Version"), QStringLiteral("1.0")},
-             {QStringLiteral("License"), QStringLiteral("GPL-3.0-or-later")},
-         }},
+    const KWinPackage package{
+        .id = QLatin1StringView(kResizeScriptPluginId),
+        .name = QStringLiteral("PlasmaQoL Easy Window Resize"),
+        .description = QStringLiteral("Resize and position the active window using custom PlasmaQoL hotkey presets"),
+        .mainFile = QStringLiteral("code/main.js"),
     };
-
-    {
-        QFile mf(QDir(scriptRoot).filePath(QStringLiteral("metadata.json")));
-        const QByteArray bytes = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
-        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) || mf.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write KWin script metadata: %1", mf.errorString());
-            }
-            return false;
-        }
-    }
-
-    {
-        QFile js(QDir(codeDir).filePath(QStringLiteral("main.js")));
-        const QByteArray bytes = generateResizeKWinScript(presets).toUtf8();
-        if (!js.open(QIODevice::WriteOnly | QIODevice::Truncate) || js.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write KWin script code: %1", js.errorString());
-            }
-            return false;
-        }
-    }
-
-    if (!kwinRcPath.isEmpty()) {
-        KConfig cfg(kwinRcPath, KConfig::SimpleConfig);
-        KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
-        plugins.writeEntry(QStringLiteral("plasmaqol-easy-resizeEnabled"), !presets.isEmpty());
-        cfg.sync();
-    }
-
-    return true;
+    return package.install(kwinScriptsDir, generateResizeKWinScript(presets).toUtf8(), errorOut) &&
+           package.setEnabled(kwinRcPath, !presets.isEmpty(), errorOut);
 }
 
 DesktopViewportSettings DesktopGridIO::readViewportSettings(const QString& kwinRcPath,
@@ -1081,6 +983,9 @@ DesktopViewportSettings DesktopGridIO::readViewportSettings(const QString& kwinR
             const int parsed = edgeStr.section(QLatin1Char(','), 0, 0).toInt(&ok);
             s.overviewScreenEdge = (ok && parsed >= 0 && parsed <= 7) ? parsed : -1;
         }
+
+        s.desktopsPerMonitor =
+            cfg.group(QStringLiteral("Windows")).readEntry(QStringLiteral("PerOutputVirtualDesktops"), false);
 
         const KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
         const bool slideOn = plugins.readEntry(QStringLiteral("slideEnabled"), true);
@@ -1209,6 +1114,8 @@ bool DesktopGridIO::writeViewportSettings(const QString& kwinRcPath, const QStri
     const auto edgeCode = [](int edge) { return edge >= 0 && edge <= 7 ? edge : 9; }; // 9 = ElectricNone
     put(overview, "BorderActivate", edgeCode(old.overviewScreenEdge), edgeCode(settings.overviewScreenEdge));
 
+    put(QStringLiteral("Windows"), "PerOutputVirtualDesktops", old.desktopsPerMonitor, settings.desktopsPerMonitor);
+
     if (old.switchAnimation != settings.switchAnimation) {
         KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
         plugins.writeEntry("slideEnabled", settings.switchAnimation == QLatin1StringView("slide"));
@@ -1245,33 +1152,23 @@ bool DesktopGridIO::writeViewportSettings(const QString& kwinRcPath, const QStri
 
     put(QStringLiteral("Windows"), "ElectricBorderTiling", old.electricBorderTiling, settings.electricBorderTiling);
 
-    if (!cfg.sync()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write viewport settings to %1.", kwinRcPath);
-        }
+    if (!saveSettings(cfg, errorOut)) {
         return false;
     }
 
     if (!desktopBarConfigPath.isEmpty()) {
-        const QFileInfo barFi(desktopBarConfigPath);
-        QDir().mkpath(barFi.absolutePath());
-        QFile barFile(desktopBarConfigPath);
-        const QByteArray bytes =
-            QJsonDocument(QJsonObject{
-                              {QStringLiteral("schemaVersion"), 1},
-                              {QStringLiteral("edge"), settings.desktopBarEdge},
-                              {QStringLiteral("easySnapMode"), settings.easySnapMode},
-                              {QStringLiteral("tabBoxCustomStyle"), settings.tabBoxCustomStyle},
-                              {QStringLiteral("tabBoxCustomPosition"), settings.tabBoxCustomPosition},
-                              {QStringLiteral("tabBoxCustomThumbWidth"), settings.tabBoxCustomThumbWidth},
-                              {QStringLiteral("tabBoxCustomShowNumbers"), settings.tabBoxCustomShowNumbers},
-                              {QStringLiteral("tabBoxCustomShowClose"), settings.tabBoxCustomShowClose},
-                              {QStringLiteral("tabBoxCustomDimMinimized"), settings.tabBoxCustomDimMinimized},
-                          })
-                .toJson(QJsonDocument::Indented);
-        if (barFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-            barFile.write(bytes);
-        }
+        const QJsonDocument doc(QJsonObject{
+            {QStringLiteral("schemaVersion"), 1},
+            {QStringLiteral("edge"), settings.desktopBarEdge},
+            {QStringLiteral("easySnapMode"), settings.easySnapMode},
+            {QStringLiteral("tabBoxCustomStyle"), settings.tabBoxCustomStyle},
+            {QStringLiteral("tabBoxCustomPosition"), settings.tabBoxCustomPosition},
+            {QStringLiteral("tabBoxCustomThumbWidth"), settings.tabBoxCustomThumbWidth},
+            {QStringLiteral("tabBoxCustomShowNumbers"), settings.tabBoxCustomShowNumbers},
+            {QStringLiteral("tabBoxCustomShowClose"), settings.tabBoxCustomShowClose},
+            {QStringLiteral("tabBoxCustomDimMinimized"), settings.tabBoxCustomDimMinimized},
+        });
+        return writeWholeFile(desktopBarConfigPath, doc.toJson(), errorOut);
     }
 
     return true;
@@ -1326,34 +1223,11 @@ QVector<CustomSnapLayout> DesktopGridIO::loadCustomSnapLayouts(const QString& la
 
 bool DesktopGridIO::saveCustomSnapLayouts(const QString& layoutsPath, const QVector<CustomSnapLayout>& layouts,
                                           QString* errorOut) {
-    if (layoutsPath.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No snap layouts path configured.");
-        }
-        return false;
-    }
-
-    const QFileInfo fi(layoutsPath);
-    if (!QDir().mkpath(fi.absolutePath())) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create directory %1.", fi.absolutePath());
-        }
-        return false;
-    }
-
-    const QByteArray bytes = QJsonDocument(QJsonObject{
-                                               {QStringLiteral("schemaVersion"), 1},
-                                               {QStringLiteral("layouts"), customSnapLayoutsToJson(layouts)},
-                                           })
-                                 .toJson(QJsonDocument::Indented);
-    QFile f(layoutsPath);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(bytes) != bytes.size()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not write custom snap layouts: %1", f.errorString());
-        }
-        return false;
-    }
-    return true;
+    const QJsonDocument doc(QJsonObject{
+        {QStringLiteral("schemaVersion"), 1},
+        {QStringLiteral("layouts"), customSnapLayoutsToJson(layouts)},
+    });
+    return writeWholeFile(layoutsPath, doc.toJson(), errorOut);
 }
 
 QVector<SnapZoneRect> DesktopGridIO::flattenSnapZones(const QString& tilesJson) {
@@ -1411,7 +1285,7 @@ bool DesktopGridIO::saveSnapAssignments(const QString& path, const QVector<SnapA
         {QStringLiteral("schemaVersion"), 1},
         {QStringLiteral("assignments"), snapAssignmentsToJson(assignments)},
     });
-    return writeScriptFile(path, doc.toJson(QJsonDocument::Indented), errorOut);
+    return writeWholeFile(path, doc.toJson(), errorOut);
 }
 
 void DesktopGridIO::recordSnapAssignment(QVector<SnapAssignment>& assignments, const SnapAssignment& added) {
@@ -1429,8 +1303,8 @@ const pad = %2;
 
 %3
 
-function zoneForKey(win, key) {
-    const matches = matchingLayouts(win);
+function zoneForKey(screen, key) {
+    const matches = matchingLayouts(screen);
     // A layout without hotkeys of its own borrows them, zone by zone, from the next matching layout.
     const owner = matches.find(function(l) { return l.keys.some(function(k) { return k !== ''; }); });
     const zone = owner ? owner.keys.indexOf(key) : -1;
@@ -1439,23 +1313,10 @@ function zoneForKey(win, key) {
 
 function snapActiveWindow(key) {
     const win = workspace.activeWindow;
-    if (!win || !win.resizeable || win.specialWindow) {
-        return;
+    const zone = win ? zoneForKey(win.output, key) : null;
+    if (zone) {
+        placeInZone(win, zone, win.output);
     }
-    const target = zoneForKey(win, key);
-    if (!target) {
-        return;
-    }
-    if (win.fullScreen) {
-        win.fullScreen = false;
-    }
-    win.setMaximize(false, false);
-    const area = workspace.clientArea(KWin.MaximizeArea, win);
-    const x = area.x + Math.round(area.width * target.x) + pad;
-    const y = area.y + Math.round(area.height * target.y) + pad;
-    const w = Math.max(120, Math.round(area.width * target.w) - pad * 2);
-    const h = Math.max(120, Math.round(area.height * target.h) - pad * 2);
-    win.frameGeometry = { x: x, y: y, width: w, height: h };
 }
 
 const keys = new Set([].concat(...layouts.map(function(l) { return l.keys; })));
@@ -1467,75 +1328,22 @@ keys.forEach(function(key) {
 });
 )JS")
         .arg(assignmentsToScript(assignments), QString::number(std::clamp(padding, 0, kMaxPadding)),
-             matchingLayoutsFunction(QStringLiteral("workspace")));
+             zoneFunctions(QStringLiteral("workspace")));
 }
 
 bool DesktopGridIO::installSnapZonesKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
                                                const QVector<SnapAssignment>& assignments, int padding,
                                                QString* errorOut) {
-    if (kwinScriptsDir.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No KWin scripts directory configured.");
-        }
-        return false;
-    }
-
-    const QString scriptRoot = QDir(kwinScriptsDir).filePath(QString::fromLatin1(kSnapZonesScriptPluginId));
-    const QString codeDir = QDir(scriptRoot).filePath(QStringLiteral("contents/code"));
-    if (!QDir().mkpath(codeDir)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create KWin script directory %1.", codeDir);
-        }
-        return false;
-    }
-
-    const QJsonObject metadata{
-        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/Script")},
-        {QStringLiteral("X-Plasma-API"), QStringLiteral("javascript")},
-        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("code/main.js")},
-        {QStringLiteral("KPlugin"),
-         QJsonObject{
-             {QStringLiteral("Id"), QString::fromLatin1(kSnapZonesScriptPluginId)},
-             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL Snap Zone Hotkeys")},
-             {QStringLiteral("Description"),
-              QStringLiteral("Snap the active window directly into custom PlasmaQoL snap zones via global hotkeys")},
-             {QStringLiteral("Version"), QStringLiteral("1.0")},
-             {QStringLiteral("License"), QStringLiteral("GPL-3.0-or-later")},
-         }},
+    const KWinPackage package{
+        .id = QLatin1StringView(kSnapZonesScriptPluginId),
+        .name = QStringLiteral("PlasmaQoL Snap Zone Hotkeys"),
+        .description =
+            QStringLiteral("Snap the active window directly into custom PlasmaQoL snap zones via global hotkeys"),
+        .mainFile = QStringLiteral("code/main.js"),
     };
-
-    {
-        QFile mf(QDir(scriptRoot).filePath(QStringLiteral("metadata.json")));
-        const QByteArray bytes = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
-        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) || mf.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write KWin snap script metadata: %1", mf.errorString());
-            }
-            return false;
-        }
-    }
-
-    {
-        QFile js(QDir(codeDir).filePath(QStringLiteral("main.js")));
-        const QByteArray bytes = generateSnapZonesKWinScript(assignments, padding).toUtf8();
-        if (!js.open(QIODevice::WriteOnly | QIODevice::Truncate) || js.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write KWin snap script code: %1", js.errorString());
-            }
-            return false;
-        }
-    }
-
-    const bool hasAnyShortcut =
-        std::ranges::any_of(assignments, [](const SnapAssignment& a) { return a.hasShortcuts(); });
-    if (!kwinRcPath.isEmpty()) {
-        KConfig cfg(kwinRcPath, KConfig::SimpleConfig);
-        KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
-        plugins.writeEntry(QStringLiteral("plasmaqol-snap-zonesEnabled"), hasAnyShortcut);
-        cfg.sync();
-    }
-
-    return true;
+    const bool hasKeys = std::ranges::any_of(assignments, &SnapAssignment::hasShortcuts);
+    return package.install(kwinScriptsDir, generateSnapZonesKWinScript(assignments, padding).toUtf8(), errorOut) &&
+           package.setEnabled(kwinRcPath, hasKeys, errorOut);
 }
 
 QString DesktopGridIO::generateEasySnapKWinQml(const QVector<SnapAssignment>& assignments, const QString& mode,
@@ -1555,66 +1363,92 @@ Item {
     readonly property var layouts: %1
     readonly property string snapMode: "%2"
     readonly property int pad: %3
+    readonly property int barWidth: 336
+    readonly property int barHeight: 100
 
     property var zones: []
+    property var screen: null // the one under the cursor; the middle of the window may still be on another
     property var draggingWin: null
-    property var activeArea: Qt.rect(0, 0, 1920, 1080)
-    property point dragStartCursor: Qt.point(0, 0)
+    property var dragStart: null
+    property bool cancelled: false
+    property rect activeArea: Qt.rect(0, 0, 1920, 1080)
     property bool overlayVisible: false
     property int hoveredZoneIndex: -1
 
     %4
 
-    function resolveZonesForWindow(win) {
-        var matches = matchingLayouts(win)
-        return matches.length > 0 ? matches[0].zones : []
-    }
-
     function attachWindow(win) {
-        if (!win || !win.normalWindow || !win.resizeable || win.specialWindow) return
+        if (!win || !win.normalWindow || win.specialWindow) return
         // These outlive the script when it is replaced; "root" is null from then on.
         win.interactiveMoveResizeStarted.connect(function() {
-            if (!root || !win.move || win.resize) return
-            root.draggingWin = win
-            root.zones = root.resolveZonesForWindow(win)
-            root.activeArea = Workspace.clientArea(KWin.MaximizeArea, win)
-            root.dragStartCursor = Workspace.cursorPos
-            root.hoveredZoneIndex = -1
-            root.overlayVisible = false
-            pollTimer.start()
+            if (root && win.move) root.startDrag(win)
+        })
+        win.maximizedAboutToChange.connect(function(mode) {
+            // Esc maximizes the window again before the drag counts as finished
+            if (root && root.draggingWin === win && !win.move && mode !== 0 && mode === root.dragStart.maximized) {
+                root.cancelled = true
+            }
         })
         win.interactiveMoveResizeFinished.connect(function() {
-            if (!root) return
-            pollTimer.stop()
-            var targetIdx = root.hoveredZoneIndex
-            var targetWin = root.draggingWin
-            var targetZones = root.zones
-            root.overlayVisible = false
-            root.hoveredZoneIndex = -1
-            root.draggingWin = null
-            if (targetWin && targetIdx >= 0 && targetIdx < targetZones.length) {
-                root.snapWindowToZone(targetWin, targetZones[targetIdx])
-            }
+            if (root && root.draggingWin === win) root.finishDrag(win)
         })
     }
 
-    function snapWindowToZone(win, z) {
-        if (!win || !z) return
-        if (win.fullScreen) win.fullScreen = false
-        win.setMaximize(false, false)
-        var area = Workspace.clientArea(KWin.MaximizeArea, win)
-        var x = area.x + Math.round(area.width * z.x) + root.pad
-        var y = area.y + Math.round(area.height * z.y) + root.pad
-        var w = Math.max(120, Math.round(area.width * z.w) - root.pad * 2)
-        var h = Math.max(120, Math.round(area.height * z.h) - root.pad * 2)
-        win.frameGeometry = Qt.rect(x, y, w, h)
+    function startDrag(win) {
+        const cursor = Workspace.cursorPos
+        dragStart = {
+            x: win.frameGeometry.x, y: win.frameGeometry.y, maximized: win.maximizeMode, tile: win.tile,
+            cursorX: cursor.x, cursorY: cursor.y,
+        }
+        cancelled = false
+        hoveredZoneIndex = -1
+        overlayVisible = false
+        draggingWin = win
+        pollTimer.start()
+    }
+
+    function finishDrag(win) {
+        pollTimer.stop()
+        if (overlayVisible) trackCursor() // it may have moved on since the last look
+        const zone = hoveredZoneIndex >= 0 ? zones[hoveredZoneIndex] : null
+        const backInPlace = win.frameGeometry.x === dragStart.x && win.frameGeometry.y === dragStart.y
+        const backInTile = !!dragStart.tile && win.tile === dragStart.tile
+        draggingWin = null
+        overlayVisible = false
+        hoveredZoneIndex = -1
+        if (zone && !cancelled && !backInPlace && !backInTile) placeInZone(win, zone, screen)
+    }
+
+    function zoneAt(cursor, x, y, width, height) {
+        return zones.findIndex(function(z) {
+            return cursor.x >= x + z.x * width && cursor.x <= x + (z.x + z.w) * width
+                && cursor.y >= y + z.y * height && cursor.y <= y + (z.y + z.h) * height
+        })
+    }
+
+    function trackCursor() {
+        const c = Workspace.cursorPos
+        screen = Workspace.screenAt(c)
+        const area = Workspace.clientArea(KWin.MaximizeArea, screen, desktopOn(screen))
+        const layout = matchingLayouts(screen)[0]
+        const found = layout ? layout.zones : []
+        activeArea = area
+        if (zones !== found) zones = found
+
+        if (snapMode === "top-bar") {
+            overlayVisible = zones.length > 0 && c.y <= area.y + (overlayVisible ? 150 : 44)
+            hoveredZoneIndex = overlayVisible
+                ? zoneAt(c, area.x + Math.round((area.width - barWidth) / 2) + 10, area.y + 24, barWidth - 20, barHeight - 20)
+                : -1
+        } else {
+            const moved = Math.hypot(c.x - dragStart.cursorX, c.y - dragStart.cursorY)
+            overlayVisible = zones.length > 0 && (overlayVisible || moved >= 20)
+            hoveredZoneIndex = overlayVisible ? zoneAt(c, area.x, area.y, area.width, area.height) : -1
+        }
     }
 
     Component.onCompleted: {
-        var list = Workspace.windows
-        for (var i = 0; i < list.length; ++i) {
-            attachWindow(list[i])
-        }
+        for (const win of Workspace.windows) attachWindow(win)
     }
 
     Connections {
@@ -1629,160 +1463,111 @@ Item {
         interval: 30
         repeat: true
         onTriggered: {
-            if (!root.draggingWin) {
+            if (root.draggingWin) {
+                root.trackCursor()
+            } else { // closed in the middle of the drag
                 stop()
-                return
-            }
-            var c = Workspace.cursorPos
-            var area = Workspace.clientArea(KWin.MaximizeArea, root.draggingWin)
-            root.activeArea = area
-            root.zones = root.resolveZonesForWindow(root.draggingWin)
-            if (root.zones.length === 0) {
                 root.overlayVisible = false
-                root.hoveredZoneIndex = -1
-                return
-            }
-
-            if (root.snapMode === "top-bar") {
-                var triggerY = root.overlayVisible ? (area.y + 150) : (area.y + 44)
-                if (c.y <= triggerY && c.x >= area.x && c.x <= area.x + area.width) {
-                    root.overlayVisible = true
-                    var barW = 336
-                    var barH = 100
-                    var barX = area.x + Math.round((area.width - barW) / 2)
-                    var barY = area.y + 14
-                    var innerX = barX + 10
-                    var innerY = barY + 10
-                    var innerW = barW - 20
-                    var innerH = barH - 20
-                    var found = -1
-                    for (var i = 0; i < root.zones.length; ++i) {
-                        var z = root.zones[i]
-                        var zx = innerX + z.x * innerW
-                        var zy = innerY + z.y * innerH
-                        var zw = z.w * innerW
-                        var zh = z.h * innerH
-                        if (c.x >= zx && c.x <= zx + zw && c.y >= zy && c.y <= zy + zh) {
-                            found = i
-                            break
-                        }
-                    }
-                    root.hoveredZoneIndex = found
-                } else {
-                    root.overlayVisible = false
-                    root.hoveredZoneIndex = -1
-                }
-            } else {
-                var dx = c.x - root.dragStartCursor.x
-                var dy = c.y - root.dragStartCursor.y
-                if (!root.overlayVisible && (dx * dx + dy * dy) < 400) {
-                    return
-                }
-                root.overlayVisible = true
-                var hit = -1
-                for (var j = 0; j < root.zones.length; ++j) {
-                    var oz = root.zones[j]
-                    var ox = area.x + oz.x * area.width
-                    var oy = area.y + oz.y * area.height
-                    var ow = oz.w * area.width
-                    var oh = oz.h * area.height
-                    if (c.x >= ox && c.x <= ox + ow && c.y >= oy && c.y <= oy + oh) {
-                        hit = j
-                        break
-                    }
-                }
-                root.hoveredZoneIndex = hit
             }
         }
     }
 
+    // The windows come from Instantiators, because Qt never shows a window whose parent is an item without a window.
+
     // Translucent target zone preview / full-screen overlay
-    QtWindow.Window {
-        id: fullOverlay
-        visible: root.overlayVisible && (root.snapMode === "overlay" || root.hoveredZoneIndex >= 0)
-        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.WindowTransparentForInput
-        color: "transparent"
-        x: root.activeArea.x
-        y: root.activeArea.y
-        width: root.activeArea.width
-        height: root.activeArea.height
+    Instantiator {
+        active: root.overlayVisible && (root.snapMode === "overlay" || root.hoveredZoneIndex >= 0)
+        delegate: QtWindow.Window {
+            id: fullOverlay
+            visible: true
+            flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.WindowTransparentForInput
+            color: "transparent"
+            x: root.activeArea.x
+            y: root.activeArea.y
+            width: root.activeArea.width
+            height: root.activeArea.height
 
-        Repeater {
-            model: root.zones
-            delegate: Rectangle {
-                required property var modelData
-                required property int index
-                readonly property bool isHit: root.hoveredZoneIndex === index
-                visible: root.snapMode === "overlay" || isHit
-                x: Math.round(modelData.x * fullOverlay.width) + root.pad
-                y: Math.round(modelData.y * fullOverlay.height) + root.pad
-                width: Math.max(40, Math.round(modelData.w * fullOverlay.width) - root.pad * 2)
-                height: Math.max(40, Math.round(modelData.h * fullOverlay.height) - root.pad * 2)
-                radius: 10
-                color: isHit
-                    ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.24)
-                    : Qt.rgba(0.12, 0.14, 0.18, 0.26)
-                border.width: isHit ? 3 : 2
-                border.color: isHit
-                    ? Kirigami.Theme.highlightColor
-                    : Qt.rgba(1, 1, 1, 0.35)
+            Repeater {
+                model: root.zones
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    readonly property bool isHit: root.hoveredZoneIndex === index
+                    visible: root.snapMode === "overlay" || isHit
+                    readonly property var place: root.zoneRect({ x: 0, y: 0, width: fullOverlay.width, height: fullOverlay.height }, modelData)
+                    x: place.x
+                    y: place.y
+                    width: place.width
+                    height: place.height
+                    radius: 10
+                    color: isHit
+                        ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.24)
+                        : Qt.rgba(0.12, 0.14, 0.18, 0.26)
+                    border.width: isHit ? 3 : 2
+                    border.color: isHit
+                        ? Kirigami.Theme.highlightColor
+                        : Qt.rgba(1, 1, 1, 0.35)
 
-                Text {
-                    anchors.centerIn: parent
-                    text: String(modelData.index)
-                    font.pixelSize: 28
-                    font.bold: true
-                    color: isHit ? "#ffffff" : Qt.rgba(1, 1, 1, 0.72)
+                    Text {
+                        anchors.centerIn: parent
+                        text: String(modelData.index)
+                        font.pixelSize: 28
+                        font.bold: true
+                        color: isHit ? "#ffffff" : Qt.rgba(1, 1, 1, 0.72)
+                    }
                 }
             }
         }
     }
 
     // Top-Edge Drop Bar (Windows 11 Snap Layouts style)
-    QtWindow.Window {
-        id: topBarOverlay
-        visible: root.overlayVisible && root.snapMode === "top-bar"
-        flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.WindowTransparentForInput
-        color: "transparent"
-        width: 336
-        height: 100
-        x: root.activeArea.x + Math.round((root.activeArea.width - width) / 2)
-        y: root.activeArea.y + 14
+    Instantiator {
+        active: root.overlayVisible && root.snapMode === "top-bar"
+        delegate: QtWindow.Window {
+            id: topBarOverlay
+            visible: true
+            flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.X11BypassWindowManagerHint | Qt.WindowTransparentForInput
+            color: "transparent"
+            width: root.barWidth
+            height: root.barHeight
+            x: root.activeArea.x + Math.round((root.activeArea.width - width) / 2)
+            y: root.activeArea.y + 14
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 12
-            color: Qt.rgba(0.1, 0.11, 0.14, 0.9)
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.22)
-
-            Item {
+            Rectangle {
                 anchors.fill: parent
-                anchors.margins: 10
+                radius: 12
+                color: Qt.rgba(0.1, 0.11, 0.14, 0.9)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.22)
 
-                Repeater {
-                    model: root.zones
-                    delegate: Rectangle {
-                        required property var modelData
-                        required property int index
-                        readonly property bool isHit: root.hoveredZoneIndex === index
-                        x: Math.round(modelData.x * parent.width) + 2
-                        y: Math.round(modelData.y * parent.height) + 2
-                        width: Math.max(16, Math.round(modelData.w * parent.width) - 4)
-                        height: Math.max(16, Math.round(modelData.h * parent.height) - 4)
-                        radius: 6
-                        color: isHit
-                            ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.55)
-                            : Qt.rgba(1, 1, 1, 0.12)
-                        border.width: isHit ? 2 : 1
-                        border.color: isHit ? Kirigami.Theme.highlightColor : Qt.rgba(1, 1, 1, 0.3)
+                Item {
+                    anchors.fill: parent
+                    anchors.margins: 10
 
-                        Text {
-                            anchors.centerIn: parent
-                            text: String(modelData.index)
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: "#ffffff"
+                    Repeater {
+                        model: root.zones
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property bool isHit: root.hoveredZoneIndex === index
+                            x: Math.round(modelData.x * parent.width) + 2
+                            y: Math.round(modelData.y * parent.height) + 2
+                            width: Math.max(16, Math.round(modelData.w * parent.width) - 4)
+                            height: Math.max(16, Math.round(modelData.h * parent.height) - 4)
+                            radius: 6
+                            color: isHit
+                                ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.55)
+                                : Qt.rgba(1, 1, 1, 0.12)
+                            border.width: isHit ? 2 : 1
+                            border.color: isHit ? Kirigami.Theme.highlightColor : Qt.rgba(1, 1, 1, 0.3)
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: String(modelData.index)
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: "#ffffff"
+                            }
                         }
                     }
                 }
@@ -1792,401 +1577,36 @@ Item {
 }
 )QML")
         .arg(assignmentsToScript(assignments), cleanMode, QString::number(std::clamp(padding, 0, kMaxPadding)),
-             matchingLayoutsFunction(QStringLiteral("Workspace")));
+             zoneFunctions(QStringLiteral("Workspace")));
 }
 
 bool DesktopGridIO::installEasySnapKWinScript(const QString& kwinScriptsDir, const QString& kwinRcPath,
                                               const QVector<SnapAssignment>& assignments, const QString& mode,
                                               int padding, QString* errorOut) {
-    if (kwinScriptsDir.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No KWin scripts directory configured.");
-        }
-        return false;
-    }
-
-    const QString scriptRoot = QDir(kwinScriptsDir).filePath(QString::fromLatin1(kEasySnapScriptPluginId));
-    const QString uiDir = QDir(scriptRoot).filePath(QStringLiteral("contents/ui"));
-    if (!QDir().mkpath(uiDir)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create KWin Easy Snap script directory %1.", uiDir);
-        }
-        return false;
-    }
-
-    const QJsonObject metadata{
-        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/Script")},
-        {QStringLiteral("X-Plasma-API"), QStringLiteral("declarativescript")},
-        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("ui/main.qml")},
-        {QStringLiteral("KPlugin"),
-         QJsonObject{
-             {QStringLiteral("Id"), QString::fromLatin1(kEasySnapScriptPluginId)},
-             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL Easy Snap")},
-             {QStringLiteral("Description"),
-              QStringLiteral("Snap windows into custom PlasmaQoL zones by dragging without holding Shift")},
-             {QStringLiteral("Version"), QStringLiteral("1.0")},
-             {QStringLiteral("License"), QStringLiteral("GPL-3.0-or-later")},
-         }},
+    const KWinPackage package{
+        .id = QLatin1StringView(kEasySnapScriptPluginId),
+        .name = QStringLiteral("PlasmaQoL Easy Snap"),
+        .description = QStringLiteral("Snap windows into custom PlasmaQoL zones by dragging without holding Shift"),
+        .mainFile = QStringLiteral("ui/main.qml"),
     };
-
-    {
-        QFile mf(QDir(scriptRoot).filePath(QStringLiteral("metadata.json")));
-        const QByteArray bytes = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
-        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) || mf.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write Easy Snap metadata: %1", mf.errorString());
-            }
-            return false;
-        }
-    }
-
-    {
-        QFile qml(QDir(uiDir).filePath(QStringLiteral("main.qml")));
-        const QByteArray bytes = generateEasySnapKWinQml(assignments, mode, padding).toUtf8();
-        if (!qml.open(QIODevice::WriteOnly | QIODevice::Truncate) || qml.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write Easy Snap QML overlay: %1", qml.errorString());
-            }
-            return false;
-        }
-    }
-
     const bool enabled =
         (mode == QLatin1StringView("top-bar") || mode == QLatin1StringView("overlay")) && !assignments.isEmpty();
-    if (!kwinRcPath.isEmpty()) {
-        KConfig cfg(kwinRcPath, KConfig::SimpleConfig);
-        KConfigGroup plugins = cfg.group(QStringLiteral("Plugins"));
-        plugins.writeEntry(QStringLiteral("plasmaqol-easy-snapEnabled"), enabled);
-        cfg.sync();
-    }
-    return true;
-}
-
-QString DesktopGridIO::generateCustomTabBoxQml(const DesktopViewportSettings& settings) {
-    const QString style = (settings.tabBoxCustomStyle == QLatin1StringView("list") ||
-                           settings.tabBoxCustomStyle == QLatin1StringView("dock"))
-                              ? settings.tabBoxCustomStyle
-                              : QStringLiteral("grid");
-    const QString pos = (settings.tabBoxCustomPosition == QLatin1StringView("top") ||
-                         settings.tabBoxCustomPosition == QLatin1StringView("bottom") ||
-                         settings.tabBoxCustomPosition == QLatin1StringView("left") ||
-                         settings.tabBoxCustomPosition == QLatin1StringView("right"))
-                            ? settings.tabBoxCustomPosition
-                            : QStringLiteral("center");
-    const int thumbW = std::clamp(settings.tabBoxCustomThumbWidth, 160, 340);
-
-    return QStringLiteral(R"QML(// Managed by PlasmaQoL Custom Alt+Tab Studio. Do not edit manually.
-import QtQuick
-import QtQuick.Layouts
-import org.kde.plasma.core as PlasmaCore
-import org.kde.plasma.components as PlasmaComponents3
-import org.kde.kwin as KWin
-import org.kde.kirigami as Kirigami
-
-KWin.TabBoxSwitcher {
-    id: tabBox
-
-    readonly property string cardStyle: "%1"
-    readonly property string anchorPos: "%2"
-    readonly property int thumbWidth: %3
-    readonly property bool showNumbers: %4
-    readonly property bool showCloseBtn: %5
-    readonly property bool dimMinimized: %6
-
-    Instantiator {
-        active: tabBox.visible
-        delegate: PlasmaCore.Dialog {
-            id: dlg
-            location: PlasmaCore.Types.Floating
-            visible: true
-            flags: Qt.ToolTip | Qt.X11BypassWindowManagerHint
-
-            x: {
-                if (tabBox.anchorPos === "left") return tabBox.screenGeometry.x + 20
-                if (tabBox.anchorPos === "right") return tabBox.screenGeometry.x + tabBox.screenGeometry.width - dialogMain.width - 20
-                return tabBox.screenGeometry.x + Math.round((tabBox.screenGeometry.width - dialogMain.width) / 2)
-            }
-            y: {
-                if (tabBox.anchorPos === "top") return tabBox.screenGeometry.y + 24
-                if (tabBox.anchorPos === "bottom") return tabBox.screenGeometry.y + tabBox.screenGeometry.height - dialogMain.height - 28
-                return tabBox.screenGeometry.y + Math.round((tabBox.screenGeometry.height - dialogMain.height) / 2)
-            }
-
-            mainItem: FocusScope {
-                id: dialogMain
-                focus: true
-
-                readonly property int maxW: Math.round(tabBox.screenGeometry.width * 0.88)
-                readonly property int maxH: Math.round(tabBox.screenGeometry.height * 0.74)
-                readonly property real aspect: Math.max(1.2, tabBox.screenGeometry.width / Math.max(1, tabBox.screenGeometry.height))
-                readonly property int cardW: tabBox.cardStyle === "dock" ? 112 : (tabBox.cardStyle === "list" ? 380 : tabBox.thumbWidth)
-                readonly property int cardH: tabBox.cardStyle === "dock" ? 108 : (tabBox.cardStyle === "list" ? 54 : Math.round(tabBox.thumbWidth / aspect) + 46)
-                readonly property int cols: tabBox.cardStyle === "list"
-                    ? 1
-                    : Math.max(1, Math.min(Math.max(1, tabBox.model.count), Math.floor(maxW / (cardW + 12))))
-                readonly property int rows: Math.max(1, Math.ceil(Math.max(1, tabBox.model.count) / cols))
-
-                width: Math.min(maxW, cols * (cardW + 12) + 24)
-                height: Math.min(maxH, rows * (cardH + 12) + (tabBox.cardStyle === "dock" ? 56 : 24))
-
-                GridView {
-                    id: view
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    anchors.bottomMargin: tabBox.cardStyle === "dock" ? 44 : 12
-                    clip: true
-                    focus: true
-                    model: tabBox.model
-                    currentIndex: tabBox.currentIndex
-                    cellWidth: dialogMain.cardW + 12
-                    cellHeight: dialogMain.cardH + 12
-                    highlightMoveDuration: 0
-
-                    delegate: Item {
-                        id: cell
-                        required property int index
-                        required property var model
-                        readonly property bool isSelected: index === tabBox.currentIndex
-                        readonly property bool isMin: !!model.minimized
-
-                        width: view.cellWidth
-                        height: view.cellHeight
-
-                        Rectangle {
-                            anchors.fill: parent
-                            anchors.margins: 5
-                            radius: 10
-                            opacity: (tabBox.dimMinimized && cell.isMin && !cell.isSelected) ? 0.52 : 1.0
-                            color: cell.isSelected
-                                ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.24)
-                                : Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.65)
-                            border.width: cell.isSelected ? 2 : 1
-                            border.color: cell.isSelected
-                                ? Kirigami.Theme.highlightColor
-                                : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.14)
-
-                            MouseArea {
-                                id: cardMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                onClicked: tabBox.model.activate(cell.index)
-                            }
-
-                            // STYLE 1: THUMBNAIL GRID CARD
-                            ColumnLayout {
-                                visible: tabBox.cardStyle === "grid"
-                                anchors.fill: parent
-                                anchors.margins: 8
-                                spacing: 6
-
-                                Item {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-
-                                    KWin.WindowThumbnail {
-                                        anchors.fill: parent
-                                        wId: cell.model.windowId
-                                    }
-
-                                    // Index number badge (1..9)
-                                    Rectangle {
-                                        visible: tabBox.showNumbers && cell.index < 9
-                                        anchors.top: parent.top
-                                        anchors.left: parent.left
-                                        anchors.margins: 4
-                                        width: 22; height: 22; radius: 6
-                                        color: cell.isSelected ? Kirigami.Theme.highlightColor : Qt.rgba(0.1, 0.11, 0.14, 0.85)
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: String(cell.index + 1)
-                                            font.pixelSize: 11
-                                            font.bold: true
-                                            color: "#ffffff"
-                                        }
-                                    }
-
-                                    // Close button
-                                    PlasmaComponents3.ToolButton {
-                                        visible: tabBox.showCloseBtn && !!cell.model.closeable && (cell.isSelected || cardMouse.containsMouse)
-                                        anchors.top: parent.top
-                                        anchors.right: parent.right
-                                        anchors.margins: 2
-                                        icon.name: "window-close"
-                                        onClicked: tabBox.model.close(cell.index)
-                                    }
-                                }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-                                    Kirigami.Icon {
-                                        Layout.preferredWidth: 18
-                                        Layout.preferredHeight: 18
-                                        source: cell.model.icon
-                                    }
-                                    PlasmaComponents3.Label {
-                                        Layout.fillWidth: true
-                                        text: cell.model.caption || ""
-                                        font.weight: cell.isSelected ? Font.DemiBold : Font.Normal
-                                        font.pixelSize: 12
-                                        elide: Text.ElideRight
-                                    }
-                                }
-                            }
-
-                            // STYLE 2: COMPACT LIST ROW
-                            RowLayout {
-                                visible: tabBox.cardStyle === "list"
-                                anchors.fill: parent
-                                anchors.leftMargin: 10
-                                anchors.rightMargin: 8
-                                spacing: 10
-
-                                Rectangle {
-                                    visible: tabBox.showNumbers && cell.index < 9
-                                    Layout.preferredWidth: 20
-                                    Layout.preferredHeight: 20
-                                    radius: 5
-                                    color: cell.isSelected ? Kirigami.Theme.highlightColor : Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.12)
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: String(cell.index + 1)
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        color: cell.isSelected ? "#ffffff" : Kirigami.Theme.textColor
-                                    }
-                                }
-
-                                Kirigami.Icon {
-                                    Layout.preferredWidth: 26
-                                    Layout.preferredHeight: 26
-                                    source: cell.model.icon
-                                }
-
-                                PlasmaComponents3.Label {
-                                    Layout.fillWidth: true
-                                    text: cell.model.caption || ""
-                                    font.weight: cell.isSelected ? Font.DemiBold : Font.Normal
-                                    elide: Text.ElideRight
-                                }
-
-                                PlasmaComponents3.Label {
-                                    visible: tabBox.dimMinimized && cell.isMin
-                                    text: "Min"
-                                    font.pixelSize: 10
-                                    color: Kirigami.Theme.disabledTextColor
-                                }
-
-                                PlasmaComponents3.ToolButton {
-                                    visible: tabBox.showCloseBtn && !!cell.model.closeable && (cell.isSelected || cardMouse.containsMouse)
-                                    icon.name: "window-close"
-                                    onClicked: tabBox.model.close(cell.index)
-                                }
-                            }
-
-                            // STYLE 3: ICON DOCK STRIP
-                            ColumnLayout {
-                                visible: tabBox.cardStyle === "dock"
-                                anchors.centerIn: parent
-                                spacing: 4
-                                Kirigami.Icon {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: 52
-                                    Layout.preferredHeight: 52
-                                    source: cell.model.icon
-                                }
-                                PlasmaComponents3.Label {
-                                    visible: tabBox.showNumbers && cell.index < 9
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: String(cell.index + 1)
-                                    font.pixelSize: 10
-                                    color: cell.isSelected ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Centered active window caption bar for Icon Dock mode
-                PlasmaComponents3.Label {
-                    visible: tabBox.cardStyle === "dock"
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    anchors.margins: 12
-                    horizontalAlignment: Text.AlignHCenter
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                    text: view.currentItem ? (view.currentItem.model.caption || "") : ""
-                }
-            }
-        }
-    }
-}
-)QML")
-        .arg(style, pos)
-        .arg(thumbW)
-        .arg(settings.tabBoxCustomShowNumbers ? QStringLiteral("true") : QStringLiteral("false"),
-             settings.tabBoxCustomShowClose ? QStringLiteral("true") : QStringLiteral("false"),
-             settings.tabBoxCustomDimMinimized ? QStringLiteral("true") : QStringLiteral("false"));
+    return package.install(kwinScriptsDir, generateEasySnapKWinQml(assignments, mode, padding).toUtf8(), errorOut) &&
+           package.setEnabled(kwinRcPath, enabled, errorOut);
 }
 
 bool DesktopGridIO::installCustomTabBoxTheme(const QString& kwinTabBoxDir, const DesktopViewportSettings& settings,
                                              QString* errorOut) {
-    if (kwinTabBoxDir.isEmpty()) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("No KWin TabBox directory configured.");
-        }
-        return false;
-    }
-
-    const QString themeRoot = QDir(kwinTabBoxDir).filePath(QString::fromLatin1(kCustomTabBoxThemeId));
-    const QString uiDir = QDir(themeRoot).filePath(QStringLiteral("contents/ui"));
-    if (!QDir().mkpath(uiDir)) {
-        if (errorOut != nullptr) {
-            *errorOut = i18n("Could not create KWin TabBox theme directory %1.", uiDir);
-        }
-        return false;
-    }
-
-    const QJsonObject metadata{
-        {QStringLiteral("KPackageStructure"), QStringLiteral("KWin/WindowSwitcher")},
-        {QStringLiteral("X-Plasma-API"), QStringLiteral("declarativeappletscript")},
-        {QStringLiteral("X-Plasma-MainScript"), QStringLiteral("ui/main.qml")},
-        {QStringLiteral("KPlugin"),
-         QJsonObject{
-             {QStringLiteral("Id"), QString::fromLatin1(kCustomTabBoxThemeId)},
-             {QStringLiteral("Name"), QStringLiteral("PlasmaQoL Custom Switcher")},
-             {QStringLiteral("Description"),
-              QStringLiteral("Customizable Alt+Tab window switcher managed by PlasmaQoL")},
-             {QStringLiteral("Version"), QStringLiteral("1.0")},
-             {QStringLiteral("License"), QStringLiteral("GPL-3.0-or-later")},
-         }},
-    };
-
-    {
-        QFile mf(QDir(themeRoot).filePath(QStringLiteral("metadata.json")));
-        const QByteArray bytes = QJsonDocument(metadata).toJson(QJsonDocument::Indented);
-        if (!mf.open(QIODevice::WriteOnly | QIODevice::Truncate) || mf.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write TabBox metadata: %1", mf.errorString());
-            }
-            return false;
-        }
-    }
-
-    {
-        QFile qml(QDir(uiDir).filePath(QStringLiteral("main.qml")));
-        const QByteArray bytes = generateCustomTabBoxQml(settings).toUtf8();
-        if (!qml.open(QIODevice::WriteOnly | QIODevice::Truncate) || qml.write(bytes) != bytes.size()) {
-            if (errorOut != nullptr) {
-                *errorOut = i18n("Could not write TabBox QML switcher: %1", qml.errorString());
-            }
-            return false;
-        }
-    }
-
-    return true;
+    const QString root = QDir(kwinTabBoxDir).filePath(QLatin1StringView(kCustomTabBoxThemeId));
+    const auto flag = [](bool on) { return on ? QStringLiteral("true") : QStringLiteral("false"); };
+    const QString design = QStringLiteral("[Switcher]\nstyle=%1\nposition=%2\nthumbnailWidth=%3\nshowNumbers=%4\n"
+                                          "showClose=%5\ndimMinimized=%6\n")
+                               .arg(settings.tabBoxCustomStyle, settings.tabBoxCustomPosition,
+                                    QString::number(std::clamp(settings.tabBoxCustomThumbWidth, 160, 340)),
+                                    flag(settings.tabBoxCustomShowNumbers), flag(settings.tabBoxCustomShowClose),
+                                    flag(settings.tabBoxCustomDimMinimized));
+    return installFolder(QStringLiteral(":/plasmaqol/switcher"), root, errorOut) &&
+           writeWholeFile(root + QStringLiteral("/contents/settings.ini"), design.toUtf8(), errorOut);
 }
 
 } // namespace PlasmaQoL

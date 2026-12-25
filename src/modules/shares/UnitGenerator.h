@@ -26,6 +26,9 @@ struct GeneratedFilePreview {
 class UnitGenerator {
   public:
     static ShareValidationResult validateShare(const Share& share);
+
+    /// Why `after` cannot go on using the password saved for `before`. Empty if it can.
+    static QString keptPasswordProblem(const Share& before, const Share& after);
     static bool isValidExtraOption(const QString& option);
 
     static QString generateMountUnit(const Share& share);

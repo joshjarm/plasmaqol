@@ -78,6 +78,7 @@ Controls.Dialog {
 
                 Controls.Label {
                     text: root.desktopId
+                    textFormat: Text.PlainText
                     font.family: "monospace"
                     font.pixelSize: 12
                     color: Kirigami.Theme.disabledTextColor

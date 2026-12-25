@@ -71,6 +71,11 @@ void TrayManager::rebuildMenu() {
         return;
     }
 
+    // clear() leaves the submenus behind. One of them may be running the action that led here, so delete them later.
+    const auto submenus = m_menu->findChildren<QMenu*>(Qt::FindDirectChildrenOnly);
+    for (QMenu* submenu : submenus) {
+        submenu->deleteLater();
+    }
     m_menu->clear();
 
     const int problemCount = m_modules.shares->problemCount();
@@ -132,12 +137,12 @@ void TrayManager::rebuildMenu() {
 
     m_menu->addSeparator();
 
-    // Multi-module quick actions: Desktop Grid profiles, Konsole profiles, Borderless Maximized toggle
+    // Multi-module quick actions: desktop setups, Konsole profiles, Borderless Maximized toggle
     if (m_modules.desktopGrid != nullptr) {
         const QVariantList profiles = m_modules.desktopGrid->profiles();
         if (!profiles.isEmpty()) {
-            auto* gridMenu = m_menu->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-virtualdesktops")),
-                                             i18n("Desktop Grid Profiles"));
+            auto* gridMenu = m_menu->addMenu(QIcon::fromTheme(QStringLiteral("preferences-desktop-virtual")),
+                                             i18n("Desktop Setups"));
             for (const QVariant& pVar : profiles) {
                 const QVariantMap p = pVar.toMap();
                 const QString id = p.value(QStringLiteral("id")).toString();
